@@ -41,5 +41,5 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 9. Радар дээр нийтийн дуудлагын таксины цэг
 - [x] 10. `/admin` — жолооч батлах хуудас
 - [x] 11. Build, push
-- [ ] 12. Production deploy шалгах
+- [x] 12. Production deploy шалгах (READY; бодит сүлжээгээр хоёр утсаар шалгах үлдсэн)
 - [ ] Дараа нь: SMS-ээр утас баталгаажуулах, push мэдэгдэл, дуудлагын түүх
