@@ -5,8 +5,27 @@
  *       (2) /admin-ийн товч: POST { adminPin } — PIN-г Supabase RPC-ээр шалгана.
  * Бичилт: `ubzamch_sync_events` RPC (CRON_SECRET-ийн hash-аар хамгаалагдсан) — энэ функц
  *         зөвхөн ubzamch_events / ubzamch_sync_logs-д бичих эрхтэй, service role key хэрэггүй.
+ *
+ * Эх сурвалж:
+ *   A) Нүүр хуудасны HTML-д /event/{id} холбоос байвал хуудсуудыг задална (хуучин зам).
+ *   B) Нүүр хуудас JS shell (SPA) бол: bundle-аас API-ийн baseUrl, endpoint-уудыг олж,
+ *      нийтийн JSON API-аас эвентүүдийг уншина. Юу ч задлагдахгүй бол оношилгоо буцаана.
  */
-import { extractScriptUrls, extractSitemapUrls, formatDiscovery, rankScripts, scanBundle, type DiscoveryInput } from './_discover.js';
+import { extractScriptUrls, extractSitemapUrls, rankScripts } from './_discover.js';
+import {
+  buildDetailTemplates,
+  buildListCandidates,
+  compactSample,
+  extractApiPaths,
+  extractBaseUrls,
+  findEventArray,
+  findEventObject,
+  formatApiDiagnostic,
+  isTicketHost,
+  mapJsonEvent,
+  type ApiPath,
+  type Probe,
+} from './_ticketapi.js';
 import { buildEventRows, extractEventIds, htmlToText, parseEventPage, type SyncEventRow } from './_ticketmn.js';
 
 const BASE = 'https://ticket.mn';
@@ -15,7 +34,10 @@ const UA =
 const MAX_EVENTS = 40;
 const CONCURRENCY = 4;
 const BUNDLE_CAP = 2 * 1024 * 1024;
-const MAX_BUNDLES = 2;
+const MAX_BUNDLES = 5;
+const MAX_LIST_PROBES = 18;
+/** Нийт ажиллах хугацааны хязгаар (Vercel maxDuration 60с-ээс доогуур). */
+const TIME_BUDGET_MS = 45_000;
 
 interface Req {
   method?: string;
@@ -26,6 +48,14 @@ interface Res {
   status: (code: number) => Res;
   json: (body: unknown) => void;
   setHeader: (name: string, value: string) => void;
+}
+
+interface Outcome {
+  rows: SyncEventRow[];
+  fetched: number;
+  fatal: string | null;
+  notes: string[];
+  diagnostic: string | null;
 }
 
 async function fetchText(url: string, timeoutMs = 9000): Promise<{ status: number; text: string }> {
@@ -42,24 +72,22 @@ async function fetchText(url: string, timeoutMs = 9000): Promise<{ status: numbe
 }
 
 /** Хариуг дээд тал нь `cap` байт хүртэл уншина (том JS bundle-д). */
-async function fetchCapped(url: string, cap: number, timeoutMs = 12000): Promise<{ status: number; text: string; bytes: number; truncated: boolean }> {
+async function fetchCapped(url: string, cap: number, timeoutMs = 12000): Promise<{ status: number; text: string }> {
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: '*/*' },
     redirect: 'follow',
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok || !res.body) return { status: res.status, text: '', bytes: 0, truncated: false };
+  if (!res.ok || !res.body) return { status: res.status, text: '' };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let bytes = 0;
-  let truncated = false;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     chunks.push(value);
     bytes += value.byteLength;
     if (bytes >= cap) {
-      truncated = true;
       await reader.cancel().catch(() => {});
       break;
     }
@@ -70,27 +98,33 @@ async function fetchCapped(url: string, cap: number, timeoutMs = 12000): Promise
     buf.set(c, off);
     off += c.byteLength;
   }
-  return { status: res.status, text: new TextDecoder().decode(buf), bytes, truncated };
+  return { status: res.status, text: new TextDecoder().decode(buf) };
 }
 
-/** Нүүр хуудас JS shell байвал: sitemap + үндсэн bundle-аас API-ийн ул мөр хайна. */
-async function discoverSpa(homeHtml: string): Promise<string> {
-  const d: DiscoveryInput = { scripts: extractScriptUrls(homeHtml, `${BASE}/`), sitemap: { status: '—', urls: [] }, bundles: [] };
+/** Нийтийн JSON endpoint-ийг сайтын өөрийн frontend шиг дуудна. */
+async function fetchJson(url: string, timeoutMs = 9000): Promise<{ status: number | string; json: unknown }> {
   try {
-    const sm = await fetchText(`${BASE}/sitemap.xml`, 6000);
-    d.sitemap = { status: sm.status, urls: sm.status === 200 ? extractSitemapUrls(sm.text) : [] };
-  } catch (err) {
-    d.sitemap.status = err instanceof Error ? err.name : 'алдаа';
-  }
-  for (const url of rankScripts(d.scripts, BASE).slice(0, MAX_BUNDLES)) {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': UA,
+        Accept: 'application/json, text/plain, */*',
+        'Accept-Language': 'mn-MN,mn;q=0.9,en;q=0.6',
+        Origin: BASE,
+        Referer: `${BASE}/`,
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return { status: res.status, json: undefined };
+    const text = await res.text();
     try {
-      const b = await fetchCapped(url, BUNDLE_CAP);
-      d.bundles.push({ url, status: b.status, bytes: b.bytes, truncated: b.truncated, scan: b.text ? scanBundle(b.text) : null });
-    } catch (err) {
-      d.bundles.push({ url, status: err instanceof Error ? err.name : 'алдаа', bytes: 0, truncated: false, scan: null });
+      return { status: res.status, json: JSON.parse(text) };
+    } catch {
+      return { status: `${res.status} (JSON биш: ${text.slice(0, 40).replace(/\s+/g, ' ')})`, json: undefined };
     }
+  } catch (err) {
+    return { status: err instanceof Error ? err.name : 'алдаа', json: undefined };
   }
-  return formatDiscovery(d);
 }
 
 /** robots.txt нь бүх роботод /event эсвэл / -г хориглосон эсэх. */
@@ -164,6 +198,177 @@ async function authorize(req: Req): Promise<string | null> {
   return 'Зөвшөөрөлгүй';
 }
 
+// ---------------------------------------------------------------------------
+// A) HTML хуудсуудаас
+// ---------------------------------------------------------------------------
+
+async function syncFromHtml(ids: string[]): Promise<Outcome> {
+  const now = Date.now();
+  const out: Outcome = { rows: [], fetched: 0, fatal: null, notes: [], diagnostic: null };
+  const results = await pool(ids, CONCURRENCY, async (id) => {
+    try {
+      const page = await fetchText(`${BASE}/event/${id}`);
+      if (page.status !== 200) return { note: `#${id}: HTTP ${page.status}`, rows: [] as SyncEventRow[], ok: false };
+      const parsed = parseEventPage(page.text);
+      const built = buildEventRows(id, parsed, now);
+      let note: string | null = null;
+      if (!parsed.title) note = `#${id}: гарчиг олдсонгүй`;
+      else if (parsed.startTimes.length === 0) note = `#${id}: огноо/цаг олдсонгүй`;
+      else if (built.some((r) => r.needs_review)) note = `#${id}: «${parsed.venue ?? '?'}» газар лавлахад алга`;
+      return { note, rows: built, ok: true };
+    } catch (err) {
+      return { note: `#${id}: ${err instanceof Error ? err.name : 'алдаа'}`, rows: [] as SyncEventRow[], ok: false };
+    }
+  });
+  for (const r of results) {
+    if (r.ok) out.fetched++;
+    if (r.note) out.notes.push(r.note);
+    out.rows.push(...r.rows);
+  }
+  if (out.rows.length === 0) out.notes.unshift(`${ids.length} эвентийн хуудаснаас удахгүй болох үзвэр задалж чадсангүй`);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// B) SPA: bundle → JSON API
+// ---------------------------------------------------------------------------
+
+async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome> {
+  const now = Date.now();
+  const out: Outcome = { rows: [], fetched: 0, fatal: null, notes: [], diagnostic: null };
+  const timeLeft = () => deadline - Date.now();
+
+  // 1) Нүүр хуудасны бүх script — index-*, home-shared-*, home-route-* түрүүнд.
+  const scripts = rankScripts(extractScriptUrls(homeHtml, `${BASE}/`), BASE).filter(isTicketHost);
+  const priority = [
+    ...scripts.filter((u) => /\/index[-.]/i.test(u)),
+    ...scripts.filter((u) => /\/home[-.]/i.test(u)),
+    ...scripts.filter((u) => !/\/(?:index|home)[-.]/i.test(u)),
+  ].slice(0, MAX_BUNDLES);
+  const bundles = await pool(priority, 3, async (url) => {
+    try {
+      return { url, ...(await fetchCapped(url, BUNDLE_CAP)) };
+    } catch {
+      return { url, status: 0, text: '' };
+    }
+  });
+  const allJs = bundles.map((b) => b.text).join('\n');
+
+  // 2) baseUrl + endpoint замууд.
+  const bases = extractBaseUrls(allJs);
+  const paths: ApiPath[] = extractApiPaths(allJs);
+
+  // 3) sitemap.xml — /event/{id} холбоосууд (нэмэлт эх сурвалж).
+  let sitemapNote = '—';
+  let sitemapIds: string[] = [];
+  try {
+    const sm = await fetchCapped(`${BASE}/sitemap.xml`, 1024 * 1024, 7000);
+    sitemapIds = sm.status === 200 ? extractEventIds(sm.text, 200) : [];
+    sitemapNote = `HTTP ${sm.status}${sm.status === 200 ? `, /event/ холбоос: ${sitemapIds.length}, жишээ: ${extractSitemapUrls(sm.text, 3).join(', ')}` : ''}`;
+  } catch (err) {
+    sitemapNote = err instanceof Error ? err.name : 'алдаа';
+  }
+
+  const probes: Probe[] = [];
+  const rows = new Map<string, SyncEventRow>();
+  const needDetail = new Set<string>();
+  const add = (list: SyncEventRow[]) => list.forEach((r) => rows.set(r.external_id, r));
+
+  // 4) Жагсаалтын endpoint-ууд.
+  const candidates = buildListCandidates(bases, paths, MAX_LIST_PROBES);
+  await pool(candidates, CONCURRENCY, async (url) => {
+    if (timeLeft() < 12_000) return;
+    const r = await fetchJson(url);
+    const probe: Probe = { url, status: r.status };
+    probes.push(probe);
+    if (r.json === undefined) return;
+    out.fetched++;
+    probe.keys = Array.isArray(r.json) ? ['(array)'] : typeof r.json === 'object' && r.json ? Object.keys(r.json) : [typeof r.json];
+    const items = findEventArray(r.json);
+    if (!items) {
+      probe.sample = compactSample(Array.isArray(r.json) ? r.json[0] : r.json, 300);
+      return;
+    }
+    probe.items = items.length;
+    probe.sample = compactSample(items[0]);
+    const reasons: Record<string, number> = {};
+    let made = 0;
+    for (const item of items.slice(0, 200)) {
+      const mapped = mapJsonEvent(item, now);
+      add(mapped.rows);
+      made += mapped.rows.length;
+      if (mapped.reason) reasons[mapped.reason] = (reasons[mapped.reason] ?? 0) + 1;
+      // Жагсаалтад огноо байхгүй бол дэлгэрэнгүйг нь дараа татна.
+      if (mapped.reason === 'no-dates' && mapped.id) needDetail.add(mapped.id);
+    }
+    probe.rows = made;
+    probe.reasons = Object.entries(reasons).map(([k, v]) => `${k}:${v}`).join(',');
+  });
+
+  // 5) Дэлгэрэнгүй endpoint: жагсаалтад огноогүй эвентүүд + (мөр огт гараагүй бол) sitemap-ийн ID-ууд.
+  const detailIds = [...needDetail, ...(rows.size === 0 ? sitemapIds : [])].filter((v, i, a) => a.indexOf(v) === i).slice(0, MAX_EVENTS);
+  const templates = buildDetailTemplates(bases, paths);
+  if (detailIds.length > 0 && templates.length > 0 && timeLeft() > 12_000) {
+    let working: string | null = null;
+    for (const tpl of templates) {
+      if (timeLeft() < 10_000) break;
+      const url = `${tpl.replace(/\/+$/, '')}/${detailIds[0]}/`;
+      const r = await fetchJson(url);
+      const obj = r.json === undefined ? null : findEventObject(r.json);
+      const mapped = obj ? mapJsonEvent(obj, now) : null;
+      probes.push({
+        url,
+        status: r.status,
+        keys: obj ? Object.keys(obj) : undefined,
+        items: obj ? 1 : undefined,
+        rows: mapped?.rows.length,
+        reasons: mapped?.reason ?? undefined,
+        sample: obj ? compactSample(obj) : r.json !== undefined ? compactSample(r.json, 300) : undefined,
+      });
+      if (mapped && (mapped.rows.length > 0 || mapped.reason === 'past')) {
+        working = tpl;
+        add(mapped.rows);
+        out.fetched++;
+        break;
+      }
+    }
+    if (working) {
+      const tpl = working.replace(/\/+$/, '');
+      await pool(detailIds.slice(1), CONCURRENCY, async (id) => {
+        if (timeLeft() < 6_000) return;
+        const r = await fetchJson(`${tpl}/${id}/`);
+        const obj = r.json === undefined ? null : findEventObject(r.json);
+        if (!obj) return;
+        out.fetched++;
+        add(mapJsonEvent(obj, now).rows);
+      });
+    }
+  }
+
+  out.rows = [...rows.values()];
+  if (out.rows.length > 0) {
+    const good = probes.filter((p) => (p.rows ?? 0) > 0).map((p) => p.url.replace(/^https?:\/\//, ''));
+    out.notes.push(`JSON API: ${good.slice(0, 3).join(', ')}`);
+    const review = out.rows.filter((r) => r.needs_review);
+    if (review.length) {
+      out.notes.push(`Байршил шалгах (${review.length}): ${[...new Set(review.map((r) => r.venue))].slice(0, 8).join(', ')}`);
+    }
+  } else {
+    out.fatal = 'ticket.mn SPA: JSON API-аас удахгүй болох эвент задалж чадсангүй';
+    probes.sort((a, b) => (b.items ?? -1) - (a.items ?? -1) || Number(b.status === 200) - Number(a.status === 200));
+    out.diagnostic = formatApiDiagnostic({
+      bases,
+      paths,
+      scripts: bundles.map((b) => `${b.url.split('/').pop()}(${b.status})`),
+      sitemap: sitemapNote,
+      probes,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+
 export default async function handler(req: Req, res: Res): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
   let denied: string | null;
@@ -179,75 +384,42 @@ export default async function handler(req: Req, res: Res): Promise<void> {
   }
 
   const secret = process.env.CRON_SECRET!;
-  const notes: string[] = [];
-  const rows: SyncEventRow[] = [];
-  let fetched = 0;
-  let fatal: string | null = null;
-  let discovery: string | null = null;
+  const deadline = Date.now() + TIME_BUDGET_MS;
+  let outcome: Outcome = { rows: [], fetched: 0, fatal: null, notes: [], diagnostic: null };
 
   try {
-    // 1) robots.txt-ийг хүндэтгэнэ (уншиж чадаагүй бол үргэлжлүүлнэ).
+    // robots.txt-ийг хүндэтгэнэ (уншиж чадаагүй бол үргэлжлүүлнэ).
     try {
       const robots = await fetchText(`${BASE}/robots.txt`, 5000);
       if (robots.status === 200 && robotsDisallows(robots.text)) {
-        fatal = 'ticket.mn-ийн robots.txt эвентийн хуудсыг автоматаар уншихыг хориглосон байна';
+        outcome.fatal = 'ticket.mn-ийн robots.txt эвентийн хуудсыг автоматаар уншихыг хориглосон байна';
       }
     } catch {
       /* robots.txt байхгүй / хүрэхгүй */
     }
 
-    if (!fatal) {
-      // 2) Нүүр хуудаснаас эвентийн холбоосууд.
+    if (!outcome.fatal) {
       const home = await fetchText(`${BASE}/`);
       if (home.status !== 200) {
-        fatal = `Нүүр хуудас HTTP ${home.status} буцаалаа (бот хаалт эсвэл сайт унасан байж болно)`;
+        outcome.fatal = `Нүүр хуудас HTTP ${home.status} буцаалаа (бот хаалт эсвэл сайт унасан байж болно)`;
       } else {
         const ids = extractEventIds(home.text, MAX_EVENTS);
-        if (ids.length === 0) {
-          const shell = /__NEXT_DATA__|__NUXT__|id=["'](?:root|app|__next)["']/.test(home.text);
-          fatal =
-            `Нүүр хуудаснаас /event/{id} холбоос олдсонгүй (HTML ${home.text.length} тэмдэгт` +
-            `${shell ? ', client-side JS апп шиг харагдаж байна' : ''}). Эхлэл: «${htmlToText(home.text).slice(0, 160)}»`;
-          try {
-            discovery = await discoverSpa(home.text);
-          } catch (err) {
-            discovery = `[SPA оношилгоо] ажиллаж чадсангүй: ${err instanceof Error ? err.message : String(err)}`;
-          }
+        if (ids.length > 0) {
+          outcome = await syncFromHtml(ids);
+        } else if (extractScriptUrls(home.text, `${BASE}/`).length > 0) {
+          outcome = await syncFromApi(home.text, deadline);
         } else {
-          // 3) Эвент бүрийн хуудас — зэрэг 4 хүсэлт.
-          const now = Date.now();
-          const results = await pool(ids, CONCURRENCY, async (id) => {
-            try {
-              const page = await fetchText(`${BASE}/event/${id}`);
-              if (page.status !== 200) return { id, note: `#${id}: HTTP ${page.status}`, rows: [] as SyncEventRow[], ok: false };
-              const parsed = parseEventPage(page.text);
-              const built = buildEventRows(id, parsed, now);
-              let note: string | null = null;
-              if (!parsed.title) note = `#${id}: гарчиг олдсонгүй`;
-              else if (parsed.startTimes.length === 0) note = `#${id}: огноо/цаг олдсонгүй`;
-              else if (built.some((r) => r.needs_review)) note = `#${id}: «${parsed.venue ?? '?'}» газар лавлахад алга`;
-              return { id, note, rows: built, ok: true };
-            } catch (err) {
-              return { id, note: `#${id}: ${err instanceof Error ? err.name : 'алдаа'}`, rows: [] as SyncEventRow[], ok: false };
-            }
-          });
-          for (const r of results) {
-            if (r.ok) fetched++;
-            if (r.note) notes.push(r.note);
-            rows.push(...r.rows);
-          }
-          if (rows.length === 0) {
-            notes.unshift(`${ids.length} эвентийн хуудаснаас удахгүй болох үзвэр задалж чадсангүй`);
-          }
+          outcome.fatal = `Нүүр хуудаснаас /event/{id} холбоос ч, script ч олдсонгүй (HTML ${home.text.length} тэмдэгт). Эхлэл: «${htmlToText(home.text).slice(0, 160)}»`;
         }
       }
     }
   } catch (err) {
-    fatal = `Татах үед алдаа: ${err instanceof Error ? `${err.name} ${err.message}` : String(err)}`;
+    outcome.fatal = `Татах үед алдаа: ${err instanceof Error ? `${err.name} ${err.message}` : String(err)}`;
   }
 
+  const { rows, fetched } = outcome;
   const errorText =
-    [[fatal, ...notes.slice(0, 15)].filter(Boolean).join(' | '), discovery].filter(Boolean).join('\n') || null;
+    [[outcome.fatal, ...outcome.notes.slice(0, 15)].filter(Boolean).join(' | '), outcome.diagnostic].filter(Boolean).join('\n') || null;
 
   try {
     const saved = await rpc<{ ok: boolean; status: string; upserted: number; skipped: number }>(
@@ -270,7 +442,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       fetched,
       parsed: rows.length,
       upserted: 0,
-      error: `Хадгалж чадсангүй: ${err instanceof Error ? err.message : String(err)}`,
+      error: `Хадгалж чадсангүй: ${err instanceof Error ? err.message : String(err)}\n${errorText ?? ''}`,
     });
   }
 }

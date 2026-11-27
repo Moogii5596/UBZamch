@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildDetailTemplates,
+  buildListCandidates,
+  collectStarts,
+  extractApiPaths,
+  extractBaseUrls,
+  findEventArray,
+  findEventObject,
+  formatApiDiagnostic,
+  mapJsonEvent,
+  resolveVar,
+  toUbIso,
+} from '../api/_ticketapi';
+
+// Minify хийсэн index-*.js-ийг дуурайв: Fe/Vn/Ye хувьсагч + RTK Query маягийн baseUrl.
+const INDEX_JS = `const Fe="https://tapi0.ticket.mn/",Vn="https://tapi1.ticket.mn/",Ye=\`https://ticket.mn/api/\`,zz="https://cdn.example.com/";
+const a=q({baseUrl:\`\${Fe}\`}),b=q({baseUrl:\`\${Fe}v1\`}),c=q({baseUrl:\`\${Vn}\`}),d=q({baseUrl:\`\${Ye}\`}),e=q({baseUrl:\`\${Unknown}x\`});
+const ep={list:()=>"/event/",one:t=>\`/event/\${t}/\`,dates:t=>\`/event/date/\${t}/\`,ce:()=>"/v1/client_event/",login:()=>"/auth/login/",order:()=>"/order/list/"};`;
+const HOME_JS = `const h={feat:()=>"/home/featured/",ban:()=>"/banner/list/?page=1",cat:()=>"/category/",pay:()=>"/payment/qpay/",img:"/assets/home-event.png",route:"/event/:id"};el.addEventListener("click",x)`;
+
+describe('bundle → base URLs and endpoints', () => {
+  it('resolves minified variables to literal URLs', () => {
+    expect(resolveVar(INDEX_JS, 'Fe')).toBe('https://tapi0.ticket.mn/');
+    expect(resolveVar(INDEX_JS, 'Ye')).toBe('https://ticket.mn/api/');
+    expect(resolveVar(INDEX_JS, 'Nope')).toBeNull();
+  });
+
+  it('extracts baseUrl values on ticket.mn hosts only', () => {
+    expect(extractBaseUrls(INDEX_JS)).toEqual([
+      'https://tapi0.ticket.mn',
+      'https://tapi0.ticket.mn/v1',
+      'https://tapi1.ticket.mn',
+      'https://ticket.mn/api',
+    ]);
+  });
+
+  it('extracts API paths, marks dynamic ones, and never includes private endpoints or assets', () => {
+    const paths = extractApiPaths(`${INDEX_JS}\n${HOME_JS}`);
+    const flat = paths.map((p) => `${p.path}${p.dynamic ? '*' : ''}`);
+    expect(flat).toEqual(
+      expect.arrayContaining(['/event/', '/event/*', '/event/date/*', '/v1/client_event/', '/home/featured/', '/banner/list/', '/category/']),
+    );
+    const joined = flat.join(' ');
+    expect(joined).not.toMatch(/login|order|payment|qpay|\.png|:id/);
+  });
+
+  it('ranks list candidates with event endpoints first and builds detail templates', () => {
+    const bases = extractBaseUrls(INDEX_JS);
+    const paths = extractApiPaths(`${INDEX_JS}\n${HOME_JS}`);
+    const list = buildListCandidates(bases, paths, 6);
+    expect(list).toHaveLength(6);
+    expect(list.every((u) => /event/.test(u))).toBe(true);
+    expect(list[0]).toMatch(/tapi\d\.ticket\.mn/);
+    expect(buildDetailTemplates(bases, paths)).toContain('https://tapi0.ticket.mn/event/');
+  });
+});
+
+describe('toUbIso', () => {
+  it.each([
+    ['2026-11-28T13:00:00', '2026-11-28T13:00:00+08:00'],
+    ['2026-11-28 13:00', '2026-11-28T13:00:00+08:00'],
+    ['2026.11.28 13:00', '2026-11-28T13:00:00+08:00'],
+    ['2026-11-28T05:00:00Z', '2026-11-28T13:00:00+08:00'],
+    ['2026-11-28T05:00:00.000Z', '2026-11-28T13:00:00+08:00'],
+    ['2026-11-28T14:00:00+09:00', '2026-11-28T13:00:00+08:00'],
+    ['2026-11-28T20:00:00+0800', '2026-11-28T20:00:00+08:00'],
+    ['2026-11-27T18:30:00Z', '2026-11-28T02:30:00+08:00'],
+  ])('%s → %s', (input, expected) => {
+    expect(toUbIso(input)).toBe(expected);
+  });
+
+  it('handles epoch seconds / milliseconds and rejects date-only or junk', () => {
+    const ms = Date.parse('2026-11-28T05:00:00Z');
+    expect(toUbIso(ms)).toBe('2026-11-28T13:00:00+08:00');
+    expect(toUbIso(ms / 1000)).toBe('2026-11-28T13:00:00+08:00');
+    expect(toUbIso('2026-11-28')).toBeNull();
+    expect(toUbIso('маргааш')).toBeNull();
+    expect(toUbIso(null)).toBeNull();
+  });
+});
+
+describe('findEventArray / findEventObject', () => {
+  const ev = { id: 1, title: 'A' };
+  it('finds arrays at the top level and under common wrappers', () => {
+    expect(findEventArray([ev])).toEqual([ev]);
+    expect(findEventArray({ count: 1, next: null, results: [ev] })).toEqual([ev]);
+    expect(findEventArray({ success: true, data: { events: [ev], total: 1 } })).toEqual([ev]);
+    expect(findEventArray({ data: [{ category: 'x', items: [ev] }] })).toEqual([ev]);
+    expect(findEventArray({ message: 'ok', data: [1, 2, 3] })).toBeNull();
+  });
+  it('finds a single event object', () => {
+    expect(findEventObject(ev)).toEqual(ev);
+    expect(findEventObject({ data: ev })).toEqual(ev);
+    expect(findEventObject({ detail: 'Not found.' })).toBeNull();
+  });
+});
+
+describe('mapJsonEvent', () => {
+  const NOW = Date.parse('2026-11-27T12:00:00+08:00');
+
+  it('maps a Django-REST style event with nested venue and sessions', () => {
+    const item = {
+      id: 3353,
+      name: 'Улсын начин цолны төлөөх барилдаан',
+      place: { id: 7, name: 'Монгол бөхийн өргөө' },
+      event_type: { name: 'Бөхийн барилдаан' },
+      duration: '8 Цаг',
+      eventdates: [
+        { id: 1, start_date: '2026-11-28T13:00:00+08:00' },
+        { id: 2, date: '2026-11-29', time: '13:00' },
+        { id: 3, start_date: '2026-11-20T13:00:00+08:00' },
+      ],
+    };
+    const { rows, reason } = mapJsonEvent(item, NOW);
+    expect(reason).toBeNull();
+    expect(rows.map((r) => r.external_id)).toEqual([
+      'ticketmn:3353:2026-11-28T13:00+08:00',
+      'ticketmn:3353:2026-11-29T13:00+08:00',
+    ]);
+    expect(rows[0]).toMatchObject({
+      title: 'Улсын начин цолны төлөөх барилдаан',
+      venue: 'Монгол бөхийн өргөө',
+      lat: 47.9177,
+      lng: 106.9422,
+      crowd_estimate: 2500,
+      duration_minutes: 480,
+      category: 'Бөхийн барилдаан',
+      ticket_url: 'https://ticket.mn/event/3353',
+      needs_review: false,
+    });
+    const endsAt = new Date(Date.parse(rows[0].starts_at) + rows[0].duration_minutes * 60_000);
+    expect(endsAt.toISOString()).toBe('2026-11-28T13:00:00.000Z'); // 21:00 УБ
+  });
+
+  it('uses JSON coordinates for unknown venues and derives duration from end time', () => {
+    const { rows } = mapJsonEvent(
+      { event_id: 'abc', title: 'Шинэ танхимын нээлт', venue: 'Шинэ танхим', latitude: '47.9050', longitude: 106.9301, starts_at: '2026-12-01T11:00:00Z', ends_at: '2026-12-01T13:30:00Z' },
+      NOW,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ lat: 47.905, lng: 106.9301, needs_review: false, crowd_estimate: null, duration_minutes: 150, starts_at: '2026-12-01T19:00:00+08:00' });
+  });
+
+  it('falls back to category defaults and flags unmapped venues', () => {
+    const { rows } = mapJsonEvent({ id: 9, title: 'Хурд — Live концерт', location: 'Нууц зоорь', date: '2026-12-10 19:00', length: 2 }, NOW);
+    expect(rows[0]).toMatchObject({ duration_minutes: 120, category: 'Концерт', needs_review: true, lat: 47.9188, lng: 106.9176 });
+    const noDur = mapJsonEvent({ id: 10, title: 'Хурд — Live концерт', hall: 'UB Palace', start: 1796900400 }, NOW);
+    expect(noDur.rows[0].duration_minutes).toBe(150);
+    expect(noDur.rows[0].venue).toBe('UB Palace');
+  });
+
+  it('reports why nothing was produced', () => {
+    expect(mapJsonEvent({ title: 'x' }, NOW).reason).toBe('no-id');
+    expect(mapJsonEvent({ id: 1 }, NOW).reason).toBe('no-title');
+    expect(mapJsonEvent({ id: 1, title: 'x', date: '2026-12-01' }, NOW)).toMatchObject({ reason: 'no-dates', id: '1' });
+    expect(mapJsonEvent({ id: 1, title: 'x', date: '2026-01-01 10:00' }, NOW).reason).toBe('past');
+  });
+
+  it('collectStarts de-duplicates across fields', () => {
+    expect(collectStarts({ start_date: '2026-12-01 10:00', dates: ['2026-12-01T10:00:00+08:00', '2026-12-02T02:00:00Z'] })).toEqual([
+      '2026-12-01T10:00:00+08:00',
+      '2026-12-02T10:00:00+08:00',
+    ]);
+  });
+});
+
+describe('formatApiDiagnostic', () => {
+  it('lists bases, paths and probes within the limit', () => {
+    const text = formatApiDiagnostic({
+      bases: ['https://tapi0.ticket.mn'],
+      paths: [{ path: '/event/', dynamic: false }, { path: '/event/', dynamic: true }],
+      scripts: ['index-a.js(200)'],
+      sitemap: 'HTTP 404',
+      probes: [
+        { url: 'https://tapi0.ticket.mn/event/', status: 200, keys: ['count', 'results'], items: 2, rows: 0, reasons: 'no-dates:2', sample: '{"id":1,"name":"A"}' },
+        { url: 'https://tapi0.ticket.mn/home/', status: 404 },
+      ],
+    });
+    expect(text).toContain('baseUrl: tapi0.ticket.mn');
+    expect(text).toContain('/event/ ; /event/${…}');
+    expect(text).toContain('GET tapi0.ticket.mn/event/ → 200 keys:[count,results] items:2 rows:0 (no-dates:2)');
+    expect(text).toContain('first: {"id":1,"name":"A"}');
+    expect(text).toContain('→ 404');
+    const big = formatApiDiagnostic({ bases: [], paths: [], scripts: [], sitemap: '', probes: Array.from({ length: 80 }, (_, i) => ({ url: `https://tapi0.ticket.mn/${'x'.repeat(60)}${i}`, status: 200, sample: 'y'.repeat(700) })) });
+    expect(big.length).toBeLessThanOrEqual(2500);
+  });
+});

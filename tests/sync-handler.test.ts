@@ -111,29 +111,74 @@ describe('/api/sync-ticketmn', () => {
     expect(out.body.upserted).toBe(1);
   });
 
-  it('runs SPA discovery when the home page is a JS shell', async () => {
-    const shell = '<!doctype html><title>Ticket.mn</title><div id="root"></div><script type="module" crossorigin src="/assets/index-abc123.js"></script><script src="https://www.googletagmanager.com/gtag/js?id=G-1"></script>';
-    const bundle = 'const c={baseURL:"https://api.ticket.mn/v1"};fetch(c.baseURL+"/events/upcoming");fetch(`/api/event/${id}`);const i="/assets/logo.png";';
-    const original = globalThis.fetch;
-    vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
-      const url = String(input);
-      if (url === 'https://ticket.mn/') return new Response(shell, { status: 200 });
-      if (url === 'https://ticket.mn/sitemap.xml') return new Response('<urlset><url><loc>https://ticket.mn/event/3353</loc></url></urlset>', { status: 200 });
-      if (url === 'https://ticket.mn/assets/index-abc123.js') return new Response(bundle, { status: 200 });
-      return original(input, init);
+  describe('SPA home page → JSON API', () => {
+    const shell =
+      '<!doctype html><title>Ticket.mn</title><div id="root"></div>' +
+      '<script type="module" crossorigin src="/assets/index-abc123.js"></script>' +
+      '<link rel="modulepreload" href="/assets/home-shared-1.js"><link rel="modulepreload" href="/assets/home-route-2.js">' +
+      '<script src="https://www.googletagmanager.com/gtag/js?id=G-1"></script>';
+    const indexJs = 'const Fe="https://tapi0.ticket.mn/";const a=q({baseUrl:`${Fe}`});const e={one:t=>`/event/${t}/`,pay:()=>"/payment/list/"};';
+    const homeJs = 'const h={list:()=>"/v1/client_event/"};';
+    let apiCalls: { url: string; headers: Record<string, string> }[];
+    let listBody: unknown;
+
+    beforeEach(() => {
+      apiCalls = [];
+      const original = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init?: { body?: string; headers?: Record<string, string> }) => {
+        const url = String(input);
+        if (url === 'https://ticket.mn/') return new Response(shell, { status: 200 });
+        if (url === 'https://ticket.mn/sitemap.xml') return new Response('', { status: 404 });
+        if (url === 'https://ticket.mn/assets/index-abc123.js') return new Response(indexJs, { status: 200 });
+        if (url.startsWith('https://ticket.mn/assets/home-')) return new Response(homeJs, { status: 200 });
+        if (url.startsWith('https://tapi0.ticket.mn/')) {
+          apiCalls.push({ url, headers: init?.headers ?? {} });
+          if (url === 'https://tapi0.ticket.mn/v1/client_event/') return Response.json(listBody);
+          if (url === 'https://tapi0.ticket.mn/event/3360/') {
+            return Response.json({ id: 3360, name: 'Хурд — Live', place: 'UB Palace', start_date: '2026-12-05T19:00:00+08:00' });
+          }
+          return new Response('{"detail":"Not found."}', { status: 404 });
+        }
+        return original(input, init);
+      });
     });
-    const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
-    const error = String(out.body.error);
-    expect(out.body.ok).toBe(false);
-    expect(error).toContain('[SPA оношилгоо]');
-    expect(error).toContain('sitemap.xml: 200 → /event/3353');
-    expect(error).toContain('/assets/index-abc123.js');
-    expect(error).toContain('baseURL=https://api.ticket.mn/v1');
-    expect(error).toContain('/events/upcoming');
-    expect(error).not.toContain('logo.png');
-    expect(error.length).toBeLessThanOrEqual(1900);
-    const sync = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!;
-    expect(String(sync.args.p_error)).toContain('api.ticket.mn');
+
+    it('reads events from the discovered list endpoint and fills gaps from the detail endpoint', async () => {
+      listBody = {
+        count: 2,
+        results: [
+          { id: 3353, name: 'Барилдаан', place: { name: 'Монгол бөхийн өргөө' }, duration: '8 Цаг', eventdates: [{ start_date: '2026-11-28T13:00:00+08:00' }] },
+          { id: 3360, name: 'Хурд — Live', place: 'UB Palace' },
+        ],
+      };
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      expect(out.body).toMatchObject({ ok: true, parsed: 2, upserted: 2 });
+      const sync = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!;
+      const events = sync.args.p_events as { external_id: string; venue: string }[];
+      expect(events.map((e) => e.external_id).sort()).toEqual([
+        'ticketmn:3353:2026-11-28T13:00+08:00',
+        'ticketmn:3360:2026-12-05T19:00+08:00',
+      ]);
+      expect(String(sync.args.p_error)).toContain('JSON API: tapi0.ticket.mn/v1/client_event/');
+      // Сайтын frontend шиг header-тэй, зөвхөн нийтийн endpoint руу.
+      expect(apiCalls[0].headers).toMatchObject({ Origin: 'https://ticket.mn', Referer: 'https://ticket.mn/' });
+      expect(apiCalls.some((c) => /payment/.test(c.url))).toBe(false);
+      expect(ticketCalls.some((u) => u.includes('googletagmanager'))).toBe(false);
+    });
+
+    it('returns a rich diagnostic when nothing can be mapped', async () => {
+      listBody = { count: 1, results: [{ id: 5, name: 'Огноогүй эвент', starts: 'удахгүй' }] };
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      const error = String(out.body.error);
+      expect(out.body.ok).toBe(false);
+      expect(error).toContain('[API оношилгоо]');
+      expect(error).toContain('baseUrl: tapi0.ticket.mn');
+      expect(error).toContain('/v1/client_event/');
+      expect(error).toContain('keys:[count,results] items:1 rows:0 (no-dates:1)');
+      expect(error).toContain('first: {"id":5,"name":"Огноогүй эвент"');
+      expect(error.length).toBeLessThanOrEqual(2700);
+      expect(rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!.args.p_events).toEqual([]);
+    });
   });
 
   it('logs a diagnostic when the home page is blocked', async () => {

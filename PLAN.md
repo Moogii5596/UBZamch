@@ -54,7 +54,7 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 7. `/admin` → «Эвент» таб: синк товч, лог, гараар нэмэх/засах, нуух/харуулах
 - [x] 8. `CRON_SECRET` Vercel env, build, push
 - [x] 9. Production deploy шалгах (READY)
-- [ ] 10. Бодит ticket.mn дээр анхны синк ажиллуулж, parser-ийг бодит HTML-тэй тулгах (sandbox-оос ticket.mn хүрэхгүй)
+- [ ] 10. Бодит ticket.mn JSON API-тай тулгаж талбарын буулгалтыг баталгаажуулах (SPA илэрсэн; JSON API зам нэмэгдсэн)
 
 ## Үе шат 5 — Data API-ийн засвар (`ubzamch_api` schema)
 - [x] 1. Оношилгоо: `/rest/v1/*` бүгд 503 PGRST002 — Data API-д нээлттэй schema байхгүй

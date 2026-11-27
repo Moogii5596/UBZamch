@@ -1,0 +1,380 @@
+/**
+ * ticket.mn-ийн нийтийн JSON API-аас эвент унших цэвэр функцүүд.
+ *  - bundle-аас API-ийн суурь хаяг (baseUrl) болон endpoint замуудыг олох
+ *  - JSON хариунаас эвентийн массив олж, талбаруудыг уян хатнаар буулгах
+ * Сүлжээний дуудлага энд байхгүй (sync-ticketmn.ts хийдэг) тул тест хийхэд хялбар.
+ */
+import { DEFAULT_DURATION, normalizeCategory, parseDuration, type SyncEventRow } from './_ticketmn.js';
+import { UB_CENTER_FALLBACK, matchVenue } from './_venues.js';
+
+type Json = Record<string, unknown>;
+const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const uniq = <T>(list: T[]) => [...new Set(list)];
+const pad = (n: number | string) => String(n).padStart(2, '0');
+
+// ---------------------------------------------------------------------------
+// Bundle → base URL, endpoint
+// ---------------------------------------------------------------------------
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const unescapeJs = (s: string) => s.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
+
+/** Minify хийсэн хувьсагчийн (жишээ нь `Fe`) утга болох URL literal-ийг олно. */
+export function resolveVar(js: string, name: string): string | null {
+  const re = new RegExp(`(?:^|[^\\w$.])${escapeRe(name)}\\s*=\\s*["'\`](https?:\\/\\/[^"'\`\\s]+)["'\`]`);
+  const m = re.exec(js);
+  return m ? unescapeJs(m[1]) : null;
+}
+
+/**
+ * `baseUrl: \`${Fe}v1\`` маягийн тохиргоонуудыг бодит URL болгож буцаана.
+ * Мөн bundle доторх `*.ticket.mn` хостуудыг (tapi0, tapi1 …) нэмнэ.
+ */
+export function extractBaseUrls(js: string): string[] {
+  const out: string[] = [];
+  const cfg = /\bbase(?:Url|URL)["']?\s*[:=]\s*["'`]([^"'`]{1,160})["'`]/g;
+  let m: RegExpExecArray | null;
+  while ((m = cfg.exec(js))) {
+    let value = unescapeJs(m[1]);
+    let ok = true;
+    value = value.replace(/\$\{([A-Za-z_$][\w$]*)\}/g, (_, v: string) => {
+      const r = resolveVar(js, v);
+      if (!r) ok = false;
+      return r ?? '';
+    });
+    if (ok && /^https?:\/\//.test(value)) out.push(value);
+  }
+  for (const host of js.match(/https?:\/\/t?api\d*\.ticket\.mn\/?(?:api\/|v\d\/)?/gi) ?? []) out.push(unescapeJs(host));
+  return uniq(out.filter(isTicketHost).map((u) => u.replace(/\/+$/, '')));
+}
+
+export function isTicketHost(url: string): boolean {
+  try {
+    const h = new URL(url).hostname;
+    return h === 'ticket.mn' || h.endsWith('.ticket.mn');
+  } catch {
+    return false;
+  }
+}
+
+export interface ApiPath {
+  path: string;
+  /** Замын ард `${id}` залгадаг (дэлгэрэнгүй endpoint) эсэх. */
+  dynamic: boolean;
+}
+
+const PATH_KEYWORDS = /event|home|banner|list|featured|category|public|\bv\d\b|api|show|schedule|performance/i;
+/** Нэвтрэлт, төлбөр, хэрэглэгчийн өгөгдөлтэй холбоотой endpoint-уудад огт хүрэхгүй. */
+const PRIVATE = /login|logout|auth|token|otp|password|register|signup|sign-up|user|profile|account|order|payment|pay|cart|checkout|invoice|qpay|bank|wallet|seat|booking|purchase|refund|admin|upload|verify|sms|mail/i;
+const ASSET = /\.(?:js|css|png|jpe?g|svg|webp|gif|ico|woff2?|ttf|map|html?|mp4|webm)$/i;
+
+/** Bundle-аас GET хийж болохуйц API замуудыг (string / template literal) цуглуулна. */
+export function extractApiPaths(js: string): ApiPath[] {
+  const found = new Map<string, boolean>();
+  const re = /["'`](\/?[A-Za-z0-9_\-/.]{2,80})(["'`]|\?|\$\{)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(js))) {
+    const path = m[1];
+    if (!path.includes('/') || !PATH_KEYWORDS.test(path) || PRIVATE.test(path) || ASSET.test(path)) continue;
+    if (/^\/?(?:assets|static|images?|img|fonts?|icons?|node_modules|src)\//i.test(path) || path.startsWith('//')) continue;
+    const dynamic = m[2] === '${';
+    // Нэг зам статик болон динамик хоёр хэлбэрээр таарвал хоёуланг хадгална (статик = жагсаалт).
+    const key = `${dynamic ? 'd' : 's'}:${path}`;
+    if (!found.has(key)) found.set(key, dynamic);
+  }
+  return [...found.entries()].map(([key, dynamic]) => ({ path: key.slice(2), dynamic }));
+}
+
+export function joinUrl(base: string, path: string): string {
+  return `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+}
+
+function listScore(path: string): number {
+  let s = 0;
+  if (/event/i.test(path)) s += 4;
+  if (/client_event|public|home|featured|upcoming|list/i.test(path)) s += 3;
+  if (/show|schedule|performance/i.test(path)) s += 2;
+  if (/banner|category|date/i.test(path)) s += 1;
+  s -= path.split('/').filter(Boolean).length * 0.2;
+  return s;
+}
+
+/** Жагсаалтын endpoint байж болох URL-уудыг магадлалаар эрэмбэлнэ. */
+export function buildListCandidates(bases: string[], paths: ApiPath[], cap = 20): string[] {
+  const urls: { url: string; score: number }[] = [];
+  for (const p of paths) {
+    for (const base of bases) {
+      const url = joinUrl(base, p.path);
+      urls.push({ url, score: listScore(p.path) - (p.dynamic ? 1.5 : 0) + (/\/\/t?api/i.test(base) ? 0.5 : 0) });
+    }
+  }
+  urls.sort((a, b) => b.score - a.score);
+  return uniq(urls.map((u) => u.url)).slice(0, cap);
+}
+
+/** `…/event/${id}/` маягийн дэлгэрэнгүй endpoint-ийн загварууд. */
+export function buildDetailTemplates(bases: string[], paths: ApiPath[], cap = 8): string[] {
+  const dyn = paths.filter((p) => p.dynamic && /event|show/i.test(p.path)).sort((a, b) => a.path.length - b.path.length);
+  const out: string[] = [];
+  for (const p of dyn) for (const base of bases) out.push(joinUrl(base, p.path));
+  return uniq(out).slice(0, cap);
+}
+
+// ---------------------------------------------------------------------------
+// JSON → эвент
+// ---------------------------------------------------------------------------
+
+const ARRAY_KEYS = ['data', 'results', 'items', 'events', 'list', 'rows', 'records', 'content', 'result', 'payload'];
+const ID_KEYS = ['id', 'event_id', 'eventId', 'pk', 'uuid', 'slug'];
+const TITLE_KEYS = ['title', 'name', 'event_name', 'eventName', 'title_mn', 'name_mn', 'event_title'];
+
+const pick = (o: Json, keys: string[]): unknown => {
+  for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k];
+  return undefined;
+};
+
+const looksLikeEvent = (v: unknown) => isObj(v) && pick(v, TITLE_KEYS) !== undefined && pick(v, ID_KEYS) !== undefined;
+
+/** Хариунаас эвентийн массивыг олно: top-level, `data`/`results`/…, эсвэл 3 түвшин хүртэл гүнд. */
+export function findEventArray(json: unknown, depth = 0): Json[] | null {
+  if (Array.isArray(json)) {
+    const objs = json.filter(isObj);
+    if (objs.some(looksLikeEvent)) return objs;
+    if (depth < 3) {
+      for (const el of objs.slice(0, 5)) {
+        const inner = findEventArray(el, depth + 1);
+        if (inner) return inner;
+      }
+    }
+    return null;
+  }
+  if (!isObj(json) || depth > 3) return null;
+  const keys = [...ARRAY_KEYS.filter((k) => k in json), ...Object.keys(json).filter((k) => !ARRAY_KEYS.includes(k))];
+  for (const k of keys) {
+    const v = json[k];
+    if (Array.isArray(v) || isObj(v)) {
+      const inner = findEventArray(v, depth + 1);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+/** Дэлгэрэнгүй хариунаас ганц эвентийн объектыг олно. */
+export function findEventObject(json: unknown): Json | null {
+  if (looksLikeEvent(json)) return json as Json;
+  if (isObj(json)) {
+    for (const k of ['data', 'event', 'result', 'item', 'payload']) {
+      if (looksLikeEvent(json[k])) return json[k] as Json;
+    }
+  }
+  return findEventArray(json)?.[0] ?? null;
+}
+
+function fmtUb(ms: number): string {
+  const d = new Date(ms + 8 * 3_600_000);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:00+08:00`;
+}
+
+const DT_RE = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?$/i;
+
+/**
+ * Огноо/цагийг Улаанбаатарын (+08:00) ISO болгоно.
+ *  - offset / Z-тэй бол тэр мөчийг УБ-ын цаг руу хөрвүүлнэ
+ *  - offset-гүй бол УБ-ын орон нутгийн цаг гэж үзнэ
+ *  - зөвхөн огноо (цаггүй) бол null
+ */
+export function toUbIso(v: unknown): string | null {
+  if (typeof v === 'number' && Number.isFinite(v)) {
+    if (v > 1e12) return fmtUb(v);
+    if (v > 1e9) return fmtUb(v * 1000);
+    return null;
+  }
+  if (typeof v !== 'string') return null;
+  const m = DT_RE.exec(v.trim());
+  if (!m || m[4] === undefined) return null;
+  const [, y, mo, d, hh, mm, tz] = m;
+  if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31 || +hh > 23 || +mm > 59) return null;
+  const local = `${y}-${pad(mo)}-${pad(d)}T${pad(hh)}:${pad(mm)}:00`;
+  if (!tz) return `${local}+08:00`;
+  const offset = /^z$/i.test(tz) ? 'Z' : tz.includes(':') ? tz : `${tz.slice(0, 3)}:${tz.slice(3)}`;
+  const ms = Date.parse(`${local}${offset}`);
+  return Number.isFinite(ms) ? fmtUb(ms) : null;
+}
+
+const isDateOnly = (v: unknown): v is string => typeof v === 'string' && /^\d{4}[-./]\d{1,2}[-./]\d{1,2}$/.test(v.trim());
+
+const START_KEYS = ['start_date', 'starts_at', 'start_at', 'start_datetime', 'start', 'startDate', 'startsAt', 'startAt', 'date', 'event_date', 'eventDate', 'begin_date', 'datetime', 'date_time', 'show_date', 'when', 'start_time'];
+const TIME_KEYS = ['start_time', 'time', 'startTime', 'event_time', 'begin_time', 'show_time'];
+const SESSION_KEYS = ['eventdates', 'event_dates', 'eventDates', 'dates', 'sessions', 'schedules', 'schedule', 'times', 'shows', 'performances', 'showtimes', 'event_times', 'eventdate_set', 'date_list'];
+
+function startsOf(o: Json): string[] {
+  const out: string[] = [];
+  for (const k of START_KEYS) {
+    const v = o[k];
+    const iso = toUbIso(v);
+    if (iso) out.push(iso);
+    else if (isDateOnly(v)) {
+      const t = pick(o, TIME_KEYS.filter((x) => x !== k));
+      const combined = typeof t === 'string' ? toUbIso(`${v.trim()} ${t.trim()}`) : null;
+      if (combined) out.push(combined);
+    }
+  }
+  return out;
+}
+
+/** Эвентийн бүх үзвэрийн эхлэх цаг (үндсэн талбар + sessions/dates массив). */
+export function collectStarts(item: Json): string[] {
+  const out = startsOf(item);
+  for (const k of SESSION_KEYS) {
+    const arr = item[k];
+    if (!Array.isArray(arr)) continue;
+    for (const el of arr) {
+      if (isObj(el)) out.push(...startsOf(el));
+      else {
+        const iso = toUbIso(el);
+        if (iso) out.push(iso);
+      }
+    }
+  }
+  return uniq(out).sort();
+}
+
+const nameOf = (v: unknown): string | null => {
+  if (typeof v === 'string') return v.trim() || null;
+  if (isObj(v)) {
+    const n = pick(v, ['name', 'title', 'name_mn', 'title_mn', 'label']);
+    return typeof n === 'string' ? n.trim() || null : null;
+  }
+  return null;
+};
+
+const num = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+};
+
+function coordsOf(o: Json): { lat: number; lng: number } | null {
+  const lat = num(pick(o, ['lat', 'latitude']));
+  const lng = num(pick(o, ['lng', 'lon', 'long', 'longitude']));
+  if (lat === null || lng === null) return null;
+  return lat > 47.4 && lat < 48.3 && lng > 106.2 && lng < 107.7 ? { lat, lng } : null;
+}
+
+function durationOf(o: Json): number | null {
+  for (const k of ['duration_minutes', 'duration_min', 'durationMinutes', 'duration', 'length', 'runtime', 'duration_hours']) {
+    const v = o[k];
+    if (v === undefined || v === null || v === '') continue;
+    let minutes: number | null = null;
+    if (typeof v === 'number') minutes = /min/i.test(k) || v > 24 ? v : v * 60;
+    else if (typeof v === 'string') {
+      const clock = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(v.trim());
+      if (clock) minutes = +clock[1] * 60 + +clock[2];
+      else if (/^\d+(?:\.\d+)?$/.test(v.trim())) minutes = /min/i.test(k) || +v > 24 ? +v : +v * 60;
+      else minutes = parseDuration(v);
+    }
+    if (minutes !== null && minutes >= 15 && minutes <= 1440) return Math.round(minutes);
+  }
+  return null;
+}
+
+export interface MapResult {
+  rows: SyncEventRow[];
+  /** Мөр гараагүй бол шалтгаан ('no-id' | 'no-title' | 'no-dates' | 'past'). */
+  reason: string | null;
+  id: string | null;
+}
+
+/** Нэг JSON эвентийг `ubzamch_events`-ийн мөрүүд болгоно (үзвэр бүрт нэг мөр). */
+export function mapJsonEvent(item: Json, nowMs: number): MapResult {
+  const rawId = pick(item, ID_KEYS);
+  const id = typeof rawId === 'number' || typeof rawId === 'string' ? String(rawId) : null;
+  if (!id) return { rows: [], reason: 'no-id', id: null };
+  const title = nameOf(pick(item, TITLE_KEYS));
+  if (!title) return { rows: [], reason: 'no-title', id };
+
+  const venueRaw = pick(item, ['venue', 'place', 'location', 'hall', 'venue_name', 'place_name', 'location_name', 'hall_name', 'address']);
+  const venueName = nameOf(venueRaw);
+  const known = matchVenue(venueName);
+  const direct = coordsOf(item) ?? (isObj(venueRaw) ? coordsOf(venueRaw) : null);
+  const coords = known ?? direct ?? UB_CENTER_FALLBACK;
+
+  const category = normalizeCategory(nameOf(pick(item, ['category', 'type', 'event_type', 'eventType', 'genre', 'category_name'])), title);
+  const starts = collectStarts(item);
+  if (starts.length === 0) return { rows: [], reason: 'no-dates', id };
+
+  let duration = durationOf(item);
+  if (duration === null) {
+    const end = toUbIso(pick(item, ['end_date', 'ends_at', 'end_at', 'end', 'endDate', 'end_datetime']));
+    if (end && starts.length === 1) {
+      const diff = Math.round((Date.parse(end) - Date.parse(starts[0])) / 60_000);
+      if (diff >= 15 && diff <= 1440) duration = diff;
+    }
+  }
+  duration ??= DEFAULT_DURATION[category];
+
+  const rows: SyncEventRow[] = [];
+  for (const iso of starts) {
+    if (Date.parse(iso) + duration * 60_000 < nowMs) continue;
+    rows.push({
+      external_id: `ticketmn:${id}:${iso.slice(0, 16)}+08:00`,
+      title,
+      venue: known?.name ?? venueName ?? 'Тодорхойгүй газар',
+      lat: coords.lat,
+      lng: coords.lng,
+      crowd_estimate: known?.crowd ?? null,
+      starts_at: iso,
+      duration_minutes: duration,
+      category,
+      ticket_url: `https://ticket.mn/event/${id}`,
+      needs_review: !known && !direct,
+    });
+  }
+  return { rows, reason: rows.length ? null : 'past', id };
+}
+
+// ---------------------------------------------------------------------------
+// Оношилгоо
+// ---------------------------------------------------------------------------
+
+export interface Probe {
+  url: string;
+  status: number | string;
+  keys?: string[];
+  items?: number;
+  rows?: number;
+  reasons?: string;
+  sample?: string;
+}
+
+const short = (u: string) => u.replace(/^https?:\/\//, '');
+
+/** Юу ч задлагдаагүй үед: base URL, олдсон замууд, оролдсон URL бүрийн үр дүн (≤ limit тэмдэгт). */
+export function formatApiDiagnostic(
+  d: { bases: string[]; paths: ApiPath[]; scripts: string[]; sitemap: string; probes: Probe[] },
+  limit = 2500,
+): string {
+  const lines = ['[API оношилгоо]'];
+  lines.push(`baseUrl: ${d.bases.map(short).join(' ; ') || 'олдсонгүй'}`);
+  lines.push(`sitemap: ${d.sitemap}`);
+  lines.push(`scripts: ${d.scripts.map((s) => s.split('/').pop()).join(', ') || 'олдсонгүй'}`);
+  lines.push(`paths(${d.paths.length}): ${d.paths.slice(0, 40).map((p) => `${p.path}${p.dynamic ? '${…}' : ''}`).join(' ; ') || 'олдсонгүй'}`);
+  let rich = 0;
+  for (const p of d.probes) {
+    let line = `GET ${short(p.url)} → ${p.status}`;
+    if (p.keys) line += ` keys:[${p.keys.slice(0, 14).join(',')}]`;
+    if (p.items !== undefined) line += ` items:${p.items} rows:${p.rows ?? 0}${p.reasons ? ` (${p.reasons})` : ''}`;
+    if (p.sample) line += `\n  first: ${p.sample.slice(0, rich++ < 2 ? 600 : 140)}`;
+    lines.push(line);
+  }
+  const text = lines.join('\n');
+  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+}
+
+export function compactSample(v: unknown, max = 600): string {
+  try {
+    return JSON.stringify(v, (_k, val: unknown) => (typeof val === 'string' && val.length > 90 ? `${val.slice(0, 90)}…` : val)).slice(0, max);
+  } catch {
+    return '';
+  }
+}
