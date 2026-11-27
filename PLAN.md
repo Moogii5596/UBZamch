@@ -53,5 +53,5 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 6. «Хуваарь → Эвент» ба Радарын эвентийн цэгийг `ubzamch_events`-тэй холбох, Өнөөдөр / Маргааш / Удахгүй
 - [x] 7. `/admin` → «Эвент» таб: синк товч, лог, гараар нэмэх/засах, нуух/харуулах
 - [x] 8. `CRON_SECRET` Vercel env, build, push
-- [ ] 9. Production deploy шалгах
+- [x] 9. Production deploy шалгах (READY)
 - [ ] 10. Бодит ticket.mn дээр анхны синк ажиллуулж, parser-ийг бодит HTML-тэй тулгах (sandbox-оос ticket.mn хүрэхгүй)

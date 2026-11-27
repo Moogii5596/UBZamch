@@ -55,3 +55,4 @@
 - Frontend: `getEvents()` хүснэгтэд мөр байвал түүнийг, хоосон бол жишээ өгөгдлийг буцаана. Бодит мөр байвал badge «🟢 Шууд (Ticket.mn)». Радар дээр зөвхөн 18 цагийн дотор тарах эвент цэгээр гарна. Countdown-ы үг «дуусна» → «тарна».
 - Тест: `npm test` 26/26; `npm run build` алдаагүй; Playwright (mock) — Эвент таб, бүлэглэл, fallback, админы синк товч / гараар нэмэх (УБ цаг `+08:00`) / нуух.
 - Vercel: `CRON_SECRET` (sensitive, production + preview) нэмэв. `vercel.json`: cron, `maxDuration: 60`; rewrite зөвхөн `/admin` тул `/api/*`-д нөлөөлөхгүй.
+- Production deploy (commit ab0177a) READY. `/api/sync-ticketmn` руу эрхгүй хүсэлт 401 буцаасан (хүлээгдсэн). Бодит синк хараахан ажиллаагүй — `/admin → Эвент` дээрх товчоор эсвэл маргаашийн 09:00-ийн cron-оор анх ажиллана.
