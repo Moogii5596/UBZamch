@@ -20,3 +20,11 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 12. Браузерт (mobile viewport) гараар шалгах
 - [x] 13. Commit, `main` руу push
 - [x] 14. Vercel deploy үүсгэх / шалгах
+
+## Үе шат 2 — Supabase (шууд мэдээлэл)
+- [x] 0. Supabase төсөл сонгох — `s-project-prod` (public schema хоосон байсан), зөвхөн `ubzamch_*` объект
+- [x] 1. Schema + RLS: `ubzamch_reports`, `ubzamch_events`, `ubzamch_arrivals`, RPC `ubzamch_confirm_report`, Realtime, эхний 13 цэг
+- [x] 2. Frontend: `src/lib/supabase.ts`, `dataService` шууд горим + локал fallback, Realtime, 60с cooldown, «🟢 Шууд» badge, 48px hit area
+- [x] 3. Vercel env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`), build, push
+- [ ] 4. Production deploy шалгах
+- [ ] Дараа нь: `ubzamch_events` / `ubzamch_arrivals`-д бодит feed холбох (одоогоор хоосон, UI жишээ өгөгдөл харуулна)

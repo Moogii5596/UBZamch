@@ -9,7 +9,26 @@ export function DemoBadge() {
   );
 }
 
-export function Brand({ compact = false, demo = false }: { compact?: boolean; demo?: boolean }) {
+export function LiveBadge() {
+  return (
+    <span
+      className="rounded-full border border-hot/40 bg-hot/10 px-2 py-0.5 text-[11px] font-semibold text-hot"
+      title="Жолооч нарын мэдээлэл шууд шинэчлэгдэж байна"
+    >
+      🟢 Шууд
+    </span>
+  );
+}
+
+export function Brand({
+  compact = false,
+  demo = false,
+  live = false,
+}: {
+  compact?: boolean;
+  demo?: boolean;
+  live?: boolean;
+}) {
   return (
     <div className="flex items-center gap-2">
       <span className={`font-extrabold tracking-tight ${compact ? 'text-xl' : 'text-2xl'}`}>
@@ -17,7 +36,7 @@ export function Brand({ compact = false, demo = false }: { compact?: boolean; de
         <span className="text-white">Zamch</span>
       </span>
       <span className="text-xs font-medium text-slate-400">Дуудлага руу хөтөлнө</span>
-      {demo && <span className="ml-auto"><DemoBadge /></span>}
+      {(live || demo) && <span className="ml-auto">{live ? <LiveBadge /> : <DemoBadge />}</span>}
     </div>
   );
 }

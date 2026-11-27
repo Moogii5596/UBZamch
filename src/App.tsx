@@ -2,7 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
 import { LocateFixed, Plus } from 'lucide-react';
 import type { FilterKey, NewReport, Pin, TabKey, UBEvent } from './types';
-import { addReport, confirmPin, getPins } from './services/dataService';
+import {
+  ReportCooldownError,
+  addReport,
+  confirmPin,
+  getPins,
+  isLive,
+  reportCooldownLeft,
+  subscribePins,
+} from './services/dataService';
 import { FILTERS, UB_CENTER, demandInsight, getPosition, useNow } from './lib/util';
 import { Brand } from './components/Brand';
 import { BottomNav } from './components/BottomNav';
@@ -31,12 +39,22 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
 
-  const reload = useCallback(async () => setPins(await getPins()), []);
+  const [live, setLive] = useState(false);
+
+  const reload = useCallback(async () => {
+    setPins(await getPins());
+    setLive(isLive());
+  }, []);
 
   useEffect(() => {
     reload();
     const id = window.setInterval(reload, 30_000);
-    return () => window.clearInterval(id);
+    // Realtime: бусад жолоочийн шинэ цэг, 👍 баталгаажуулалт шууд харагдана.
+    const unsubscribe = subscribePins(reload);
+    return () => {
+      window.clearInterval(id);
+      unsubscribe();
+    };
   }, [reload]);
 
   useEffect(() => {
@@ -63,9 +81,13 @@ export default function App() {
   }
 
   async function handleConfirm(id: string) {
-    const res = await confirmPin(id);
-    await reload();
-    if (res.added) setToast('Баярлалаа! Баталгаажууллаа 👍');
+    try {
+      const res = await confirmPin(id);
+      await reload();
+      if (res.added) setToast('Баярлалаа! Баталгаажууллаа 👍');
+    } catch {
+      setToast('Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
+    }
   }
 
   async function locateMe() {
@@ -83,14 +105,29 @@ export default function App() {
     }
   }
 
+  const cooldownToast = (seconds: number) =>
+    setToast(`Дараагийн мэдээллээ ${seconds} секундын дараа оруулна уу.`);
+
+  function openReport() {
+    const wait = reportCooldownLeft();
+    if (wait > 0) cooldownToast(wait);
+    else setReportOpen(true);
+  }
+
   async function handleReport(report: NewReport) {
-    const pin = await addReport(report);
-    await reload();
-    setReportOpen(false);
-    setFilter('all');
-    setSelectedId(pin.id);
-    mapRef.current?.flyTo([pin.lat, pin.lng], 15);
-    setToast('Мэдээлэл нэмэгдлээ. Баярлалаа!');
+    try {
+      const pin = await addReport(report);
+      await reload();
+      setReportOpen(false);
+      setFilter('all');
+      setSelectedId(pin.id);
+      mapRef.current?.flyTo([pin.lat, pin.lng], 15);
+      setToast('Мэдээлэл нэмэгдлээ. Баярлалаа!');
+    } catch (err) {
+      setReportOpen(false);
+      if (err instanceof ReportCooldownError) cooldownToast(err.secondsLeft);
+      else setToast('Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
+    }
   }
 
   function showEventOnMap(event: UBEvent) {
@@ -123,7 +160,7 @@ export default function App() {
           <>
             <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent pb-4">
               <header className="px-4 pt-3">
-                <Brand demo />
+                <Brand demo={!live} live={live} />
               </header>
               <div
                 className={`pointer-events-auto mx-4 mt-2 flex items-center gap-3 rounded-2xl border bg-card/95 px-3 py-2 ${INSIGHT_TONE[insight.tone]}`}
@@ -188,7 +225,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReportOpen(true)}
+                  onClick={openReport}
                   className="pointer-events-auto flex h-16 items-center gap-2 rounded-full bg-taxi pl-4 pr-5 text-base font-extrabold text-ink shadow-[0_6px_24px_rgba(245,158,11,0.45)] active:brightness-90"
                 >
                   <Plus size={26} strokeWidth={3} aria-hidden />

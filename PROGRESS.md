@@ -19,3 +19,12 @@
 - Marker 44px → 34px, эрэлтийн тойргийн радиус багасгав, анхны zoom 13 → 14.
 - «Демо дата» pill: Радар, Эвент, Нислэг & Галт тэрэг табуудын header-т (Ээлж таб хэрэглэгчийн өөрийн өгөгдөл тул тавиагүй).
 - `npm run build` алдаагүй. Sandbox-ийн proxy OSM tile-ийг мөн хаадаг тул tile зургийг локал шалгаж чадаагүй.
+
+## Supabase холболт
+- Supabase дансанд 5 төсөл байв (2 идэвхтэй, 3 зогссон). Хэрэглэгчийн сонголтоор `s-project-prod` (ref `phxpprrtmjdhhsfggeob`) ашиглав — public schema хоосон байсан тул өөр ямар ч объектод хүрээгүй.
+- Migration `supabase/migrations/0001_ubzamch_schema.sql`: 3 хүснэгт, RLS, RPC, Realtime publication. `0002_ubzamch_seed_reports.sql`: 13 цэг (30 хоногийн хугацаатай).
+- Аюулгүй байдал (anon role-оор SQL дээр шалгав): идэвхтэй мөр унших ✔, мэдээлэл нэмэх ✔ (зөвхөн category/title/note/lat/lng багана), `confirmations` өөрөө тавих ✘, шууд UPDATE/DELETE ✘, events/arrivals руу бичих ✘, УБ-аас гадуурх координат ✘. RPC +1 ажиллав. pitstop 24 цаг, бусад 2 цаг. Security advisor: 0 анхааруулга.
+- Frontend: env байхгүй эсвэл Supabase хүрэхгүй бол локал жишээ өгөгдөл рүү автоматаар шилжинэ («Демо дата»). Ээлж localStorage-д хэвээр.
+- Ангиллын буулгалт: апп `drivers` ↔ DB `crowded`, апп `late` ↔ DB `pitstop`.
+- Шалгалт: sandbox-ийн proxy `supabase.co`-г хаадаг тул шууд горимыг Playwright дээр REST хариуг дуурайлгаж шалгав (badge «🟢 Шууд», RPC баталгаажуулалт, insert payload, 60с cooldown, 48px товших талбай, fallback). Жинхэнэ Realtime websocket-ийг эндээс шалгах боломжгүй — production дээр хоёр утсаар шалгах шаардлагатай.
+- Vercel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key) production/preview/development-д нэмэв.

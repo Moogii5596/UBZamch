@@ -15,6 +15,7 @@ import type {
   Train,
   UBEvent,
 } from '../types';
+import { supabase } from '../lib/supabase';
 
 const MIN = 60_000;
 const KEYS = {
@@ -22,7 +23,11 @@ const KEYS = {
   confirmCounts: 'ubz.confirmCounts.v1',
   confirmedIds: 'ubz.confirmedIds.v1',
   shift: 'ubz.shift.v1',
+  lastReportAt: 'ubz.lastReportAt.v1',
 } as const;
+
+/** Хоёр мэдээллийн хоорондох хамгийн бага зай — санамсаргүй давхар илгээлтээс сэргийлнэ. */
+const REPORT_COOLDOWN = 60_000;
 
 /** Хэрэглэгчийн мэдээлэл 3 цагийн дараа хуучирна. */
 const REPORT_TTL = 180 * MIN;
@@ -328,20 +333,84 @@ function applyConfirmations<T extends { id: string }>(
   };
 }
 
-// ---------- Нийтийн API ----------
+// ---------- Supabase: ubzamch_reports ----------
 
-/** Радарын бүх цэг: seed + эвент + хэрэглэгчийн мэдээлэл. */
-export async function getPins(): Promise<Pin[]> {
-  const now = Date.now();
+type DbCategory = 'hot' | 'crowded' | 'traffic' | 'pitstop';
 
-  const seedPins = PIN_SEEDS.map(({ agoMin, confirmations, ...p }) =>
-    applyConfirmations(
-      { ...p, createdAt: ANCHOR - agoMin * MIN, source: 'seed' as const },
-      confirmations,
-    ),
-  );
+interface ReportRow {
+  id: string;
+  category: DbCategory;
+  title: string;
+  note: string | null;
+  lat: number;
+  lng: number;
+  confirmations: number;
+  created_at: string;
+}
 
-  const eventPins = (await getEvents()).map((e) =>
+const REPORT_COLUMNS = 'id, category, title, note, lat, lng, confirmations, created_at';
+
+const TYPE_TO_DB: Record<ReportType, DbCategory> = {
+  hot: 'hot',
+  drivers: 'crowded',
+  traffic: 'traffic',
+  late: 'pitstop',
+};
+
+const DB_TO_PIN: Record<DbCategory, Pick<Pin, 'category' | 'demand'>> = {
+  hot: { category: 'hot', demand: 'high' },
+  crowded: { category: 'drivers', demand: 'low' },
+  traffic: { category: 'traffic', demand: 'high' },
+  pitstop: { category: 'late', demand: 'medium' },
+};
+
+function rowToPin(row: ReportRow): Pin {
+  return {
+    id: row.id,
+    name: row.title,
+    ...(DB_TO_PIN[row.category] ?? DB_TO_PIN.hot),
+    tip: row.note ?? '',
+    lat: row.lat,
+    lng: row.lng,
+    createdAt: new Date(row.created_at).getTime(),
+    confirmations: row.confirmations,
+    confirmedByMe: read<string[]>(KEYS.confirmedIds, []).includes(row.id),
+    source: 'user',
+  };
+}
+
+/** Сүүлийн удаа радарын өгөгдлийг Supabase-ээс амжилттай авсан эсэх. */
+let live = false;
+
+export function isLive(): boolean {
+  return live;
+}
+
+/** Дараагийн мэдээлэл оруулах хүртэл үлдсэн секунд (0 бол чөлөөтэй). */
+export function reportCooldownLeft(): number {
+  const last = read<number>(KEYS.lastReportAt, 0);
+  return Math.max(0, Math.ceil((last + REPORT_COOLDOWN - Date.now()) / 1000));
+}
+
+/**
+ * Радарын цэг шинээр нэмэгдэх / баталгаажих бүрд `onChange` дуудна.
+ * Supabase тохируулаагүй бол юу ч хийхгүй. Буцаах функц нь бүртгэлийг цуцална.
+ */
+export function subscribePins(onChange: () => void): () => void {
+  const client = supabase;
+  if (!client) return () => {};
+  const channel = client
+    .channel('ubzamch_reports_feed')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ubzamch_reports' }, onChange)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ubzamch_reports' }, onChange)
+    .subscribe();
+  return () => {
+    void client.removeChannel(channel);
+  };
+}
+
+function eventPins(events: UBEvent[]): Pin[] {
+  return events.map((e) =>
     applyConfirmations(
       {
         id: e.id,
@@ -358,40 +427,111 @@ export async function getPins(): Promise<Pin[]> {
       Math.round(e.crowd / 400),
     ),
   );
+}
+
+// ---------- Нийтийн API ----------
+
+/**
+ * Радарын бүх цэг. Supabase холбогдсон бол жолооч нарын шууд мэдээлэл,
+ * үгүй бол локал seed + энэ төхөөрөмжийн мэдээлэл. Эвентийн цэгүүд одоогоор
+ * аль ч тохиолдолд жишээ өгөгдлөөс ирнэ.
+ */
+export async function getPins(): Promise<Pin[]> {
+  const events = eventPins(await getEvents());
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('ubzamch_reports')
+      .select(REPORT_COLUMNS)
+      .gt('expires_at', new Date().toISOString())
+      .order('created_at', { ascending: false })
+      .limit(500);
+    if (!error && data) {
+      live = true;
+      return [...(data as ReportRow[]).map(rowToPin), ...events];
+    }
+  }
+  live = false;
+
+  const now = Date.now();
+  const seedPins = PIN_SEEDS.map(({ agoMin, confirmations, ...p }) =>
+    applyConfirmations(
+      { ...p, createdAt: ANCHOR - agoMin * MIN, source: 'seed' as const },
+      confirmations,
+    ),
+  );
 
   const stored = read<StoredReport[]>(KEYS.reports, []);
   const fresh = stored.filter((r) => now - r.createdAt < REPORT_TTL);
   if (fresh.length !== stored.length) write(KEYS.reports, fresh);
   const userPins = fresh.map((r) => applyConfirmations(r, 1));
 
-  return [...seedPins, ...eventPins, ...userPins];
+  return [...seedPins, ...events, ...userPins];
 }
 
-/** Жолоочийн шинэ мэдээлэл хадгална. */
+export class ReportCooldownError extends Error {
+  constructor(public secondsLeft: number) {
+    super('report cooldown');
+  }
+}
+
+/** Жолоочийн шинэ мэдээлэл хадгална. 60 секундын дотор давтвал `ReportCooldownError`. */
 export async function addReport(report: NewReport): Promise<Pin> {
+  const wait = reportCooldownLeft();
+  if (wait > 0) throw new ReportCooldownError(wait);
+
   const tpl = REPORT_TEMPLATES[report.type];
+  const name = report.area ? `${report.area}: ${tpl.name}` : tpl.name;
+
+  if (supabase && live) {
+    const { data, error } = await supabase
+      .from('ubzamch_reports')
+      .insert({
+        category: TYPE_TO_DB[report.type],
+        title: name,
+        note: tpl.tip,
+        lat: report.lat,
+        lng: report.lng,
+      })
+      .select(REPORT_COLUMNS)
+      .single();
+    if (error || !data) throw new Error(error?.message ?? 'insert failed');
+    write(KEYS.lastReportAt, Date.now());
+    return rowToPin(data as ReportRow);
+  }
+
   const stored: StoredReport = {
     ...tpl,
     id: `u-${uid()}`,
-    name: report.area ? `${report.area}: ${tpl.name}` : tpl.name,
+    name,
     lat: report.lat,
     lng: report.lng,
     createdAt: Date.now(),
     source: 'user',
   };
   write(KEYS.reports, [...read<StoredReport[]>(KEYS.reports, []), stored]);
+  write(KEYS.lastReportAt, Date.now());
   return applyConfirmations(stored, 1);
 }
 
-/** «Үнэн байна» — нэг төхөөрөмжөөс нэг цэгт нэг удаа. Шинэ тоог буцаана. */
-export async function confirmPin(id: string): Promise<{ added: boolean; extra: number }> {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** «Үнэн байна» — нэг төхөөрөмжөөс нэг цэгт нэг удаа. */
+export async function confirmPin(id: string): Promise<{ added: boolean }> {
   const mine = read<string[]>(KEYS.confirmedIds, []);
-  const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
-  if (mine.includes(id)) return { added: false, extra: counts[id] ?? 0 };
-  counts[id] = (counts[id] ?? 0) + 1;
-  write(KEYS.confirmCounts, counts);
+  if (mine.includes(id)) return { added: false };
+
+  if (supabase && live && UUID_RE.test(id)) {
+    // Шууд горим: тоолуурыг сервер дээр RPC-ээр нэмнэ (нээлттэй UPDATE эрхгүй).
+    const { error } = await supabase.rpc('ubzamch_confirm_report', { report_id: id });
+    if (error) throw new Error(error.message);
+  } else {
+    const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
+    counts[id] = (counts[id] ?? 0) + 1;
+    write(KEYS.confirmCounts, counts);
+  }
   write(KEYS.confirmedIds, [...mine, id]);
-  return { added: true, extra: counts[id] };
+  return { added: true };
 }
 
 /** Удахгүй дуусах эвентүүд, дуусах цагаар эрэмбэлсэн. */
