@@ -48,6 +48,45 @@ export function extractBaseUrls(js: string): string[] {
   return uniq(out.filter(isTicketHost).map((u) => u.replace(/\/+$/, '')));
 }
 
+/** Script татаж болох хостууд: ticket.mn болон түүний frontend-ийн CDN (*.germedia.uk). */
+export function isAssetHost(url: string): boolean {
+  try {
+    const h = new URL(url).hostname;
+    return h === 'ticket.mn' || h.endsWith('.ticket.mn') || h === 'germedia.uk' || h.endsWith('.germedia.uk');
+  } catch {
+    return false;
+  }
+}
+
+/** Bundle-аас baseUrl олдоогүй / дутуу үед заавал оролдох суурь хаягууд. */
+export const FALLBACK_BASES = ['https://tapi0.ticket.mn', 'https://tapi0.ticket.mn/v1'];
+
+/** Bundle-аас зам олдоогүй үед оролдох, оношилгоогоор мэдэгдсэн нийтийн endpoint-ууд. */
+export const FALLBACK_PATHS: ApiPath[] = [
+  { path: '/v1/client_event/', dynamic: false },
+  { path: '/event/', dynamic: false },
+  { path: '/event/date/', dynamic: false },
+  { path: '/event/', dynamic: true },
+];
+
+/** Олдсон base URL-ууд дээр fallback-уудыг (давхардалгүй) нэмнэ. */
+export function withFallbackBases(bases: string[]): string[] {
+  return uniq([...bases, ...FALLBACK_BASES]);
+}
+
+/**
+ * sitemap.xml-ээс эвентийн ID-уудыг авна. `https://https://www.ticket.mn/...` маягийн
+ * эвдэрсэн URL-ыг засаж, ID-г тоон утгаар буурахаар (шинэ эвент түрүүнд) эрэмбэлнэ.
+ */
+export function extractSitemapEventIds(xml: string, cap = 40): string[] {
+  const normalized = xml.replace(/(https?:\/\/)+(?=https?:\/\/)/gi, '');
+  const ids = new Set<number>();
+  const re = /\/event\/(\d{1,9})(?!\d)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(normalized))) ids.add(Number(m[1]));
+  return [...ids].sort((a, b) => b - a).slice(0, cap).map(String);
+}
+
 export function isTicketHost(url: string): boolean {
   try {
     const h = new URL(url).hostname;

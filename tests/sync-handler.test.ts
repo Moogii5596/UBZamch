@@ -114,28 +114,39 @@ describe('/api/sync-ticketmn', () => {
   describe('SPA home page → JSON API', () => {
     const shell =
       '<!doctype html><title>Ticket.mn</title><div id="root"></div>' +
-      '<script type="module" crossorigin src="/assets/index-abc123.js"></script>' +
-      '<link rel="modulepreload" href="/assets/home-shared-1.js"><link rel="modulepreload" href="/assets/home-route-2.js">' +
+      '<script type="module" crossorigin src="https://cdna.germedia.uk/front_v3/x/assets/index-abc123.js"></script>' +
+      '<link rel="modulepreload" href="https://cdna.germedia.uk/front_v3/x/assets/home-shared-1.js">' +
+      '<link rel="modulepreload" href="https://cdna.germedia.uk/front_v3/x/assets/home-route-2.js">' +
       '<script src="https://www.googletagmanager.com/gtag/js?id=G-1"></script>';
     const indexJs = 'const Fe="https://tapi0.ticket.mn/";const a=q({baseUrl:`${Fe}`});const e={one:t=>`/event/${t}/`,pay:()=>"/payment/list/"};';
     const homeJs = 'const h={list:()=>"/v1/client_event/"};';
     let apiCalls: { url: string; headers: Record<string, string> }[];
     let listBody: unknown;
+    let bundlesBroken: boolean;
+    let sitemap: string;
 
     beforeEach(() => {
       apiCalls = [];
+      bundlesBroken = false;
+      sitemap = '';
       const original = globalThis.fetch;
       vi.stubGlobal('fetch', async (input: string, init?: { body?: string; headers?: Record<string, string> }) => {
         const url = String(input);
         if (url === 'https://ticket.mn/') return new Response(shell, { status: 200 });
-        if (url === 'https://ticket.mn/sitemap.xml') return new Response('', { status: 404 });
-        if (url === 'https://ticket.mn/assets/index-abc123.js') return new Response(indexJs, { status: 200 });
-        if (url.startsWith('https://ticket.mn/assets/home-')) return new Response(homeJs, { status: 200 });
+        if (url === 'https://ticket.mn/sitemap.xml') return new Response(sitemap, { status: sitemap ? 200 : 404 });
+        if (url.startsWith('https://cdna.germedia.uk/')) {
+          ticketCalls.push(url);
+          if (bundlesBroken) return new Response('', { status: 503 });
+          return new Response(url.includes('/index-') ? indexJs : homeJs, { status: 200 });
+        }
         if (url.startsWith('https://tapi0.ticket.mn/')) {
           apiCalls.push({ url, headers: init?.headers ?? {} });
           if (url === 'https://tapi0.ticket.mn/v1/client_event/') return Response.json(listBody);
           if (url === 'https://tapi0.ticket.mn/event/3360/') {
             return Response.json({ id: 3360, name: 'Хурд — Live', place: 'UB Palace', start_date: '2026-12-05T19:00:00+08:00' });
+          }
+          if (url === 'https://tapi0.ticket.mn/event/3353/') {
+            return Response.json({ id: 3353, name: 'Барилдаан', place: 'Монгол бөхийн өргөө', start_date: '2026-11-28T13:00:00+08:00' });
           }
           return new Response('{"detail":"Not found."}', { status: 404 });
         }
@@ -164,6 +175,27 @@ describe('/api/sync-ticketmn', () => {
       expect(apiCalls[0].headers).toMatchObject({ Origin: 'https://ticket.mn', Referer: 'https://ticket.mn/' });
       expect(apiCalls.some((c) => /payment/.test(c.url))).toBe(false);
       expect(ticketCalls.some((u) => u.includes('googletagmanager'))).toBe(false);
+      // CDN дээрх гурван bundle бүгд татагдсан.
+      expect(ticketCalls.filter((u) => u.startsWith('https://cdna.germedia.uk/')).map((u) => u.split('/').pop()).sort()).toEqual([
+        'home-route-2.js',
+        'home-shared-1.js',
+        'index-abc123.js',
+      ]);
+    });
+
+    it('falls back to tapi0 + newest sitemap IDs when bundles and list endpoints give nothing', async () => {
+      bundlesBroken = true;
+      listBody = { detail: 'Not found.' };
+      sitemap =
+        '<urlset><url><loc>https://https://www.ticket.mn/event/41</loc></url>' +
+        '<url><loc>https://https://www.ticket.mn/event/3353</loc></url>' +
+        '<url><loc>https://https://www.ticket.mn/event/3360</loc></url></urlset>';
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      expect(out.body).toMatchObject({ ok: true, parsed: 2, upserted: 2 });
+      const detail = apiCalls.map((c) => c.url).filter((u) => /\/event\/\d+\/$/.test(u));
+      // Хамгийн шинэ ID-аас эхэлнэ; бүх дуудлага зөвхөн ticket.mn-ийн API хост руу.
+      expect(detail[0]).toBe('https://tapi0.ticket.mn/event/3360/');
+      expect(apiCalls.every((c) => new URL(c.url).hostname.endsWith('ticket.mn'))).toBe(true);
     });
 
     it('returns a rich diagnostic when nothing can be mapped', async () => {

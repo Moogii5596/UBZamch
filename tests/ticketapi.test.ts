@@ -5,6 +5,10 @@ import {
   collectStarts,
   extractApiPaths,
   extractBaseUrls,
+  extractSitemapEventIds,
+  isAssetHost,
+  isTicketHost,
+  withFallbackBases,
   findEventArray,
   findEventObject,
   formatApiDiagnostic,
@@ -184,5 +188,41 @@ describe('formatApiDiagnostic', () => {
     expect(text).toContain('→ 404');
     const big = formatApiDiagnostic({ bases: [], paths: [], scripts: [], sitemap: '', probes: Array.from({ length: 80 }, (_, i) => ({ url: `https://tapi0.ticket.mn/${'x'.repeat(60)}${i}`, status: 200, sample: 'y'.repeat(700) })) });
     expect(big.length).toBeLessThanOrEqual(2500);
+  });
+});
+
+describe('hosts, fallbacks and sitemap', () => {
+  it('allows scripts from ticket.mn and its germedia.uk CDN, but API calls only on ticket.mn', () => {
+    const cdn = 'https://cdna.germedia.uk/front_v3/abc/assets/index-D1.js';
+    expect(isAssetHost(cdn)).toBe(true);
+    expect(isAssetHost('https://ticket.mn/assets/index.js')).toBe(true);
+    expect(isAssetHost('https://www.googletagmanager.com/gtag/js')).toBe(false);
+    expect(isAssetHost('https://evilgermedia.uk/x.js')).toBe(false);
+    expect(isTicketHost(cdn)).toBe(false);
+    expect(isTicketHost('https://tapi0.ticket.mn/v1/')).toBe(true);
+    expect(isTicketHost('https://ticket.mn.evil.com/')).toBe(false);
+  });
+
+  it('always includes the tapi0 fallback bases without duplicates', () => {
+    expect(withFallbackBases([])).toEqual(['https://tapi0.ticket.mn', 'https://tapi0.ticket.mn/v1']);
+    expect(withFallbackBases(['https://tapi0.ticket.mn', 'https://tapi1.ticket.mn'])).toEqual([
+      'https://tapi0.ticket.mn',
+      'https://tapi1.ticket.mn',
+      'https://tapi0.ticket.mn/v1',
+    ]);
+  });
+
+  it('reads event IDs from a sitemap with malformed https://https:// URLs, newest first', () => {
+    const xml = `<urlset>
+      <url><loc>https://https://www.ticket.mn/event/12</loc></url>
+      <url><loc>https://https://www.ticket.mn/event/3353</loc></url>
+      <url><loc>https://www.ticket.mn/event/987</loc></url>
+      <url><loc>https://https://www.ticket.mn/event/3360/</loc></url>
+      <url><loc>https://https://www.ticket.mn/event/3353</loc></url>
+      <url><loc>https://https://www.ticket.mn/about</loc></url>
+    </urlset>`;
+    expect(extractSitemapEventIds(xml)).toEqual(['3360', '3353', '987', '12']);
+    expect(extractSitemapEventIds(xml, 2)).toEqual(['3360', '3353']);
+    expect(extractSitemapEventIds('<urlset></urlset>')).toEqual([]);
   });
 });

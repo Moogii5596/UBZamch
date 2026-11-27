@@ -11,17 +11,21 @@
  *   B) Нүүр хуудас JS shell (SPA) бол: bundle-аас API-ийн baseUrl, endpoint-уудыг олж,
  *      нийтийн JSON API-аас эвентүүдийг уншина. Юу ч задлагдахгүй бол оношилгоо буцаана.
  */
-import { extractScriptUrls, extractSitemapUrls, rankScripts } from './_discover.js';
+import { extractScriptUrls, rankScripts } from './_discover.js';
 import {
   buildDetailTemplates,
   buildListCandidates,
   compactSample,
   extractApiPaths,
   extractBaseUrls,
+  extractSitemapEventIds,
+  FALLBACK_PATHS,
   findEventArray,
   findEventObject,
   formatApiDiagnostic,
+  isAssetHost,
   isTicketHost,
+  withFallbackBases,
   mapJsonEvent,
   type ApiPath,
   type Probe,
@@ -239,7 +243,8 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   const timeLeft = () => deadline - Date.now();
 
   // 1) Нүүр хуудасны бүх script — index-*, home-shared-*, home-route-* түрүүнд.
-  const scripts = rankScripts(extractScriptUrls(homeHtml, `${BASE}/`), BASE).filter(isTicketHost);
+  //    ticket.mn bundle-уудаа CDN-ээс (*.germedia.uk) түгээдэг тул түүнийг зөвшөөрнө.
+  const scripts = rankScripts(extractScriptUrls(homeHtml, `${BASE}/`), BASE).filter(isAssetHost);
   const priority = [
     ...scripts.filter((u) => /\/index[-.]/i.test(u)),
     ...scripts.filter((u) => /\/home[-.]/i.test(u)),
@@ -255,16 +260,20 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   const allJs = bundles.map((b) => b.text).join('\n');
 
   // 2) baseUrl + endpoint замууд.
-  const bases = extractBaseUrls(allJs);
-  const paths: ApiPath[] = extractApiPaths(allJs);
+  //    API дуудлага зөвхөн *.ticket.mn руу; tapi0 / tapi0/v1-ийг заавал оролдоно.
+  const foundBases = extractBaseUrls(allJs);
+  const bases = withFallbackBases(foundBases).filter(isTicketHost);
+  const foundPaths: ApiPath[] = extractApiPaths(allJs);
+  const paths = foundPaths.length > 0 ? foundPaths : FALLBACK_PATHS;
 
   // 3) sitemap.xml — /event/{id} холбоосууд (нэмэлт эх сурвалж).
   let sitemapNote = '—';
   let sitemapIds: string[] = [];
   try {
     const sm = await fetchCapped(`${BASE}/sitemap.xml`, 1024 * 1024, 7000);
-    sitemapIds = sm.status === 200 ? extractEventIds(sm.text, 200) : [];
-    sitemapNote = `HTTP ${sm.status}${sm.status === 200 ? `, /event/ холбоос: ${sitemapIds.length}, жишээ: ${extractSitemapUrls(sm.text, 3).join(', ')}` : ''}`;
+    // Шинэ эвент (том ID) түрүүнд — дэлгэрэнгүй fallback хуучин жилүүдийн ID-г асуухгүй.
+    sitemapIds = sm.status === 200 ? extractSitemapEventIds(sm.text, MAX_EVENTS) : [];
+    sitemapNote = `HTTP ${sm.status}${sm.status === 200 ? `, хамгийн шинэ /event/ ID: ${sitemapIds.slice(0, 6).join(', ') || 'олдсонгүй'}` : ''}`;
   } catch (err) {
     sitemapNote = err instanceof Error ? err.name : 'алдаа';
   }
@@ -357,8 +366,8 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     out.fatal = 'ticket.mn SPA: JSON API-аас удахгүй болох эвент задалж чадсангүй';
     probes.sort((a, b) => (b.items ?? -1) - (a.items ?? -1) || Number(b.status === 200) - Number(a.status === 200));
     out.diagnostic = formatApiDiagnostic({
-      bases,
-      paths,
+      bases: bases.map((b) => (foundBases.includes(b) ? b : `${b} (fallback)`)),
+      paths: foundPaths.length > 0 ? foundPaths : FALLBACK_PATHS.map((p) => ({ ...p, path: `${p.path}(fallback)` })),
       scripts: bundles.map((b) => `${b.url.split('/').pop()}(${b.status})`),
       sitemap: sitemapNote,
       probes,

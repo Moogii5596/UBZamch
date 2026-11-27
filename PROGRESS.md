@@ -87,3 +87,10 @@
 - Migration `0006`: `ubzamch_sync_events` логийн уртын хязгаар 2000 → 4000 (бусад нь өөрчлөгдөөгүй).
 - Тест 55/55 (JSON API 20 орчим шинэ, handler-д SPA-ийн 2 тохиолдол). Build алдаагүй.
 - **Шалгаагүй:** ticket.mn-ийн бодит JSON-ийн талбарын нэрсийг хараагүй — буулгалт нь түгээмэл нэрс дээрх таамаг. Бодит хариуг эхний синкийн үр дүн / оношилгооноос харна.
+
+## Ticket.mn — CDN script ба sitemap-ийн засвар
+- Алдаа: ticket.mn bundle-уудаа `cdna.germedia.uk` CDN-ээс түгээдэг; өмнөх хувилбар зөвхөн `*.ticket.mn` хостын script-ийг зөвшөөрч байсан тул бүгдийг хаяж, `scripts / baseUrl / paths: олдсонгүй` болсон. (Миний нэмсэн хязгаарлалтын алдаа.)
+- Засвар: script татах хостууд = `ticket.mn`, `*.ticket.mn`, `*.germedia.uk`. API дуудлага `*.ticket.mn`-д хэвээр хязгаарлагдана.
+- Fallback: `https://tapi0.ticket.mn`, `https://tapi0.ticket.mn/v1`-ийг үргэлж нэмнэ; bundle-аас зам олдохгүй бол `/v1/client_event/`, `/event/`, `/event/date/`, `/event/{id}/`-г оролдоно (оношилгоонд `(fallback)` гэж тэмдэглэнэ).
+- Sitemap: `https://https://www.ticket.mn/...` эвдэрсэн URL-ыг засаж, `/event/{id}`-г бүхэлд нь уншаад тоон ID-аар буурахаар эрэмбэлнэ (шинэ эвент түрүүнд, ≤40).
+- Тест 59/59 (CDN script, fallback base, эвдэрсэн sitemap, «bundle унасан → sitemap-ийн шинэ ID-аар дэлгэрэнгүй» тохиолдол). Build алдаагүй.
