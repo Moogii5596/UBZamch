@@ -28,3 +28,4 @@
 - Ангиллын буулгалт: апп `drivers` ↔ DB `crowded`, апп `late` ↔ DB `pitstop`.
 - Шалгалт: sandbox-ийн proxy `supabase.co`-г хаадаг тул шууд горимыг Playwright дээр REST хариуг дуурайлгаж шалгав (badge «🟢 Шууд», RPC баталгаажуулалт, insert payload, 60с cooldown, 48px товших талбай, fallback). Жинхэнэ Realtime websocket-ийг эндээс шалгах боломжгүй — production дээр хоёр утсаар шалгах шаардлагатай.
 - Vercel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key) production/preview/development-д нэмэв.
+- Production deploy (commit bcffaee) READY, https://ubzamch.vercel.app руу alias хийгдсэн. Env vars push-ээс өмнө нэмэгдсэн тул build-д орсон.
