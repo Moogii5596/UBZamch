@@ -1,0 +1,538 @@
+/**
+ * UBZamch өгөгдлийн давхарга.
+ *
+ * UI зөвхөн энэ файлын async функцүүдийг дуудна. Одоогоор seed өгөгдөл +
+ * localStorage дээр ажиллаж байгаа; дараа нь функцүүдийн дотор талыг
+ * Supabase-ийн query-ээр солиход UI-г өөрчлөх шаардлагагүй.
+ */
+import type {
+  Flight,
+  NewReport,
+  Pin,
+  ReportType,
+  Shift,
+  ShiftEntry,
+  Train,
+  UBEvent,
+} from '../types';
+
+const MIN = 60_000;
+const KEYS = {
+  reports: 'ubz.reports.v1',
+  confirmCounts: 'ubz.confirmCounts.v1',
+  confirmedIds: 'ubz.confirmedIds.v1',
+  shift: 'ubz.shift.v1',
+} as const;
+
+/** Хэрэглэгчийн мэдээлэл 3 цагийн дараа хуучирна. */
+const REPORT_TTL = 180 * MIN;
+/** Эвент дууссанаас хойш 30 минут «тарж байна» гэж харагдана. */
+export const EVENT_EXIT_WINDOW = 30 * MIN;
+
+/** Апп нээгдсэн мөч — seed цагууд үүнээс харьцангуй тооцогдоно. */
+const ANCHOR = Date.now();
+
+// ---------- localStorage туслахууд ----------
+
+function read<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Хадгалах зай дүүрсэн / private mode — чимээгүй алгасна.
+  }
+}
+
+function uid(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// ---------- Seed: эвентүүд ----------
+
+interface EventSeed extends Omit<UBEvent, 'endsAt'> {
+  endsInMin: number;
+}
+
+const EVENT_SEEDS: EventSeed[] = [
+  {
+    id: 'ev-ubpalace',
+    name: 'Хуримын ёслол, хүлээн авалт',
+    venue: 'UB Palace',
+    lat: 47.9154,
+    lng: 106.8669,
+    crowd: 1200,
+    endsInMin: -4,
+    tip: 'Зочид хэсэг хэсгээрээ гарна. Баруун талын зогсоол дээр хүлээвэл амар.',
+  },
+  {
+    id: 'ev-ugarena',
+    name: 'Сагсан бөмбөгийн дээд лиг: финалын тоглолт',
+    venue: 'UG Arena',
+    lat: 47.9096,
+    lng: 106.8835,
+    crowd: 3500,
+    endsInMin: 20,
+    tip: 'Тоглолт тарахад Нарны зам түгжирнэ. 10 минутын өмнө урд хаалган дээр очоорой.',
+  },
+  {
+    id: 'ev-buh',
+    name: 'Үндэсний бөхийн барилдаан',
+    venue: 'Бөхийн өргөө',
+    lat: 47.9177,
+    lng: 106.9422,
+    crowd: 2500,
+    endsInMin: 45,
+    tip: 'Ахмад настай үзэгч олон — хороолол, гэр хороолол руу холын дуудлага гарна.',
+  },
+  {
+    id: 'ev-steppe',
+    name: 'Өвлийн их тоглолт — Live концерт',
+    venue: 'AIC Steppe Arena',
+    lat: 47.8617,
+    lng: 106.7989,
+    crowd: 8000,
+    endsInMin: 90,
+    tip: 'Хотоос хол тул үнэ өндөр. Дуусахаас 20 минутын өмнө очихгүй бол Яармагийн зам бөглөрнө.',
+  },
+  {
+    id: 'ev-soyol',
+    name: 'Сонгодог урлагийн үдэш',
+    venue: 'Соёлын төв өргөө',
+    lat: 47.9192,
+    lng: 106.9195,
+    crowd: 1800,
+    endsInMin: 180,
+    tip: 'Талбайн зүүн талд зогсож болно. Ойрын зайн дуудлага давамгай.',
+  },
+  {
+    id: 'ev-shangrila',
+    name: 'Байгууллагын шинэ жилийн үдэшлэг',
+    venue: 'Шангри-Ла / Central Tower бүс',
+    lat: 47.9116,
+    lng: 106.9242,
+    crowd: 900,
+    endsInMin: 270,
+    tip: 'Шөнө орой тарна. Согтуу зорчигч олон тул тооцоогоо урьдчилж тохироорой.',
+  },
+];
+
+function buildEvents(): UBEvent[] {
+  return EVENT_SEEDS.map(({ endsInMin, ...rest }) => ({
+    ...rest,
+    endsAt: ANCHOR + endsInMin * MIN,
+  }));
+}
+
+// ---------- Seed: радарын цэгүүд ----------
+
+type PinSeed = Omit<Pin, 'createdAt' | 'confirmedByMe' | 'source'> & { agoMin: number };
+
+const PIN_SEEDS: PinSeed[] = [
+  {
+    id: 'p-ikhdelguur',
+    name: 'Улсын их дэлгүүр',
+    category: 'hot',
+    demand: 'high',
+    tip: 'Урд хаалганы зогсоол дээр дуудлага тасрахгүй. Цүнхтэй худалдан авагч олон.',
+    lat: 47.917,
+    lng: 106.906,
+    agoMin: 6,
+    confirmations: 14,
+  },
+  {
+    id: 'p-shangrila',
+    name: 'Шангри-Ла молл',
+    category: 'hot',
+    demand: 'high',
+    tip: 'Кино тарах цагаар зорчигч бөөнөөрөө гарна. Хойд хаалга руу ойрт.',
+    lat: 47.9128,
+    lng: 106.9218,
+    agoMin: 11,
+    confirmations: 9,
+  },
+  {
+    id: 'p-34',
+    name: '3,4-р хороолол — Гранд плаза',
+    category: 'hot',
+    demand: 'medium',
+    tip: 'Орой ажил тарсны дараа хороолол дотор богино дуудлага их.',
+    lat: 47.923,
+    lng: 106.879,
+    agoMin: 18,
+    confirmations: 6,
+  },
+  {
+    id: 'p-zaisan',
+    name: 'Зайсан — Хилл цогцолбор',
+    category: 'hot',
+    demand: 'medium',
+    tip: 'Ресторан, кофе шопоос төв рүү буцах дуудлага. Буцахдаа хоосон явахгүй.',
+    lat: 47.888,
+    lng: 106.915,
+    agoMin: 24,
+    confirmations: 5,
+  },
+  {
+    id: 'p-narantuul',
+    name: 'Нарантуул зах',
+    category: 'hot',
+    demand: 'medium',
+    tip: 'Ачаатай зорчигч олон — тээшээ чөлөөлж очоорой. 18 цагаас өмнө.',
+    lat: 47.909,
+    lng: 106.948,
+    agoMin: 33,
+    confirmations: 7,
+  },
+  {
+    id: 'p-dragon',
+    name: 'Драгон төв — авто вокзал',
+    category: 'hot',
+    demand: 'high',
+    tip: 'Орон нутгийн автобус ирэх бүрд хот руу холын дуудлага гарна.',
+    lat: 47.913,
+    lng: 106.828,
+    agoMin: 9,
+    confirmations: 11,
+  },
+  {
+    id: 'p-seoul',
+    name: 'Сөүлийн гудамж — паб, клубууд',
+    category: 'hot',
+    demand: 'high',
+    tip: 'Шөнө 00:00–04:00 цагт хамгийн их дуудлагатай бүс. Хос, бүлгээрээ гарна.',
+    lat: 47.9152,
+    lng: 106.9105,
+    agoMin: 4,
+    confirmations: 21,
+  },
+  {
+    id: 'p-baruun4',
+    name: 'Баруун 4 зам',
+    category: 'traffic',
+    demand: 'high',
+    tip: 'Уулзвар бөглөрсөн. Гандангийн дэнж эсвэл Нарны замаар тойрвол хурдан.',
+    lat: 47.915,
+    lng: 106.893,
+    agoMin: 7,
+    confirmations: 17,
+  },
+  {
+    id: 'p-zuun4',
+    name: 'Зүүн 4 зам',
+    category: 'traffic',
+    demand: 'high',
+    tip: 'Энхтайваны өргөн чөлөө зүүн тийш удаан. Их тойруугаар явсан нь дээр.',
+    lat: 47.918,
+    lng: 106.933,
+    agoMin: 13,
+    confirmations: 12,
+  },
+  {
+    id: 'p-guur',
+    name: 'Энхтайваны гүүр',
+    category: 'traffic',
+    demand: 'medium',
+    tip: 'Гүүрэн дээр урд тийш урсгал удаашралтай. Нарны гүүрээр гарч болно.',
+    lat: 47.908,
+    lng: 106.913,
+    agoMin: 21,
+    confirmations: 8,
+  },
+  {
+    id: 'p-24-bayanburd',
+    name: '24ц цайны газар — Баянбүрд',
+    category: 'late',
+    demand: 'medium',
+    tip: 'Шөнөжин халуун цай, бууз, хуушуур. Гадаа зогсоол чөлөөтэй, 00-той.',
+    lat: 47.9225,
+    lng: 106.901,
+    agoMin: 42,
+    confirmations: 10,
+  },
+  {
+    id: 'p-24-10',
+    name: '24ц хоол, 00 — 10-р хороолол',
+    category: 'late',
+    demand: 'medium',
+    tip: 'Жолооч нарын уулздаг цэг. Цэвэр 00, хямд цайны цэстэй.',
+    lat: 47.9135,
+    lng: 106.871,
+    agoMin: 55,
+    confirmations: 13,
+  },
+  {
+    id: 'p-24-yarmag',
+    name: 'ШТС + 00 — Яармаг',
+    category: 'late',
+    demand: 'medium',
+    tip: 'Нисэх буудал руу явах замд. 24 цагийн дэлгүүр, кофе, 00.',
+    lat: 47.872,
+    lng: 106.835,
+    agoMin: 68,
+    confirmations: 6,
+  },
+];
+
+// ---------- Мэдээллийн төрөл → цэг ----------
+
+const REPORT_TEMPLATES: Record<
+  ReportType,
+  Pick<Pin, 'category' | 'demand' | 'name' | 'tip'>
+> = {
+  hot: {
+    category: 'hot',
+    demand: 'high',
+    name: 'Дуудлага тасрахгүй',
+    tip: 'Жолоочийн мэдээлэл: энд дуудлага тасрахгүй байна.',
+  },
+  drivers: {
+    category: 'drivers',
+    demand: 'low',
+    name: 'Жолооч дүүрэн',
+    tip: 'Жолоочийн мэдээлэл: сул машин олон байна — өөр бүс рүү яваарай.',
+  },
+  traffic: {
+    category: 'traffic',
+    demand: 'high',
+    name: 'Зам түгжрэлтэй',
+    tip: 'Жолоочийн мэдээлэл: энд зам түгжрэлтэй, тойрч гараарай.',
+  },
+  late: {
+    category: 'late',
+    demand: 'medium',
+    name: '24ц Хоол / 00',
+    tip: 'Жолоочийн мэдээлэл: шөнө ажилладаг хоол / 00 энд байна.',
+  },
+};
+
+type StoredReport = Omit<Pin, 'confirmations' | 'confirmedByMe'>;
+
+function applyConfirmations<T extends { id: string }>(
+  item: T,
+  base: number,
+): T & { confirmations: number; confirmedByMe: boolean } {
+  const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
+  const mine = read<string[]>(KEYS.confirmedIds, []);
+  return {
+    ...item,
+    confirmations: base + (counts[item.id] ?? 0),
+    confirmedByMe: mine.includes(item.id),
+  };
+}
+
+// ---------- Нийтийн API ----------
+
+/** Радарын бүх цэг: seed + эвент + хэрэглэгчийн мэдээлэл. */
+export async function getPins(): Promise<Pin[]> {
+  const now = Date.now();
+
+  const seedPins = PIN_SEEDS.map(({ agoMin, confirmations, ...p }) =>
+    applyConfirmations(
+      { ...p, createdAt: ANCHOR - agoMin * MIN, source: 'seed' as const },
+      confirmations,
+    ),
+  );
+
+  const eventPins = (await getEvents()).map((e) =>
+    applyConfirmations(
+      {
+        id: e.id,
+        name: `${e.venue} — ${e.name}`,
+        category: 'event' as const,
+        demand: 'high' as const,
+        tip: e.tip,
+        lat: e.lat,
+        lng: e.lng,
+        createdAt: ANCHOR,
+        endsAt: e.endsAt,
+        source: 'seed' as const,
+      },
+      Math.round(e.crowd / 400),
+    ),
+  );
+
+  const stored = read<StoredReport[]>(KEYS.reports, []);
+  const fresh = stored.filter((r) => now - r.createdAt < REPORT_TTL);
+  if (fresh.length !== stored.length) write(KEYS.reports, fresh);
+  const userPins = fresh.map((r) => applyConfirmations(r, 1));
+
+  return [...seedPins, ...eventPins, ...userPins];
+}
+
+/** Жолоочийн шинэ мэдээлэл хадгална. */
+export async function addReport(report: NewReport): Promise<Pin> {
+  const tpl = REPORT_TEMPLATES[report.type];
+  const stored: StoredReport = {
+    ...tpl,
+    id: `u-${uid()}`,
+    name: report.area ? `${report.area}: ${tpl.name}` : tpl.name,
+    lat: report.lat,
+    lng: report.lng,
+    createdAt: Date.now(),
+    source: 'user',
+  };
+  write(KEYS.reports, [...read<StoredReport[]>(KEYS.reports, []), stored]);
+  return applyConfirmations(stored, 1);
+}
+
+/** «Үнэн байна» — нэг төхөөрөмжөөс нэг цэгт нэг удаа. Шинэ тоог буцаана. */
+export async function confirmPin(id: string): Promise<{ added: boolean; extra: number }> {
+  const mine = read<string[]>(KEYS.confirmedIds, []);
+  const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
+  if (mine.includes(id)) return { added: false, extra: counts[id] ?? 0 };
+  counts[id] = (counts[id] ?? 0) + 1;
+  write(KEYS.confirmCounts, counts);
+  write(KEYS.confirmedIds, [...mine, id]);
+  return { added: true, extra: counts[id] };
+}
+
+/** Удахгүй дуусах эвентүүд, дуусах цагаар эрэмбэлсэн. */
+export async function getEvents(): Promise<UBEvent[]> {
+  const now = Date.now();
+  return buildEvents()
+    .filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW)
+    .sort((a, b) => a.endsAt - b.endsAt);
+}
+
+/** Чингис хаан ОУНБ-д буух нислэгүүд (жишээ хуваарь). */
+export async function getFlights(): Promise<Flight[]> {
+  const at = (m: number) => ANCHOR + m * MIN;
+  const flights: Flight[] = [
+    {
+      id: 'f-om302',
+      flightNo: 'OM302',
+      airline: 'МИАТ',
+      from: 'Сөүл (ICN)',
+      eta: at(12),
+      status: 'landing',
+      tip: 'Ачаа тээш ихтэй зорчигч олон. Том тээштэй машин давуу талтай.',
+    },
+    {
+      id: 'f-ke197',
+      flightNo: 'KE197',
+      airline: 'Korean Air',
+      from: 'Сөүл (ICN)',
+      eta: at(55),
+      status: 'ontime',
+      tip: 'Буусны дараа 30–45 минутад зорчигчид гарч ирнэ.',
+    },
+    {
+      id: 'f-om502',
+      flightNo: 'OM502',
+      airline: 'МИАТ',
+      from: 'Токио (NRT)',
+      eta: at(95),
+      status: 'ontime',
+      tip: 'Жуулчид, оюутнууд — хотын төв, зочид буудал руу.',
+    },
+    {
+      id: 'f-ca901',
+      flightNo: 'CA901',
+      airline: 'Air China',
+      from: 'Бээжин (PEK)',
+      eta: at(130),
+      status: 'delayed',
+      delayMin: 40,
+      tip: 'Хоцорсон нислэг — шөнө буувал автобусгүй тул такси л сонголт.',
+    },
+    {
+      id: 'f-tk342',
+      flightNo: 'TK342',
+      airline: 'Turkish Airlines',
+      from: 'Истанбул (IST)',
+      eta: at(200),
+      status: 'ontime',
+      tip: 'Гадаад жуулчин олон. Зочид буудлын хаягийг Google Maps-аар лавлаарай.',
+    },
+    {
+      id: 'f-om298',
+      flightNo: 'OM298',
+      airline: 'МИАТ',
+      from: 'Хонконг (HKG)',
+      eta: at(260),
+      status: 'ontime',
+      tip: 'Бизнес аялагчид — Central Tower, Шангри-Ла орчим руу.',
+    },
+  ];
+  return flights.sort((a, b) => a.eta - b.eta);
+}
+
+/** Улаанбаатар өртөөнд ирэх галт тэрэгнүүд (жишээ хуваарь). */
+export async function getTrains(): Promise<Train[]> {
+  const at = (m: number) => ANCHOR + m * MIN;
+  return [
+    {
+      id: 't-274',
+      trainNo: '№274',
+      from: 'Эрдэнэт',
+      eta: at(25),
+      tip: 'Шөнийн галт тэрэг — ачаатай, гэр бүлээрээ яваа зорчигчид.',
+    },
+    {
+      id: 't-272',
+      trainNo: '№272',
+      from: 'Дархан',
+      eta: at(70),
+      tip: 'Оюутан залуус олон. Их сургуулиудын хороолол руу.',
+    },
+    {
+      id: 't-275',
+      trainNo: '№275',
+      from: 'Замын-Үүд',
+      eta: at(150),
+      tip: 'Хилийн наймаачид — маш их ачаатай. Нарантуул, Барс зах руу.',
+    },
+    {
+      id: 't-285',
+      trainNo: '№285',
+      from: 'Сайншанд',
+      eta: at(240),
+      tip: 'Зорчигч цөөвтөр ч холын дуудлага гарах магадлалтай.',
+    },
+  ];
+}
+
+// ---------- Ээлж ----------
+
+const EMPTY_SHIFT: Shift = { startedAt: null, endedAt: null, entries: [] };
+
+export async function getShift(): Promise<Shift> {
+  return read<Shift>(KEYS.shift, EMPTY_SHIFT);
+}
+
+export async function startShift(): Promise<Shift> {
+  const shift: Shift = { startedAt: Date.now(), endedAt: null, entries: [] };
+  write(KEYS.shift, shift);
+  return shift;
+}
+
+export async function endShift(): Promise<Shift> {
+  const shift = { ...(await getShift()), endedAt: Date.now() };
+  write(KEYS.shift, shift);
+  return shift;
+}
+
+export async function addShiftEntry(type: ShiftEntry['type'], amount: number): Promise<Shift> {
+  const current = await getShift();
+  const shift: Shift = {
+    ...current,
+    entries: [...current.entries, { id: uid(), type, amount, at: Date.now() }],
+  };
+  write(KEYS.shift, shift);
+  return shift;
+}
+
+export async function removeLastShiftEntry(): Promise<Shift> {
+  const current = await getShift();
+  const shift: Shift = { ...current, entries: current.entries.slice(0, -1) };
+  write(KEYS.shift, shift);
+  return shift;
+}

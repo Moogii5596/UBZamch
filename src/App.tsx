@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type L from 'leaflet';
+import { LocateFixed, Plus } from 'lucide-react';
+import type { FilterKey, NewReport, Pin, TabKey, UBEvent } from './types';
+import { addReport, confirmPin, getPins } from './services/dataService';
+import { FILTERS, UB_CENTER, demandInsight, getPosition, useNow } from './lib/util';
+import { Brand } from './components/Brand';
+import { BottomNav } from './components/BottomNav';
+import { MapView } from './components/MapView';
+import { PinSheet } from './components/PinSheet';
+import { ReportModal } from './components/ReportModal';
+import { EventsTab } from './components/EventsTab';
+import { ArrivalsTab } from './components/ArrivalsTab';
+import { ShiftTab } from './components/ShiftTab';
+
+const INSIGHT_TONE = {
+  hot: 'border-hot/50 text-hot',
+  primary: 'border-taxi/50 text-taxi',
+  calm: 'border-line text-slate-200',
+} as const;
+
+export default function App() {
+  const now = useNow(10_000);
+  const [tab, setTab] = useState<TabKey>('map');
+  const [pins, setPins] = useState<Pin[]>([]);
+  const [filter, setFilter] = useState<FilterKey>('all');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [userPos, setUserPos] = useState<[number, number] | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
+
+  const reload = useCallback(async () => setPins(await getPins()), []);
+
+  useEffect(() => {
+    reload();
+    const id = window.setInterval(reload, 30_000);
+    return () => window.clearInterval(id);
+  }, [reload]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = window.setTimeout(() => setToast(null), 3200);
+    return () => window.clearTimeout(id);
+  }, [toast]);
+
+  const onMapReady = useCallback((map: L.Map | null) => {
+    mapRef.current = map;
+  }, []);
+
+  const visiblePins = useMemo(
+    () => (filter === 'all' ? pins : pins.filter((p) => p.category === filter)),
+    [pins, filter],
+  );
+  const selected = pins.find((p) => p.id === selectedId) ?? null;
+  const insight = demandInsight(new Date(now));
+
+  function selectPin(id: string) {
+    setSelectedId(id);
+    const pin = pins.find((p) => p.id === id);
+    if (pin) mapRef.current?.panTo([pin.lat, pin.lng]);
+  }
+
+  async function handleConfirm(id: string) {
+    const res = await confirmPin(id);
+    await reload();
+    if (res.added) setToast('Баярлалаа! Баталгаажууллаа 👍');
+  }
+
+  async function locateMe() {
+    if (locating) return;
+    setLocating(true);
+    const pos = await getPosition();
+    setLocating(false);
+    if (pos) {
+      setUserPos(pos);
+      mapRef.current?.flyTo(pos, 15);
+    } else {
+      setUserPos(null);
+      mapRef.current?.flyTo(UB_CENTER, 14);
+      setToast('Байршил тогтоож чадсангүй — Сүхбаатарын талбайг харууллаа');
+    }
+  }
+
+  async function handleReport(report: NewReport) {
+    const pin = await addReport(report);
+    await reload();
+    setReportOpen(false);
+    setFilter('all');
+    setSelectedId(pin.id);
+    mapRef.current?.flyTo([pin.lat, pin.lng], 15);
+    setToast('Мэдээлэл нэмэгдлээ. Баярлалаа!');
+  }
+
+  function showEventOnMap(event: UBEvent) {
+    setTab('map');
+    setFilter('all');
+    setSelectedId(event.id);
+    mapRef.current?.flyTo([event.lat, event.lng], 15);
+  }
+
+  const getMapCenter = (): [number, number] => {
+    const c = mapRef.current?.getCenter();
+    return c ? [c.lat, c.lng] : UB_CENTER;
+  };
+
+  return (
+    <div className="mx-auto flex h-dvh max-w-xl flex-col bg-ink">
+      <main className="relative min-h-0 flex-1 overflow-hidden">
+        {/* Газрын зураг үргэлж mount хэвээр — таб солиход төлөв хадгалагдана. */}
+        <div className="absolute inset-0 z-0" aria-hidden={tab !== 'map'}>
+          <MapView
+            pins={visiblePins}
+            selectedId={selectedId}
+            userPos={userPos}
+            onSelect={selectPin}
+            onReady={onMapReady}
+          />
+        </div>
+
+        {tab === 'map' && (
+          <>
+            <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent pb-4">
+              <header className="px-4 pt-3">
+                <Brand />
+              </header>
+              <div
+                className={`pointer-events-auto mx-4 mt-2 flex items-center gap-3 rounded-2xl border bg-card/95 px-3 py-2 ${INSIGHT_TONE[insight.tone]}`}
+                role="status"
+              >
+                <span className="text-2xl leading-none" aria-hidden>
+                  {insight.emoji}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold leading-tight">Одоо: {insight.title}</p>
+                  <p className="text-xs leading-snug text-slate-300">{insight.text}</p>
+                </div>
+              </div>
+              <div
+                className="no-scrollbar pointer-events-auto mt-2 flex gap-2 overflow-x-auto px-4"
+                role="tablist"
+                aria-label="Шүүлтүүр"
+              >
+                {FILTERS.map((f) => {
+                  const active = filter === f.key;
+                  return (
+                    <button
+                      key={f.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setFilter(f.key);
+                        setSelectedId(null);
+                      }}
+                      className={`h-12 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${
+                        active
+                          ? 'border-taxi bg-taxi text-ink'
+                          : 'border-line bg-card/95 text-slate-100 active:bg-card'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {selected ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+                <PinSheet
+                  pin={selected}
+                  now={now}
+                  onClose={() => setSelectedId(null)}
+                  onConfirm={handleConfirm}
+                />
+              </div>
+            ) : (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-3 p-4 pb-6">
+                <button
+                  type="button"
+                  onClick={locateMe}
+                  aria-label="Миний байршил"
+                  className="pointer-events-auto grid h-14 w-14 place-items-center rounded-full border border-line bg-card text-white shadow-lg active:bg-ink"
+                >
+                  <LocateFixed size={24} className={locating ? 'animate-pulse text-taxi' : ''} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(true)}
+                  className="pointer-events-auto flex h-16 items-center gap-2 rounded-full bg-taxi pl-4 pr-5 text-base font-extrabold text-ink shadow-[0_6px_24px_rgba(245,158,11,0.45)] active:brightness-90"
+                >
+                  <Plus size={26} strokeWidth={3} aria-hidden />
+                  Мэдээлэл оруулах
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {tab !== 'map' && (
+          <div className="absolute inset-0 z-10 overflow-y-auto overscroll-contain bg-ink">
+            {tab === 'events' && <EventsTab onShowOnMap={showEventOnMap} />}
+            {tab === 'arrivals' && <ArrivalsTab />}
+            {tab === 'shift' && <ShiftTab />}
+          </div>
+        )}
+
+        {toast && (
+          <div
+            role="status"
+            className="pointer-events-none pt-safe absolute inset-x-4 top-3 z-30 rounded-2xl border border-line bg-slate-900 px-4 py-3 text-center text-sm font-semibold text-white shadow-xl"
+          >
+            {toast}
+          </div>
+        )}
+      </main>
+
+      <BottomNav tab={tab} onChange={setTab} />
+
+      {reportOpen && (
+        <ReportModal
+          getMapCenter={getMapCenter}
+          onClose={() => setReportOpen(false)}
+          onSubmit={handleReport}
+        />
+      )}
+    </div>
+  );
+}

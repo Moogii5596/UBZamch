@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0B1120"/>
+  <circle cx="256" cy="256" r="170" fill="none" stroke="#F59E0B" stroke-opacity=".25" stroke-width="10"/>
+  <circle cx="256" cy="256" r="120" fill="none" stroke="#F59E0B" stroke-opacity=".5" stroke-width="10"/>
+  <text x="256" y="306" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="150" fill="#F59E0B">UB</text>
+</svg>
