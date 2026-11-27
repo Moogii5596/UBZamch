@@ -18,5 +18,5 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (CartoDB Da
 - [x] 10. Таб 4 «Ээлж»: таймер, орлого/шатахуун, цэвэр ашиг, ₮/цаг
 - [x] 11. `npm run build` — TypeScript/bundler алдаагүй
 - [x] 12. Браузерт (mobile viewport) гараар шалгах
-- [ ] 13. Commit, `main` руу push
-- [ ] 14. Vercel deploy үүсгэх / шалгах
+- [x] 13. Commit, `main` руу push
+- [x] 14. Vercel deploy үүсгэх / шалгах

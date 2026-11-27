@@ -11,3 +11,5 @@
 - Playwright-аар 390×780 дэлгэцэд шалгав: 19 цэг, шүүлтүүр, bottom sheet, 👍 (localStorage), GPS fallback, мэдээлэл оруулах, эвентийн countdown (одоо / 20м / 45м / 1ц30м / 3ц / 4ц30м), «Газрын зурагт харах», нислэг/галт тэрэг, ээлжийн тооцоо (reload-ийн дараа хадгалагдсан). Console алдаа 0.
   - Засвар: toast доод sheet-ийн текстийг дарж байсан → дэлгэцийн дээд хэсэгт шилжүүлэв.
   - Тэмдэглэл: sandbox-ийн proxy CartoDB tile-ийг хаадаг тул tile зураг локал шалгалтад ачаалагдаагүй; production дээр шалгана.
+- Commit → `main` руу push хийв (ажлын салбар `claude/ubzamch-mvp-build-b0lbfj` мөн адил агуулгатай).
+- Vercel: `ubzamch` төсөл үүсгэж GitHub репотой холбов (production branch: `main`, env var байхгүй). Эхний production deploy READY — https://ubzamch.vercel.app (`/` болон `/manifest.json` 200 буцаав).
