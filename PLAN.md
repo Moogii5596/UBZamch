@@ -3,7 +3,7 @@
 "Дуудлага руу хөтөлнө" — Улаанбаатарын таксины жолооч нарт зориулсан mobile-first, dark-mode PWA.
 
 ## Стек
-Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (CartoDB Dark Matter, API key-гүй) · lucide-react · localStorage (дараа нь Supabase-ээр солих боломжтой `dataService`)
+Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreetMap tile + dark CSS filter, API key-гүй) · lucide-react · localStorage (дараа нь Supabase-ээр солих боломжтой `dataService`)
 
 ## Checklist
 - [x] 1. PLAN.md, PROGRESS.md үүсгэх

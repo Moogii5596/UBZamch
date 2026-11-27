@@ -42,7 +42,7 @@ export function ArrivalsTab() {
 
   return (
     <div className="min-h-full">
-      <PageHeader title="Нислэг & Галт тэрэг" subtitle="Өндөр үнийн, холын дуудлагын хуваарь" />
+      <PageHeader demo title="Нислэг & Галт тэрэг" subtitle="Өндөр үнийн, холын дуудлагын хуваарь" />
       <div className="space-y-6 p-4">
         <section aria-labelledby="flights-h">
           <h2 id="flights-h" className="flex items-center gap-2 text-base font-bold text-white">

@@ -27,7 +27,7 @@ export function EventsTab({ onShowOnMap }: Props) {
 
   return (
     <div className="min-h-full">
-      <PageHeader title="Эвент тарах цаг" subtitle="Үзэгчид гарах мөчид дуудлага огцом өснө" />
+      <PageHeader demo title="Эвент тарах цаг" subtitle="Үзэгчид гарах мөчид дуудлага огцом өснө" />
       <div className="space-y-3 p-4">
         {events === null && <p className="py-8 text-center text-slate-400">Ачаалж байна…</p>}
         {events?.length === 0 && (

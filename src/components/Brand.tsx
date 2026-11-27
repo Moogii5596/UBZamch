@@ -1,20 +1,40 @@
-export function Brand({ compact = false }: { compact?: boolean }) {
+export function DemoBadge() {
   return (
-    <div className="flex items-baseline gap-2">
+    <span
+      className="rounded-full border border-taxi/40 bg-taxi/10 px-2 py-0.5 text-[11px] font-semibold text-taxi"
+      title="Жишээ өгөгдөл — бодит эх сурвалж холбогдоогүй"
+    >
+      Демо дата
+    </span>
+  );
+}
+
+export function Brand({ compact = false, demo = false }: { compact?: boolean; demo?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
       <span className={`font-extrabold tracking-tight ${compact ? 'text-xl' : 'text-2xl'}`}>
         <span className="text-taxi">UB</span>
         <span className="text-white">Zamch</span>
       </span>
       <span className="text-xs font-medium text-slate-400">Дуудлага руу хөтөлнө</span>
+      {demo && <span className="ml-auto"><DemoBadge /></span>}
     </div>
   );
 }
 
-export function PageHeader({ title, subtitle }: { title: string; subtitle: string }) {
+export function PageHeader({
+  title,
+  subtitle,
+  demo = false,
+}: {
+  title: string;
+  subtitle: string;
+  demo?: boolean;
+}) {
   return (
     <header className="pt-safe sticky top-0 z-10 border-b border-line/60 bg-ink/95 backdrop-blur">
       <div className="px-4 pb-3 pt-3">
-        <Brand compact />
+        <Brand compact demo={demo} />
         <h1 className="mt-2 text-xl font-bold text-white">{title}</h1>
         <p className="text-sm text-slate-400">{subtitle}</p>
       </div>

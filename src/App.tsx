@@ -123,7 +123,7 @@ export default function App() {
           <>
             <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent pb-4">
               <header className="px-4 pt-3">
-                <Brand />
+                <Brand demo />
               </header>
               <div
                 className={`pointer-events-auto mx-4 mt-2 flex items-center gap-3 rounded-2xl border bg-card/95 px-3 py-2 ${INSIGHT_TONE[insight.tone]}`}

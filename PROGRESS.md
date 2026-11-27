@@ -13,3 +13,9 @@
   - Тэмдэглэл: sandbox-ийн proxy CartoDB tile-ийг хаадаг тул tile зураг локал шалгалтад ачаалагдаагүй; production дээр шалгана.
 - Commit → `main` руу push хийв (ажлын салбар `claude/ubzamch-mvp-build-b0lbfj` мөн адил агуулгатай).
 - Vercel: `ubzamch` төсөл үүсгэж GitHub репотой холбов (production branch: `main`, env var байхгүй). Эхний production deploy READY — https://ubzamch.vercel.app (`/` болон `/manifest.json` 200 буцаав).
+
+## Газрын зургийн tile засвар
+- Алдаа: CartoDB tile «API KEY REQUIRED» буцаадаг болсон. Засвар: OpenStreetMap стандарт tile (`tile.openstreetmap.org`) + `.leaflet-tile-pane` дээр dark CSS filter.
+- Marker 44px → 34px, эрэлтийн тойргийн радиус багасгав, анхны zoom 13 → 14.
+- «Демо дата» pill: Радар, Эвент, Нислэг & Галт тэрэг табуудын header-т (Ээлж таб хэрэглэгчийн өөрийн өгөгдөл тул тавиагүй).
+- `npm run build` алдаагүй. Sandbox-ийн proxy OSM tile-ийг мөн хаадаг тул tile зургийг локал шалгаж чадаагүй.

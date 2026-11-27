@@ -17,8 +17,8 @@ function pinIcon(pin: Pin, selected: boolean): L.DivIcon {
     icon = L.divIcon({
       className: '',
       html: `<div class="${cls}" style="--c:${meta.color}"><span>${meta.emoji}</span></div>`,
-      iconSize: [44, 44],
-      iconAnchor: [22, 22],
+      iconSize: [34, 34],
+      iconAnchor: [17, 17],
     });
     iconCache.set(key, icon);
   }
@@ -32,7 +32,7 @@ const meIcon = L.divIcon({
   iconAnchor: [9, 9],
 });
 
-const RADIUS: Record<Pin['demand'], number> = { high: 450, medium: 300, low: 200 };
+const RADIUS: Record<Pin['demand'], number> = { high: 260, medium: 180, low: 120 };
 
 function MapBridge({ onReady }: { onReady: (map: L.Map | null) => void }) {
   const map = useMap();
@@ -55,16 +55,15 @@ export function MapView({ pins, selectedId, userPos, onSelect, onReady }: Props)
   return (
     <MapContainer
       center={UB_CENTER}
-      zoom={13}
+      zoom={14}
       minZoom={10}
       zoomControl={false}
       className="h-full w-full"
     >
       <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        subdomains="abcd"
-        maxZoom={20}
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+        maxZoom={19}
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       />
       <MapBridge onReady={onReady} />
       {pins.map((pin) => {
