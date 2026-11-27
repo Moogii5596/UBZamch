@@ -69,7 +69,7 @@ export function AdminPage() {
             onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 12))}
           />
           {error && (
-            <p role="alert" className="text-sm font-semibold text-alert">
+            <p role="alert" className="whitespace-pre-line break-words text-sm font-semibold text-alert">
               {error}
             </p>
           )}

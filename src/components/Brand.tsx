@@ -1,4 +1,18 @@
-export function DemoBadge() {
+export function DemoBadge({ onClick }: { onClick?: () => void }) {
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="pointer-events-auto -my-3 flex min-h-12 items-center"
+        aria-label="Демо дата — шалтгааныг харах"
+      >
+        <span className="rounded-full border border-taxi/40 bg-taxi/10 px-2 py-0.5 text-[11px] font-semibold text-taxi">
+          Демо дата ⓘ
+        </span>
+      </button>
+    );
+  }
   return (
     <span
       className="rounded-full border border-taxi/40 bg-taxi/10 px-2 py-0.5 text-[11px] font-semibold text-taxi"
@@ -25,8 +39,11 @@ export function Brand({
   demo = false,
   live = false,
   liveLabel,
+  onDemoClick,
 }: {
   compact?: boolean;
+  /** Өгвөл «Демо дата» badge товч болж, яагаад демо байгааг харуулна. */
+  onDemoClick?: () => void;
   demo?: boolean;
   live?: boolean;
   liveLabel?: string;
@@ -38,7 +55,7 @@ export function Brand({
         <span className="text-white">Zamch</span>
       </span>
       <span className="text-xs font-medium text-slate-400">Дуудлага руу хөтөлнө</span>
-      {(live || demo) && <span className="ml-auto">{live ? <LiveBadge label={liveLabel} /> : <DemoBadge />}</span>}
+      {(live || demo) && <span className="ml-auto">{live ? <LiveBadge label={liveLabel} /> : <DemoBadge onClick={onDemoClick} />}</span>}
     </div>
   );
 }

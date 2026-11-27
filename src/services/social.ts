@@ -6,7 +6,7 @@
  * хэрэгждэг. Энд зөвхөн дуудах, session хадгалах логик бий.
  */
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseConfigError } from '../lib/supabase';
 
 export type DriverStatus = 'none' | 'pending' | 'approved' | 'rejected';
 export type Tier = '5k' | '7k' | '10k';
@@ -100,18 +100,30 @@ export class AuthError extends Error {}
 
 const OFFLINE = 'Сүлжээнд холбогдож чадсангүй. Дахин оролдоно уу.';
 
+/** Ерөнхий мессежийн доор техникийн шалтгааныг (HTTP код, PostgREST алдаа) хавсаргана. */
+function withDetail(message: string, detail: string): Error {
+  return new Error(`${message}\n[${detail.slice(0, 220)}]`);
+}
+
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-  if (!supabase) throw new Error('Энэ хэсэг одоогоор холбогдоогүй байна.');
+  if (!supabase) {
+    throw withDetail('Энэ хэсэг одоогоор холбогдоогүй байна.', supabaseConfigError ?? 'Supabase client үүсээгүй');
+  }
   let res;
   try {
     res = await supabase.rpc(fn, args);
-  } catch {
-    throw new Error(OFFLINE);
+  } catch (err) {
+    throw withDetail(OFFLINE, `${fn}: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (res.error) {
     if (res.error.hint === 'ubz_auth') throw new AuthError(res.error.message);
-    // Postgres-ийн RAISE мессежүүд монголоор бичигдсэн; бусад нь сүлжээний алдаа.
-    throw new Error(res.error.code === 'P0001' ? res.error.message : OFFLINE);
+    // Postgres-ийн RAISE мессежүүд монголоор бичигдсэн — шууд харуулна.
+    if (res.error.code === 'P0001') throw new Error(res.error.message);
+    const { code, message } = res.error;
+    throw withDetail(
+      OFFLINE,
+      `${fn} · HTTP ${res.status || '—'}${code ? ` · ${code}` : ''}${message ? ` · ${message}` : ''}`,
+    );
   }
   return res.data as T;
 }
@@ -435,9 +447,9 @@ export async function triggerTicketSync(pin: string): Promise<SyncResult> {
     try {
       return JSON.parse(text) as SyncResult;
     } catch {
-      return { ok: false, error: `Сервер HTTP ${res.status} буцаалаа` };
+      return { ok: false, error: `Сервер HTTP ${res.status} буцаалаа: ${text.slice(0, 120)}` };
     }
-  } catch {
-    return { ok: false, error: OFFLINE };
+  } catch (err) {
+    return { ok: false, error: `${OFFLINE}\n[/api/sync-ticketmn: ${err instanceof Error ? err.message : String(err)}]` };
   }
 }

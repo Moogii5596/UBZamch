@@ -190,7 +190,7 @@ export function AdminEvents({ pin }: { pin: string }) {
           {syncing ? 'Татаж байна… (1 минут хүртэл)' : '🔄 Ticket.mn-ээс одоо татах'}
         </button>
         {syncResult && (
-          <p role="status" className={`text-sm font-semibold ${syncResult.ok ? 'text-hot' : 'text-alert'}`}>
+          <p role="status" className={`whitespace-pre-line break-words text-sm font-semibold ${syncResult.ok ? 'text-hot' : 'text-alert'}`}>
             {syncResult.ok
               ? `Дууслаа: ${syncResult.fetched ?? 0} хуудас уншиж, ${syncResult.upserted ?? 0} үзвэр хадгаллаа.`
               : `Амжилтгүй: ${syncResult.error ?? 'тодорхойгүй алдаа'}`}

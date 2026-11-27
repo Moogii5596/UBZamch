@@ -73,7 +73,7 @@ export function AuthCard({ title = 'Нэвтрэх', reason }: { title?: string;
         />
       )}
       {error && (
-        <p role="alert" className="text-sm font-semibold text-alert">
+        <p role="alert" className="whitespace-pre-line break-words text-sm font-semibold text-alert">
           {error}
         </p>
       )}

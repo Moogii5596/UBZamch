@@ -56,3 +56,10 @@
 - Тест: `npm test` 26/26; `npm run build` алдаагүй; Playwright (mock) — Эвент таб, бүлэглэл, fallback, админы синк товч / гараар нэмэх (УБ цаг `+08:00`) / нуух.
 - Vercel: `CRON_SECRET` (sensitive, production + preview) нэмэв. `vercel.json`: cron, `maxDuration: 60`; rewrite зөвхөн `/admin` тул `/api/*`-д нөлөөлөхгүй.
 - Production deploy (commit ab0177a) READY. `/api/sync-ticketmn` руу эрхгүй хүсэлт 401 буцаасан (хүлээгдсэн). Бодит синк хараахан ажиллаагүй — `/admin → Эвент` дээрх товчоор эсвэл маргаашийн 09:00-ийн cron-оор анх ажиллана.
+
+## /admin «Сүлжээнд холбогдож чадсангүй» — оношилгоо
+- Vercel env: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` цэвэр (зай/мөр таслалтгүй, production/preview/development бүгдэд). Түлхүүр, RPC-ийн нэр/параметр, GRANT зөв.
+- **Жинхэнэ шалтгаан:** Supabase-ийн API лог дээр `/rest/v1/*` руу очсон БҮХ хүсэлт (анхных нь 14:50 UTC-ээс) HTTP 503 `PGRST002` буцаасан. PostgREST лог: `Failed to load the schema cache using db-schemas=pg_pgrst_no_exposed_schemas` — өөрөөр хэлбэл `s-project-prod` төслийн Data API-д нэг ч schema нээгээгүй (exposed schemas хоосон). Realtime websocket (101) хэвийн.
+- Үр дагавар: Радар, Хүргэлт, Чат, Эвент, /admin production дээр хэзээ ч Supabase-тэй холбогдож байгаагүй; Радар чимээгүйхэн жишээ өгөгдөл рүү шилжиж байсан. Өмнөх «шууд» шалгалтууд mock болон SQL түвшнийх байсан тул үүнийг барьж чадаагүй.
+- Кодын засвар: env утгыг `.trim()`; RPC алдаанд техникийн дэлгэрэнгүйг (`[функц · HTTP код · PostgREST код · мессеж]`) хавсаргадаг болсон; Радарын «Демо дата ⓘ» badge дээр дарахад яагаад демо байгааг харуулна.
+- Үлдсэн: Data API-д schema нээх нь төслийн глобал тохиргоо тул хэрэглэгчийн шийдвэр хүлээж байна.

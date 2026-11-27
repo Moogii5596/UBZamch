@@ -62,7 +62,7 @@ export function Field({
 export function Notice({ children, tone = 'calm' }: { children: ReactNode; tone?: 'calm' | 'warn' }) {
   return (
     <p
-      className={`rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
+      className={`whitespace-pre-line break-words rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
         tone === 'warn' ? 'border-taxi/40 bg-taxi/10 text-amber-100' : 'border-line bg-card text-slate-300'
       }`}
     >

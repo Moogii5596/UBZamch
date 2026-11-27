@@ -15,7 +15,7 @@ import type {
   Train,
   UBEvent,
 } from '../types';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseConfigError } from '../lib/supabase';
 
 const MIN = 60_000;
 const KEYS = {
@@ -381,6 +381,12 @@ function rowToPin(row: ReportRow): Pin {
 
 /** Сүүлийн удаа радарын өгөгдлийг Supabase-ээс амжилттай авсан эсэх. */
 let live = false;
+let liveError: string | null = null;
+
+/** Шууд горимд орж чадаагүй шалтгаан (HTTP код / PostgREST алдаа), эсвэл null. */
+export function getLiveError(): string | null {
+  return liveError;
+}
 
 export function isLive(): boolean {
   return live;
@@ -444,7 +450,7 @@ export async function getPins(): Promise<Pin[]> {
   const events = eventPins(await getEvents());
 
   if (supabase) {
-    const { data, error } = await supabase
+    const { data, error, status } = await supabase
       .from('ubzamch_reports')
       .select(REPORT_COLUMNS)
       .gt('expires_at', new Date().toISOString())
@@ -452,8 +458,12 @@ export async function getPins(): Promise<Pin[]> {
       .limit(500);
     if (!error && data) {
       live = true;
+      liveError = null;
       return [...(data as ReportRow[]).map(rowToPin), ...events];
     }
+    liveError = `ubzamch_reports · HTTP ${status || '—'}${error?.code ? ` · ${error.code}` : ''}${error?.message ? ` · ${error.message}` : ''}`.slice(0, 220);
+  } else {
+    liveError = supabaseConfigError;
   }
   live = false;
 

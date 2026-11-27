@@ -6,6 +6,7 @@ import {
   ReportCooldownError,
   addReport,
   confirmPin,
+  getLiveError,
   getPins,
   isLive,
   reportCooldownLeft,
@@ -182,7 +183,13 @@ export default function App() {
           <>
             <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent pb-4">
               <header className="px-4 pt-3">
-                <Brand demo={!live} live={live} />
+                <Brand
+                  demo={!live}
+                  live={live}
+                  onDemoClick={() =>
+                    setToast(`Шууд өгөгдөлд холбогдоогүй тул жишээ өгөгдөл харуулж байна.\n[${getLiveError() ?? 'шалтгаан тодорхойгүй'}]`)
+                  }
+                />
               </header>
               <div
                 className={`pointer-events-auto mx-4 mt-2 flex items-center gap-3 rounded-2xl border bg-card/95 px-3 py-2 ${INSIGHT_TONE[insight.tone]}`}
@@ -292,7 +299,7 @@ export default function App() {
         {toast && (
           <div
             role="status"
-            className="pointer-events-none pt-safe absolute inset-x-4 top-3 z-30 rounded-2xl border border-line bg-slate-900 px-4 py-3 text-center text-sm font-semibold text-white shadow-xl"
+            className="pointer-events-none pt-safe absolute inset-x-4 top-3 z-30 whitespace-pre-line break-words rounded-2xl border border-line bg-slate-900 px-4 py-3 text-center text-sm font-semibold text-white shadow-xl"
           >
             {toast}
           </div>
