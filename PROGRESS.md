@@ -69,3 +69,11 @@
 - Апп: `createClient(..., { db: { schema: 'ubzamch_api' } })`; sync function `Content-Profile: ubzamch_api`. Realtime `public` хүснэгтүүдийг сонссон хэвээр (Data API-аас хамааралгүй).
 - Mock шалгалт: хүсэлт бүр `Accept-Profile/Content-Profile: ubzamch_api` илгээж байна; 503 үед /admin доор `[ubzamch_admin_list_drivers · HTTP 503 · PGRST002 · …]` гэж харагдана.
 - **Үлдсэн ганц алхам (хэрэглэгч):** dashboard дээр Exposed schemas-д `ubzamch_api` нэмэх. Үүнээс өмнө production 503 хэвээр.
+
+## Ticket.mn — SPA оношилгоо
+- Data API засвар батлагдсан: хэрэглэгч `ubzamch_api`-г нээсний дараа `/admin` нэвтрэлт, синк лог production дээр ажиллав.
+- Анхны бодит синк: ticket.mn нүүр хуудас 3,388 тэмдэгтийн JS shell — `/event/{id}` холбоос HTML-д байхгүй. Одоогийн HTML parser тэнд хэрэглэгдэхгүй; эвентүүд JSON API-аас ирдэг.
+- Нэмэлт: `api/_discover.ts` — холбоос олдоогүй үед `sitemap.xml` (HTTP код + эхний URL-ууд), `<script src>` жагсаалт, үндсэн 2 хүртэл bundle (тус бүр ≤2MB)-аас API-ийн суурь хаяг / тохиргоо / эвентийн endpoint-уудыг regex-ээр хайж, ≤1500 тэмдэгтийн тайлан гаргана. Тайлан хариу болон `ubzamch_sync_logs.error_message`-д орно.
+- `/admin → Эвент`: оношилгоо гүйлгэдэг monospace блокт, «Оношилгоог хуулах» товчтой.
+- Тест 33/33 (discover 6, handler-д SPA тохиолдол 1 нэмэгдсэн). Build алдаагүй.
+- Дараагийн алхам: хэрэглэгч оношилгоог буцааж илгээсний дараа JSON API-аас шууд уншдаг синк бичих.

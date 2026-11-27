@@ -111,6 +111,31 @@ describe('/api/sync-ticketmn', () => {
     expect(out.body.upserted).toBe(1);
   });
 
+  it('runs SPA discovery when the home page is a JS shell', async () => {
+    const shell = '<!doctype html><title>Ticket.mn</title><div id="root"></div><script type="module" crossorigin src="/assets/index-abc123.js"></script><script src="https://www.googletagmanager.com/gtag/js?id=G-1"></script>';
+    const bundle = 'const c={baseURL:"https://api.ticket.mn/v1"};fetch(c.baseURL+"/events/upcoming");fetch(`/api/event/${id}`);const i="/assets/logo.png";';
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
+      const url = String(input);
+      if (url === 'https://ticket.mn/') return new Response(shell, { status: 200 });
+      if (url === 'https://ticket.mn/sitemap.xml') return new Response('<urlset><url><loc>https://ticket.mn/event/3353</loc></url></urlset>', { status: 200 });
+      if (url === 'https://ticket.mn/assets/index-abc123.js') return new Response(bundle, { status: 200 });
+      return original(input, init);
+    });
+    const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+    const error = String(out.body.error);
+    expect(out.body.ok).toBe(false);
+    expect(error).toContain('[SPA оношилгоо]');
+    expect(error).toContain('sitemap.xml: 200 → /event/3353');
+    expect(error).toContain('/assets/index-abc123.js');
+    expect(error).toContain('baseURL=https://api.ticket.mn/v1');
+    expect(error).toContain('/events/upcoming');
+    expect(error).not.toContain('logo.png');
+    expect(error.length).toBeLessThanOrEqual(1900);
+    const sync = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!;
+    expect(String(sync.args.p_error)).toContain('api.ticket.mn');
+  });
+
   it('logs a diagnostic when the home page is blocked', async () => {
     homeStatus = 403;
     const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Eye, EyeOff, Pencil, RefreshCw } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Pencil, RefreshCw } from 'lucide-react';
 import { VENUES } from '../../api/_venues';
 import {
   adminListEvents,
@@ -65,6 +65,43 @@ const EMPTY: FormState = {
   crowd: String(VENUES[0].crowd),
   category: 'Концерт',
 };
+
+/** Оношилгооны текст: гүйлгэдэг monospace блок + хуулах товч (гар утсаар буцааж илгээхэд). */
+function DiagBlock({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Clipboard API хаалттай үед: нуугдмал textarea-аар хуулна.
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  }
+  return (
+    <div className="mt-2 rounded-xl border border-line bg-ink">
+      <pre className="max-h-64 select-text overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-[11px] leading-relaxed text-amber-100">
+        {text}
+      </pre>
+      <button
+        type="button"
+        onClick={copy}
+        className="flex min-h-12 w-full items-center justify-center gap-2 border-t border-line text-sm font-bold text-taxi active:bg-card"
+      >
+        {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+        {copied ? 'Хуулагдлаа' : 'Оношилгоог хуулах'}
+      </button>
+    </div>
+  );
+}
 
 const selectCls =
   'h-14 w-full rounded-2xl border border-line bg-ink/60 px-3 text-base font-semibold text-white focus:border-taxi focus:outline-none';
@@ -190,11 +227,14 @@ export function AdminEvents({ pin }: { pin: string }) {
           {syncing ? 'Татаж байна… (1 минут хүртэл)' : '🔄 Ticket.mn-ээс одоо татах'}
         </button>
         {syncResult && (
-          <p role="status" className={`whitespace-pre-line break-words text-sm font-semibold ${syncResult.ok ? 'text-hot' : 'text-alert'}`}>
-            {syncResult.ok
-              ? `Дууслаа: ${syncResult.fetched ?? 0} хуудас уншиж, ${syncResult.upserted ?? 0} үзвэр хадгаллаа.`
-              : `Амжилтгүй: ${syncResult.error ?? 'тодорхойгүй алдаа'}`}
-          </p>
+          <div>
+            <p role="status" className={`text-sm font-semibold ${syncResult.ok ? 'text-hot' : 'text-alert'}`}>
+              {syncResult.ok
+                ? `Дууслаа: ${syncResult.fetched ?? 0} хуудас уншиж, ${syncResult.upserted ?? 0} үзвэр хадгаллаа.`
+                : 'Амжилтгүй — дэлгэрэнгүйг доороос харна уу.'}
+            </p>
+            {syncResult.error && <DiagBlock text={syncResult.error} />}
+          </div>
         )}
         {last ? (
           <div className="rounded-xl bg-ink/50 p-3 text-sm">
@@ -205,9 +245,7 @@ export function AdminEvents({ pin }: { pin: string }) {
             <p className="text-slate-400">
               Уншсан хуудас: {last.fetched_count} · Хадгалсан үзвэр: {last.upserted_count}
             </p>
-            {last.error_message && (
-              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-amber-200">{last.error_message}</p>
-            )}
+            {last.error_message && last.error_message !== syncResult?.error && <DiagBlock text={last.error_message} />}
           </div>
         ) : (
           <p className="text-sm text-slate-400">Одоогоор синк хийгээгүй байна.</p>

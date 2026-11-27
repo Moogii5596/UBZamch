@@ -6,6 +6,7 @@
  * Бичилт: `ubzamch_sync_events` RPC (CRON_SECRET-ийн hash-аар хамгаалагдсан) — энэ функц
  *         зөвхөн ubzamch_events / ubzamch_sync_logs-д бичих эрхтэй, service role key хэрэггүй.
  */
+import { extractScriptUrls, extractSitemapUrls, formatDiscovery, rankScripts, scanBundle, type DiscoveryInput } from './_discover.js';
 import { buildEventRows, extractEventIds, htmlToText, parseEventPage, type SyncEventRow } from './_ticketmn.js';
 
 const BASE = 'https://ticket.mn';
@@ -13,6 +14,8 @@ const UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
 const MAX_EVENTS = 40;
 const CONCURRENCY = 4;
+const BUNDLE_CAP = 2 * 1024 * 1024;
+const MAX_BUNDLES = 2;
 
 interface Req {
   method?: string;
@@ -36,6 +39,58 @@ async function fetchText(url: string, timeoutMs = 9000): Promise<{ status: numbe
     signal: AbortSignal.timeout(timeoutMs),
   });
   return { status: res.status, text: res.ok ? await res.text() : '' };
+}
+
+/** Хариуг дээд тал нь `cap` байт хүртэл уншина (том JS bundle-д). */
+async function fetchCapped(url: string, cap: number, timeoutMs = 12000): Promise<{ status: number; text: string; bytes: number; truncated: boolean }> {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': UA, Accept: '*/*' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok || !res.body) return { status: res.status, text: '', bytes: 0, truncated: false };
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  let truncated = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    bytes += value.byteLength;
+    if (bytes >= cap) {
+      truncated = true;
+      await reader.cancel().catch(() => {});
+      break;
+    }
+  }
+  const buf = new Uint8Array(bytes);
+  let off = 0;
+  for (const c of chunks) {
+    buf.set(c, off);
+    off += c.byteLength;
+  }
+  return { status: res.status, text: new TextDecoder().decode(buf), bytes, truncated };
+}
+
+/** Нүүр хуудас JS shell байвал: sitemap + үндсэн bundle-аас API-ийн ул мөр хайна. */
+async function discoverSpa(homeHtml: string): Promise<string> {
+  const d: DiscoveryInput = { scripts: extractScriptUrls(homeHtml, `${BASE}/`), sitemap: { status: '—', urls: [] }, bundles: [] };
+  try {
+    const sm = await fetchText(`${BASE}/sitemap.xml`, 6000);
+    d.sitemap = { status: sm.status, urls: sm.status === 200 ? extractSitemapUrls(sm.text) : [] };
+  } catch (err) {
+    d.sitemap.status = err instanceof Error ? err.name : 'алдаа';
+  }
+  for (const url of rankScripts(d.scripts, BASE).slice(0, MAX_BUNDLES)) {
+    try {
+      const b = await fetchCapped(url, BUNDLE_CAP);
+      d.bundles.push({ url, status: b.status, bytes: b.bytes, truncated: b.truncated, scan: b.text ? scanBundle(b.text) : null });
+    } catch (err) {
+      d.bundles.push({ url, status: err instanceof Error ? err.name : 'алдаа', bytes: 0, truncated: false, scan: null });
+    }
+  }
+  return formatDiscovery(d);
 }
 
 /** robots.txt нь бүх роботод /event эсвэл / -г хориглосон эсэх. */
@@ -128,6 +183,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
   const rows: SyncEventRow[] = [];
   let fetched = 0;
   let fatal: string | null = null;
+  let discovery: string | null = null;
 
   try {
     // 1) robots.txt-ийг хүндэтгэнэ (уншиж чадаагүй бол үргэлжлүүлнэ).
@@ -152,6 +208,11 @@ export default async function handler(req: Req, res: Res): Promise<void> {
           fatal =
             `Нүүр хуудаснаас /event/{id} холбоос олдсонгүй (HTML ${home.text.length} тэмдэгт` +
             `${shell ? ', client-side JS апп шиг харагдаж байна' : ''}). Эхлэл: «${htmlToText(home.text).slice(0, 160)}»`;
+          try {
+            discovery = await discoverSpa(home.text);
+          } catch (err) {
+            discovery = `[SPA оношилгоо] ажиллаж чадсангүй: ${err instanceof Error ? err.message : String(err)}`;
+          }
         } else {
           // 3) Эвент бүрийн хуудас — зэрэг 4 хүсэлт.
           const now = Date.now();
@@ -185,7 +246,8 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     fatal = `Татах үед алдаа: ${err instanceof Error ? `${err.name} ${err.message}` : String(err)}`;
   }
 
-  const errorText = [fatal, ...notes.slice(0, 15)].filter(Boolean).join(' | ') || null;
+  const errorText =
+    [[fatal, ...notes.slice(0, 15)].filter(Boolean).join(' | '), discovery].filter(Boolean).join('\n') || null;
 
   try {
     const saved = await rpc<{ ok: boolean; status: string; upserted: number; skipped: number }>(
