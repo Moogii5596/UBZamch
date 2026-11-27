@@ -43,3 +43,15 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 11. Build, push
 - [x] 12. Production deploy шалгах (READY; бодит сүлжээгээр хоёр утсаар шалгах үлдсэн)
 - [ ] Дараа нь: SMS-ээр утас баталгаажуулах, push мэдэгдэл, дуудлагын түүх
+
+## Үе шат 4 — Ticket.mn эвентийн синк
+- [x] 1. Migration `0004`: `ubzamch_events` шинэ баганууд, `ubzamch_sync_logs`, админ RPC, `ubzamch_sync_events`
+- [x] 2. `api/_venues.ts` — УБ-ын 19 газрын лавлах
+- [x] 3. `api/_ticketmn.ts` — HTML parser (шошго, хугацаа, +08:00 цаг, Google Maps координат)
+- [x] 4. `api/sync-ticketmn.ts` — Vercel function + өдөр бүрийн cron (`0 1 * * *`)
+- [x] 5. Unit тест (vitest): parser 22, handler 4
+- [x] 6. «Хуваарь → Эвент» ба Радарын эвентийн цэгийг `ubzamch_events`-тэй холбох, Өнөөдөр / Маргааш / Удахгүй
+- [x] 7. `/admin` → «Эвент» таб: синк товч, лог, гараар нэмэх/засах, нуух/харуулах
+- [x] 8. `CRON_SECRET` Vercel env, build, push
+- [ ] 9. Production deploy шалгах
+- [ ] 10. Бодит ticket.mn дээр анхны синк ажиллуулж, parser-ийг бодит HTML-тэй тулгах (sandbox-оос ticket.mn хүрэхгүй)

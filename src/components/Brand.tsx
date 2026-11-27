@@ -9,13 +9,13 @@ export function DemoBadge() {
   );
 }
 
-export function LiveBadge() {
+export function LiveBadge({ label = '🟢 Шууд' }: { label?: string }) {
   return (
     <span
       className="rounded-full border border-hot/40 bg-hot/10 px-2 py-0.5 text-[11px] font-semibold text-hot"
       title="Жолооч нарын мэдээлэл шууд шинэчлэгдэж байна"
     >
-      🟢 Шууд
+      {label}
     </span>
   );
 }
@@ -24,10 +24,12 @@ export function Brand({
   compact = false,
   demo = false,
   live = false,
+  liveLabel,
 }: {
   compact?: boolean;
   demo?: boolean;
   live?: boolean;
+  liveLabel?: string;
 }) {
   return (
     <div className="flex items-center gap-2">
@@ -36,7 +38,7 @@ export function Brand({
         <span className="text-white">Zamch</span>
       </span>
       <span className="text-xs font-medium text-slate-400">Дуудлага руу хөтөлнө</span>
-      {(live || demo) && <span className="ml-auto">{live ? <LiveBadge /> : <DemoBadge />}</span>}
+      {(live || demo) && <span className="ml-auto">{live ? <LiveBadge label={liveLabel} /> : <DemoBadge />}</span>}
     </div>
   );
 }
@@ -45,15 +47,19 @@ export function PageHeader({
   title,
   subtitle,
   demo = false,
+  live = false,
+  liveLabel,
 }: {
   title: string;
   subtitle: string;
   demo?: boolean;
+  live?: boolean;
+  liveLabel?: string;
 }) {
   return (
     <header className="pt-safe sticky top-0 z-10 border-b border-line/60 bg-ink/95 backdrop-blur">
       <div className="px-4 pb-3 pt-3">
-        <Brand compact demo={demo} />
+        <Brand compact demo={demo} live={live} liveLabel={liveLabel} />
         <h1 className="mt-2 text-xl font-bold text-white">{title}</h1>
         <p className="text-sm text-slate-400">{subtitle}</p>
       </div>

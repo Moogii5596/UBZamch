@@ -42,3 +42,16 @@
 - UI тест (Playwright, 390×780, RPC-г дуурайлгасан): бүртгэл → жолоочийн хүсэлт → /admin батлах → баг үүсгэх → дуудлага авах → Ирлээ → Дууслаа → унаа дуудах → багийн чат дахь карт → нийтэд нээх → радар дээрх цэг. Алдаа 0.
 - Шалгаагүй: sandbox-оос `supabase.co` хүрэхгүй тул бодит сүлжээгээр (ялангуяа Realtime websocket, broadcast) шалгаагүй.
 - Production deploy (commit ee89f3d) READY; `/admin` 200 буцааж, шинэ bundle үйлчилж байна.
+
+## Ticket.mn эвентийн синк
+- Migration `0004_ubzamch_ticketmn_events.sql`: `ubzamch_events`-д `external_id` (partial unique), `starts_at`, `duration_minutes`, `category`, `ticket_url`, `is_active` + нэмэлтээр `needs_review`, `admin_edited`, `updated_at`. RLS policy-г `alter policy`-оор шинэчлэв (`is_active` ба `ends_at > now() - 2 цаг`). Шинэ `ubzamch_sync_logs`.
+- **Даалгавраас зөрсөн шийдвэр — `SUPABASE_SERVICE_ROLE_KEY` нэмээгүй.** Supabase connector service role key буцаадаггүй тул би авч чадахгүй; мөн энэ key нь хуваалцсан prod DB-ийн *бүх* хүснэгтэд RLS-гүй хандах эрх өгнө. Оронд нь `ubzamch_sync_events` RPC: зөвхөн `ubzamch_events` / `ubzamch_sync_logs`-д бичнэ, `CRON_SECRET`-ийн SHA-256 hash-аар хамгаалагдсан (hash нь `ubzamch_admin_secrets.sync_secret_hash`-д). anon шууд бичих эрхгүй хэвээр.
+- Синкийн дүрэм: `external_id`-аар idempotent upsert; админ зассан мөрийг (`admin_edited`) дахин дарж бичихгүй; нуусан мөр нуугдсан хэвээр.
+- DB тест (anon role, rollback): 15/15 — буруу secret татгалзах, давтан синк давхардуулахгүй, 13:00 + 8 цаг = 21:00 (УБ), админ засвар хадгалагдах, нуух, алдааны лог.
+- Scraper: robots.txt-ийг шалгана (`/event` хориглосон бол зогсоно), нүүр хуудаснаас ≤40 эвент, зэрэг 4 хүсэлт, хүсэлт бүр 9с timeout. 0 эвент олдвол HTTP код / HTML урт / JS апп эсэхийг логт бичнэ.
+- Parser нь class нэрд бус монгол шошгонд («Хаана», «Хэзээ», «Үргэлжлэх хугацаа», «Үзвэрийн төрөл», «Өдөр, цагаа сонгоно уу») тулгуурладаг.
+  - Засвар: слотын хэсгийн доорх тайлбар доторх огноог («борлуулалт 2026.11.01 10:00-аас») үзвэр гэж андуурч байсан → эхний урт мөр дээр зогсдог болгов.
+- **Шалгаж чадаагүй:** sandbox-оос `ticket.mn` хүрэхгүй (proxy), орчны сүлжээний зөвшөөрөл хүсэх цонх гар утасны апп дээр гарч ирээгүй. Тиймээс fixture нь даалгаварт өгсөн бүтцээс зохиосон бөгөөд бодит HTML-тэй тулгаагүй. Анхны бодит синкийн үр дүн `/admin → Эвент` дээр харагдана.
+- Frontend: `getEvents()` хүснэгтэд мөр байвал түүнийг, хоосон бол жишээ өгөгдлийг буцаана. Бодит мөр байвал badge «🟢 Шууд (Ticket.mn)». Радар дээр зөвхөн 18 цагийн дотор тарах эвент цэгээр гарна. Countdown-ы үг «дуусна» → «тарна».
+- Тест: `npm test` 26/26; `npm run build` алдаагүй; Playwright (mock) — Эвент таб, бүлэглэл, fallback, админы синк товч / гараар нэмэх (УБ цаг `+08:00`) / нуух.
+- Vercel: `CRON_SECRET` (sensitive, production + preview) нэмэв. `vercel.json`: cron, `maxDuration: 60`; rewrite зөвхөн `/admin` тул `/api/*`-д нөлөөлөхгүй.

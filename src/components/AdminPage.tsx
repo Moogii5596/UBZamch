@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { adminListDrivers, adminSetDriverStatus, type AdminDriver, type DriverStatus } from '../services/social';
+import { AdminEvents } from './AdminEvents';
 import { Brand } from './Brand';
-import { Field, Notice, btnDanger, btnGhost, btnPrimary, cardCls } from './ui';
+import { Field, Notice, Segmented, btnDanger, btnGhost, btnPrimary, cardCls } from './ui';
 
 const GROUPS: { key: DriverStatus; title: string }[] = [
   { key: 'pending', title: 'Хүлээгдэж буй' },
@@ -17,6 +18,7 @@ export function AdminPage() {
   const [drivers, setDrivers] = useState<AdminDriver[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<'drivers' | 'events'>('drivers');
 
   const load = useCallback(async (p: string) => {
     setBusy(true);
@@ -47,7 +49,7 @@ export function AdminPage() {
     <div className="mx-auto min-h-dvh max-w-xl bg-ink p-4">
       <header className="pt-safe pb-4">
         <Brand />
-        <h1 className="mt-3 text-xl font-bold text-white">Админ — жолооч баталгаажуулах</h1>
+        <h1 className="mt-3 text-xl font-bold text-white">Админ</h1>
       </header>
 
       {pin === null ? (
@@ -77,6 +79,15 @@ export function AdminPage() {
         </form>
       ) : (
         <div className="space-y-5">
+          <Segmented<'drivers' | 'events'>
+            label="Админ хэсэг"
+            value={view}
+            onChange={setView}
+            options={[
+              { key: 'drivers', label: `🚕 Жолооч (${drivers.filter((d) => d.driver_status === 'pending').length})` },
+              { key: 'events', label: '🎤 Эвент' },
+            ]}
+          />
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className={btnGhost} disabled={busy} onClick={() => load(pin)}>
               <RefreshCw size={18} aria-hidden /> Шинэчлэх
@@ -93,8 +104,9 @@ export function AdminPage() {
               Гарах
             </button>
           </div>
-          {error && <Notice tone="warn">{error}</Notice>}
-          {GROUPS.map((g) => {
+          {view === 'events' && <AdminEvents pin={pin} />}
+          {view === 'drivers' && error && <Notice tone="warn">{error}</Notice>}
+          {view === 'drivers' && GROUPS.map((g) => {
             const list = drivers.filter((d) => d.driver_status === g.key);
             return (
               <section key={g.key} className="space-y-2">

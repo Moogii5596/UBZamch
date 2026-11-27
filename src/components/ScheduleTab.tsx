@@ -9,10 +9,14 @@ type View = 'events' | 'arrivals';
 
 export function ScheduleTab({ onShowOnMap }: { onShowOnMap: (e: UBEvent) => void }) {
   const [view, setView] = useState<View>('events');
+  const [eventsLive, setEventsLive] = useState(false);
+  const live = view === 'events' && eventsLive;
   return (
     <div className="min-h-full">
       <PageHeader
-        demo
+        demo={!live}
+        live={live}
+        liveLabel="🟢 Шууд (Ticket.mn)"
         title="Хуваарь"
         subtitle={view === 'events' ? 'Үзэгчид гарах мөчид дуудлага огцом өснө' : 'Өндөр үнийн, холын дуудлагын хуваарь'}
       />
@@ -27,7 +31,7 @@ export function ScheduleTab({ onShowOnMap }: { onShowOnMap: (e: UBEvent) => void
           ]}
         />
       </div>
-      {view === 'events' ? <EventsTab onShowOnMap={onShowOnMap} /> : <ArrivalsTab />}
+      {view === 'events' ? <EventsTab onShowOnMap={onShowOnMap} onLiveChange={setEventsLive} /> : <ArrivalsTab />}
     </div>
   );
 }

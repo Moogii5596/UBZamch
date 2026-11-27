@@ -335,3 +335,109 @@ export function pingTeams(teamIds: (string | null | undefined)[], kind: SocialEv
     void teamChannels.get(id)?.send({ type: 'broadcast', event: 'ping', payload: { kind } });
   }
 }
+
+// ---------- Админ: эвент ----------
+
+export interface AdminEvent {
+  id: string;
+  title: string;
+  venue: string;
+  lat: number;
+  lng: number;
+  crowd_estimate: number | null;
+  starts_at: string | null;
+  ends_at: string;
+  duration_minutes: number | null;
+  category: string | null;
+  ticket_url: string | null;
+  source: string | null;
+  is_demo: boolean;
+  is_active: boolean;
+  needs_review: boolean;
+  admin_edited: boolean;
+}
+
+export interface SyncLog {
+  id: string;
+  source: string;
+  status: 'ok' | 'empty' | 'error';
+  fetched_count: number;
+  upserted_count: number;
+  error_message: string | null;
+  ran_at: string;
+}
+
+export interface AdminEventInput {
+  id: string | null;
+  title: string;
+  venue: string;
+  lat: number;
+  lng: number;
+  startsAt: string;
+  durationMinutes: number;
+  crowd: number | null;
+  category: string;
+}
+
+export async function adminListEvents(pin: string): Promise<{ events: AdminEvent[]; logs: SyncLog[] }> {
+  const r = await rpc<{ ok: boolean; error?: string; events?: AdminEvent[]; logs?: SyncLog[] }>(
+    'ubzamch_admin_list_events',
+    { p_admin_pin: pin },
+  );
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+  return { events: r.events ?? [], logs: r.logs ?? [] };
+}
+
+export async function adminUpsertEvent(pin: string, e: AdminEventInput): Promise<void> {
+  const r = await rpc<{ ok: boolean; error?: string }>('ubzamch_admin_upsert_event', {
+    p_admin_pin: pin,
+    p_event_id: e.id,
+    p_title: e.title,
+    p_venue: e.venue,
+    p_lat: e.lat,
+    p_lng: e.lng,
+    p_starts_at: e.startsAt,
+    p_duration_minutes: e.durationMinutes,
+    p_crowd_estimate: e.crowd,
+    p_category: e.category,
+    p_ticket_url: null,
+  });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+}
+
+export async function adminToggleEvent(pin: string, eventId: string, isActive: boolean): Promise<void> {
+  const r = await rpc<{ ok: boolean; error?: string }>('ubzamch_admin_toggle_event', {
+    p_admin_pin: pin,
+    p_event_id: eventId,
+    p_is_active: isActive,
+  });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+}
+
+export interface SyncResult {
+  ok: boolean;
+  status?: string;
+  fetched?: number;
+  parsed?: number;
+  upserted?: number;
+  error?: string | null;
+}
+
+/** /api/sync-ticketmn-ийг гараар ажиллуулна (админ PIN-ээр). */
+export async function triggerTicketSync(pin: string): Promise<SyncResult> {
+  try {
+    const res = await fetch('/api/sync-ticketmn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminPin: pin }),
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as SyncResult;
+    } catch {
+      return { ok: false, error: `Сервер HTTP ${res.status} буцаалаа` };
+    }
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+}

@@ -33,9 +33,16 @@ export interface UBEvent {
   venue: string;
   lat: number;
   lng: number;
-  crowd: number;
+  /** Тооцоолсон үзэгчийн тоо; тодорхойгүй бол null. */
+  crowd: number | null;
   endsAt: number;
   tip: string;
+  startsAt?: number;
+  durationMin?: number;
+  category?: string;
+  ticketUrl?: string;
+  /** 'ticket.mn' | 'manual' | undefined (жишээ өгөгдөл). */
+  source?: string;
 }
 
 export type FlightStatus = 'landing' | 'ontime' | 'delayed';

@@ -98,7 +98,7 @@ export function eventCountdown(endsAt: number, now: number): Countdown {
       soon: true,
     };
   }
-  return { text: `${fmtSpan(diff)} дараа дуусна`, exiting: false, soon: diff <= 30 * 60_000 };
+  return { text: `${fmtSpan(diff)} дараа тарна`, exiting: false, soon: diff <= 30 * 60_000 };
 }
 
 export interface Insight {

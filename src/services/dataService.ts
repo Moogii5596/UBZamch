@@ -409,8 +409,12 @@ export function subscribePins(onChange: () => void): () => void {
   };
 }
 
+/** Радар дээр зөвхөн ойрын 18 цагт тарах эвентүүдийг харуулна. */
+const EVENT_PIN_HORIZON = 18 * 60 * MIN;
+
 function eventPins(events: UBEvent[]): Pin[] {
-  return events.map((e) =>
+  const horizon = Date.now() + EVENT_PIN_HORIZON;
+  return events.filter((e) => e.endsAt < horizon).map((e) =>
     applyConfirmations(
       {
         id: e.id,
@@ -424,7 +428,7 @@ function eventPins(events: UBEvent[]): Pin[] {
         endsAt: e.endsAt,
         source: 'seed' as const,
       },
-      Math.round(e.crowd / 400),
+      Math.round((e.crowd ?? 0) / 400),
     ),
   );
 }
@@ -534,9 +538,86 @@ export async function confirmPin(id: string): Promise<{ added: boolean }> {
   return { added: true };
 }
 
-/** Удахгүй дуусах эвентүүд, дуусах цагаар эрэмбэлсэн. */
+interface EventRow {
+  id: string;
+  title: string;
+  venue: string;
+  lat: number;
+  lng: number;
+  crowd_estimate: number | null;
+  starts_at: string | null;
+  ends_at: string;
+  duration_minutes: number | null;
+  category: string | null;
+  ticket_url: string | null;
+  source: string | null;
+  is_demo: boolean;
+}
+
+const hhmm = (ms: number) => {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+function rowToEvent(row: EventRow): UBEvent {
+  const endsAt = new Date(row.ends_at).getTime();
+  const crowd = row.crowd_estimate;
+  return {
+    // «ev:» угтвар — радарын цэгийн id нь жолоочийн мэдээллийн uuid-тэй холилдохгүй.
+    id: `ev:${row.id}`,
+    name: row.title,
+    venue: row.venue,
+    lat: row.lat,
+    lng: row.lng,
+    crowd,
+    endsAt,
+    tip: [
+      row.category,
+      crowd ? `~${crowd.toLocaleString('en-US')} хүн` : null,
+      `${hhmm(endsAt)}-д тарна. 10–15 минутын өмнө очвол зорчигчоо түрүүлж авна.`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    startsAt: row.starts_at ? new Date(row.starts_at).getTime() : undefined,
+    durationMin: row.duration_minutes ?? undefined,
+    category: row.category ?? undefined,
+    ticketUrl: row.ticket_url ?? undefined,
+    source: row.source ?? undefined,
+  };
+}
+
+/** Сүүлийн удаа эвентийг Supabase-ээс бодит (is_demo = false) мөртэй авсан эсэх. */
+let eventsLive = false;
+
+export function isEventsLive(): boolean {
+  return eventsLive;
+}
+
+/**
+ * Удахгүй тарах эвентүүд, дуусах цагаар эрэмбэлсэн. `ubzamch_events`-д мөр байвал
+ * түүнийг, хүснэгт хоосон эсвэл хүрэхгүй бол локал жишээ өгөгдлийг буцаана.
+ */
 export async function getEvents(): Promise<UBEvent[]> {
   const now = Date.now();
+
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('ubzamch_events')
+      .select(
+        'id, title, venue, lat, lng, crowd_estimate, starts_at, ends_at, duration_minutes, category, ticket_url, source, is_demo',
+      )
+      .eq('is_active', true)
+      .gt('ends_at', new Date(now - EVENT_EXIT_WINDOW).toISOString())
+      .order('ends_at', { ascending: true })
+      .limit(200);
+    if (!error && data && data.length > 0) {
+      const rows = data as EventRow[];
+      eventsLive = rows.some((r) => !r.is_demo);
+      return rows.map(rowToEvent);
+    }
+  }
+  eventsLive = false;
+
   return buildEvents()
     .filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW)
     .sort((a, b) => a.endsAt - b.endsAt);
