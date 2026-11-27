@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
 
 // .trim(): env утгад санамсаргүй орсон мөр таслалт / зай нь хүсэлтийг чимээгүй эвддэг.
 const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '');
@@ -11,8 +11,17 @@ export const supabaseConfigError: string | null =
     : `Тохиргоо дутуу: ${[!url && 'VITE_SUPABASE_URL', !key && 'VITE_SUPABASE_ANON_KEY'].filter(Boolean).join(', ')}`;
 
 /**
+ * Supabase төслийн Data API-д зөвхөн энэ schema нээлттэй (public хаалттай).
+ * Дотор нь ubzamch_* хүснэгтүүдийн view болон RPC-ийн нимгэн wrapper-ууд бий.
+ */
+export const API_SCHEMA = 'ubzamch_api';
+
+function makeClient(u: string, k: string) {
+  return createClient(u, k, { auth: { persistSession: false }, db: { schema: API_SCHEMA } });
+}
+
+/**
  * Supabase client. Env хувьсагч тохируулаагүй бол `null` — энэ үед апп
  * локал жишээ өгөгдөл (seed + localStorage) дээр ажиллана.
  */
-export const supabase: SupabaseClient | null =
-  url && key ? createClient(url, key, { auth: { persistSession: false } }) : null;
+export const supabase: ReturnType<typeof makeClient> | null = url && key ? makeClient(url, key) : null;

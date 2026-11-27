@@ -52,12 +52,18 @@ function robotsDisallows(robots: string): boolean {
 }
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-  const url = process.env.VITE_SUPABASE_URL;
-  const key = process.env.VITE_SUPABASE_ANON_KEY;
+  const url = process.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '');
+  const key = process.env.VITE_SUPABASE_ANON_KEY?.trim();
   if (!url || !key) throw new Error('Supabase env хувьсагч тохируулаагүй байна');
   const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
     method: 'POST',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    // Data API-д зөвхөн ubzamch_api schema нээлттэй.
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      'Content-Type': 'application/json',
+      'Content-Profile': 'ubzamch_api',
+    },
     body: JSON.stringify(args),
     signal: AbortSignal.timeout(15000),
   });

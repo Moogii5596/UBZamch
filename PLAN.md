@@ -55,3 +55,11 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 8. `CRON_SECRET` Vercel env, build, push
 - [x] 9. Production deploy шалгах (READY)
 - [ ] 10. Бодит ticket.mn дээр анхны синк ажиллуулж, parser-ийг бодит HTML-тэй тулгах (sandbox-оос ticket.mn хүрэхгүй)
+
+## Үе шат 5 — Data API-ийн засвар (`ubzamch_api` schema)
+- [x] 1. Оношилгоо: `/rest/v1/*` бүгд 503 PGRST002 — Data API-д нээлттэй schema байхгүй
+- [x] 2. Алдааны техникийн дэлгэрэнгүйг UI-д харуулах, env `.trim()`
+- [x] 3. Migration `0005`: `ubzamch_api` schema (4 view + 21 RPC wrapper), anon тест
+- [x] 4. Апп болон `/api/sync-ticketmn`-г `ubzamch_api` руу шилжүүлэх, build, push
+- [ ] 5. **Хэрэглэгч:** Supabase dashboard → Project Settings → Data API → Exposed schemas-д `ubzamch_api` нэмэх
+- [ ] 6. Production дээр /admin, Радар («🟢 Шууд»), Хүргэлт, Чат-ыг бодитоор шалгах

@@ -63,3 +63,9 @@
 - Үр дагавар: Радар, Хүргэлт, Чат, Эвент, /admin production дээр хэзээ ч Supabase-тэй холбогдож байгаагүй; Радар чимээгүйхэн жишээ өгөгдөл рүү шилжиж байсан. Өмнөх «шууд» шалгалтууд mock болон SQL түвшнийх байсан тул үүнийг барьж чадаагүй.
 - Кодын засвар: env утгыг `.trim()`; RPC алдаанд техникийн дэлгэрэнгүйг (`[функц · HTTP код · PostgREST код · мессеж]`) хавсаргадаг болсон; Радарын «Демо дата ⓘ» badge дээр дарахад яагаад демо байгааг харуулна.
 - Үлдсэн: Data API-д schema нээх нь төслийн глобал тохиргоо тул хэрэглэгчийн шийдвэр хүлээж байна.
+- Хэрэглэгчийн сонголт: `public`-ийг нээхгүй, тусдаа `ubzamch_api` schema ашиглана.
+- Migration `0005_ubzamch_api_schema.sql`: `ubzamch_api` schema — `security_invoker` view 4 (reports, events, pickups, messages) + RPC wrapper 21. Өгөгдөл, дүрэм `public.ubzamch_*`-д хэвээр; wrapper зөвхөн дамжуулна.
+- anon тест (rollback) 15/15: view-ээр унших, мэдээлэл нэмэх (pitstop 24 цаг), `confirmations` өөрөө тавих / update / events руу бичих хаалттай, админ ба хэрэглэгчийн RPC wrapper-ууд, алдааны hint (`ubz_auth`) дамжиж байгаа.
+- Апп: `createClient(..., { db: { schema: 'ubzamch_api' } })`; sync function `Content-Profile: ubzamch_api`. Realtime `public` хүснэгтүүдийг сонссон хэвээр (Data API-аас хамааралгүй).
+- Mock шалгалт: хүсэлт бүр `Accept-Profile/Content-Profile: ubzamch_api` илгээж байна; 503 үед /admin доор `[ubzamch_admin_list_drivers · HTTP 503 · PGRST002 · …]` гэж харагдана.
+- **Үлдсэн ганц алхам (хэрэглэгч):** dashboard дээр Exposed schemas-д `ubzamch_api` нэмэх. Үүнээс өмнө production 503 хэвээр.
