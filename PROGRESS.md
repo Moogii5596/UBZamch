@@ -29,3 +29,15 @@
 - Шалгалт: sandbox-ийн proxy `supabase.co`-г хаадаг тул шууд горимыг Playwright дээр REST хариуг дуурайлгаж шалгав (badge «🟢 Шууд», RPC баталгаажуулалт, insert payload, 60с cooldown, 48px товших талбай, fallback). Жинхэнэ Realtime websocket-ийг эндээс шалгах боломжгүй — production дээр хоёр утсаар шалгах шаардлагатай.
 - Vercel: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (publishable key) production/preview/development-д нэмэв.
 - Production deploy (commit bcffaee) READY, https://ubzamch.vercel.app руу alias хийгдсэн. Env vars push-ээс өмнө нэмэгдсэн тул build-д орсон.
+
+## Хүргэлт, баг, чат, жолоочийн баталгаажуулалт
+- Тусгаарлалт: зөвхөн `ubzamch_*` объект үүсгэв. `auth.*`, Auth тохиргоо, бусад хүснэгтэд хүрээгүй. `pgcrypto` аль хэдийн `extensions` schema-д суусан байсан (`create extension if not exists` юу ч өөрчлөөгүй).
+- Migration `0003_ubzamch_pickups_teams_chat.sql`: 6 хүснэгт, 15 нийтийн RPC + 6 дотоод туслах функц, Realtime (`ubzamch_pickups`, `ubzamch_messages`).
+- Хандалтын загвар: profiles / teams / team_members / admin_secrets — anon-д бүрэн хаалттай (policy 0). pickups / messages — зөвхөн `scope='public'` мөрийг шууд уншина; багийн дуудлага, багийн чат зөвхөн token шалгадаг RPC-ээр. `ubzamch_public_profiles` view үүсгээгүй — утасны дугаар зөвхөн хүлээн авсан дуудлагын хоёр талд RPC-ээр харагдана.
+- Даалгавраас нэмсэн зүйл: `ubzamch_my_state`, `ubzamch_list_pickups`, `ubzamch_list_messages` RPC (унших зориулалттай); PIN 5 удаа буруу бол 15 минут түгжих (хэрэглэгч, админ аль аль нь); нэг хүн нэг дор нэг идэвхтэй дуудлага; минутад 12 мессежийн хязгаар; нэг хүн ≤5 баг.
+- Админ PIN-г migration файлд бичээгүй (git-д орохгүй), SQL-ээр тусад нь тохируулав.
+- Серверийн тест (anon role, rollback): 39/39 — бүртгэл/нэвтрэлт, буруу PIN, түгжээ, шууд хүснэгтийн хандалт хаалттай, багийн нууцлал, баталгаажаагүй жолооч авах боломжгүй, давхар авах боломжгүй, 7К/10К ганцаар, 5К ≤3, буцааж өгөх, цуцлах, нийтэд нээх, чат.
+- Frontend: `src/services/social.ts`, `src/lib/social-context.tsx`, шинэ компонентууд (PickupTab, PickupCard, ChatTab, ScheduleTab, ProfileCard, AuthCard, TeamManager, AdminPage). Багийн өөрчлөлтийг Realtime broadcast «ping» + 15–20 секундын polling-оор шинэчилнэ (ping агуулга зөөхгүй).
+- Даалгаврын 3-р хэсэг («Хүргэлт» UX) текст тасарсан тул үлдсэнийг өөрөө зохион бүтээв: 3 алхамт хүсэлтийн маягт (ангилал → хаанаас хаашаа → хэнд), жолоочийн талд миний авсан / багийн / нийтийн жагсаалт.
+- UI тест (Playwright, 390×780, RPC-г дуурайлгасан): бүртгэл → жолоочийн хүсэлт → /admin батлах → баг үүсгэх → дуудлага авах → Ирлээ → Дууслаа → унаа дуудах → багийн чат дахь карт → нийтэд нээх → радар дээрх цэг. Алдаа 0.
+- Шалгаагүй: sandbox-оос `supabase.co` хүрэхгүй тул бодит сүлжээгээр (ялангуяа Realtime websocket, broadcast) шалгаагүй.

@@ -1,0 +1,138 @@
+import { useCallback, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { adminListDrivers, adminSetDriverStatus, type AdminDriver, type DriverStatus } from '../services/social';
+import { Brand } from './Brand';
+import { Field, Notice, btnDanger, btnGhost, btnPrimary, cardCls } from './ui';
+
+const GROUPS: { key: DriverStatus; title: string }[] = [
+  { key: 'pending', title: 'Хүлээгдэж буй' },
+  { key: 'approved', title: 'Баталгаажсан' },
+  { key: 'rejected', title: 'Татгалзсан' },
+];
+
+/** /admin — жолоочийн хүсэлтийг батлах хуудас. PIN зөвхөн санах ойд хадгалагдана. */
+export function AdminPage() {
+  const [pinInput, setPinInput] = useState('');
+  const [pin, setPin] = useState<string | null>(null);
+  const [drivers, setDrivers] = useState<AdminDriver[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async (p: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setDrivers(await adminListDrivers(p));
+      setPin(p);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Алдаа гарлаа');
+      setPin(null);
+    }
+    setBusy(false);
+  }, []);
+
+  async function setStatus(id: string, status: 'approved' | 'rejected' | 'pending') {
+    if (!pin || busy) return;
+    setBusy(true);
+    try {
+      await adminSetDriverStatus(pin, id, status);
+      setDrivers(await adminListDrivers(pin));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Алдаа гарлаа');
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="mx-auto min-h-dvh max-w-xl bg-ink p-4">
+      <header className="pt-safe pb-4">
+        <Brand />
+        <h1 className="mt-3 text-xl font-bold text-white">Админ — жолооч баталгаажуулах</h1>
+      </header>
+
+      {pin === null ? (
+        <form
+          className={`${cardCls} space-y-3`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (pinInput.length >= 4) void load(pinInput);
+          }}
+        >
+          <Field
+            label="Админ PIN"
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            value={pinInput}
+            onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 12))}
+          />
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" disabled={busy || pinInput.length < 4} className={`${btnPrimary} w-full`}>
+            {busy ? 'Шалгаж байна…' : 'Нэвтрэх'}
+          </button>
+        </form>
+      ) : (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={btnGhost} disabled={busy} onClick={() => load(pin)}>
+              <RefreshCw size={18} aria-hidden /> Шинэчлэх
+            </button>
+            <button
+              type="button"
+              className={btnGhost}
+              onClick={() => {
+                setPin(null);
+                setPinInput('');
+                setDrivers([]);
+              }}
+            >
+              Гарах
+            </button>
+          </div>
+          {error && <Notice tone="warn">{error}</Notice>}
+          {GROUPS.map((g) => {
+            const list = drivers.filter((d) => d.driver_status === g.key);
+            return (
+              <section key={g.key} className="space-y-2">
+                <h2 className="text-base font-bold text-white">
+                  {g.title} ({list.length})
+                </h2>
+                {list.length === 0 && <p className="text-sm text-slate-400">Хоосон.</p>}
+                {list.map((d) => (
+                  <article key={d.id} className={cardCls}>
+                    <p className="text-[15px] font-bold text-white">{d.full_name}</p>
+                    <p className="text-sm tabular-nums text-slate-300">
+                      <a href={`tel:${d.phone}`} className="text-taxi">
+                        {d.phone}
+                      </a>
+                    </p>
+                    <p className="text-sm text-slate-300">
+                      {[d.car_color, d.car_model].filter(Boolean).join(' ')} ·{' '}
+                      <span className="font-bold text-white">{d.plate_number}</span>
+                    </p>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      {g.key !== 'approved' && (
+                        <button type="button" disabled={busy} className={btnPrimary} onClick={() => setStatus(d.id, 'approved')}>
+                          Батлах
+                        </button>
+                      )}
+                      {g.key !== 'rejected' && (
+                        <button type="button" disabled={busy} className={btnDanger} onClick={() => setStatus(d.id, 'rejected')}>
+                          {g.key === 'approved' ? 'Эрх цуцлах' : 'Татгалзах'}
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -10,7 +10,7 @@ const TYPES: { key: ReportType; emoji: string; label: string; color: string }[] 
   { key: 'late', emoji: '☕', label: '24ц Хоол / 00', color: '#38BDF8' },
 ];
 
-const DISTRICTS: { name: string; pos: [number, number] }[] = [
+export const DISTRICTS: { name: string; pos: [number, number] }[] = [
   { name: 'Хотын төв', pos: [47.9188, 106.9176] },
   { name: 'Зайсан', pos: [47.888, 106.915] },
   { name: '3,4-р хороолол', pos: [47.923, 106.879] },

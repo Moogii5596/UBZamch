@@ -3,7 +3,6 @@ import { Navigation, Plane, TrainFront } from 'lucide-react';
 import type { Flight, FlightStatus, Train } from '../types';
 import { getFlights, getTrains } from '../services/dataService';
 import { AIRPORT, VOKZAL, fmtClock, inTime, openDirections, useNow } from '../lib/util';
-import { PageHeader } from './Brand';
 
 const STATUS: Record<FlightStatus, { label: string; cls: string }> = {
   landing: { label: 'Газардах дөхсөн', cls: 'bg-hot/15 text-hot' },
@@ -41,8 +40,7 @@ export function ArrivalsTab() {
   }, []);
 
   return (
-    <div className="min-h-full">
-      <PageHeader demo title="Нислэг & Галт тэрэг" subtitle="Өндөр үнийн, холын дуудлагын хуваарь" />
+    <div>
       <div className="space-y-6 p-4">
         <section aria-labelledby="flights-h">
           <h2 id="flights-h" className="flex items-center gap-2 text-base font-bold text-white">

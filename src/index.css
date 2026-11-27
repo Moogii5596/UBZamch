@@ -114,6 +114,33 @@ button {
   }
 }
 
+/* Нийтийн хүргэлтийн дуудлага — гэрэлтсэн таксины цэг. */
+.ubz-pin.ubz-taxi {
+  --c: #f59e0b;
+  width: 38px;
+  height: 38px;
+  background: #f59e0b;
+  border-color: #fff7e0;
+  box-shadow:
+    0 0 0 3px rgba(245, 158, 11, 0.35),
+    0 0 18px 4px rgba(245, 158, 11, 0.7);
+}
+.ubz-pin.ubz-taxi b {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: #0b1120;
+  border: 1px solid #f59e0b;
+  color: #f59e0b;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
 .ubz-me {
   width: 18px;
   height: 18px;

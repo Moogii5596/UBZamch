@@ -3,7 +3,6 @@ import { Clock, Map as MapIcon, MapPin, Navigation, Users } from 'lucide-react';
 import type { UBEvent } from '../types';
 import { getEvents } from '../services/dataService';
 import { eventCountdown, fmtClock, openDirections, useNow } from '../lib/util';
-import { PageHeader } from './Brand';
 
 interface Props {
   onShowOnMap: (event: UBEvent) => void;
@@ -26,8 +25,7 @@ export function EventsTab({ onShowOnMap }: Props) {
   }, [bucket]);
 
   return (
-    <div className="min-h-full">
-      <PageHeader demo title="Эвент тарах цаг" subtitle="Үзэгчид гарах мөчид дуудлага огцом өснө" />
+    <div>
       <div className="space-y-3 p-4">
         {events === null && <p className="py-8 text-center text-slate-400">Ачаалж байна…</p>}
         {events?.length === 0 && (

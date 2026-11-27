@@ -1,0 +1,33 @@
+import { useState } from 'react';
+import type { UBEvent } from '../types';
+import { ArrivalsTab } from './ArrivalsTab';
+import { PageHeader } from './Brand';
+import { EventsTab } from './EventsTab';
+import { Segmented } from './ui';
+
+type View = 'events' | 'arrivals';
+
+export function ScheduleTab({ onShowOnMap }: { onShowOnMap: (e: UBEvent) => void }) {
+  const [view, setView] = useState<View>('events');
+  return (
+    <div className="min-h-full">
+      <PageHeader
+        demo
+        title="Хуваарь"
+        subtitle={view === 'events' ? 'Үзэгчид гарах мөчид дуудлага огцом өснө' : 'Өндөр үнийн, холын дуудлагын хуваарь'}
+      />
+      <div className="px-4 pt-4">
+        <Segmented<View>
+          label="Хуваарийн төрөл"
+          value={view}
+          onChange={setView}
+          options={[
+            { key: 'events', label: '🎤 Эвент' },
+            { key: 'arrivals', label: '✈️ Нислэг & Галт тэрэг' },
+          ]}
+        />
+      </div>
+      {view === 'events' ? <EventsTab onShowOnMap={onShowOnMap} /> : <ArrivalsTab />}
+    </div>
+  );
+}

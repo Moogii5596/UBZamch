@@ -10,6 +10,7 @@ import {
 } from '../services/dataService';
 import { fmtClock, fmtDuration, fmtMoney, useNow } from '../lib/util';
 import { PageHeader } from './Brand';
+import { ProfileCard } from './ProfileCard';
 
 const QUICK = [5000, 10000, 15000];
 
@@ -79,8 +80,10 @@ export function ShiftTab() {
 
   return (
     <div className="min-h-full">
-      <PageHeader title="Ээлжийн тооцоо" subtitle="Орлого, шатахуун, цэвэр ашгаа хяна" />
+      <PageHeader title="Ээлж & Профайл" subtitle="Орлогын тооцоо, жолоочийн эрх, багууд" />
       <div className="space-y-4 p-4">
+        <ProfileCard />
+        <h2 className="pt-1 text-base font-bold text-white">Ээлжийн тооцоо</h2>
         <section className="rounded-3xl bg-card p-5 text-center">
           <p className="text-sm font-semibold text-slate-400">
             {active

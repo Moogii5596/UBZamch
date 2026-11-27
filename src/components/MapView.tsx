@@ -2,6 +2,7 @@ import { Fragment, useEffect } from 'react';
 import L from 'leaflet';
 import { Circle, MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
 import type { Pin } from '../types';
+import { TIER_LABEL, type Pickup } from '../services/social';
 import { CATEGORY_META, UB_CENTER } from '../lib/util';
 
 const iconCache = new Map<string, L.DivIcon>();
@@ -19,6 +20,21 @@ function pinIcon(pin: Pin, selected: boolean): L.DivIcon {
       html: `<div class="${cls}" style="--c:${meta.color}"><span>${meta.emoji}</span></div>`,
       iconSize: [34, 34],
       iconAnchor: [17, 17],
+    });
+    iconCache.set(key, icon);
+  }
+  return icon;
+}
+
+function taxiIcon(pickup: Pickup, selected: boolean): L.DivIcon {
+  const key = `taxi|${pickup.tier}|${selected}`;
+  let icon = iconCache.get(key);
+  if (!icon) {
+    icon = L.divIcon({
+      className: '',
+      html: `<div class="ubz-pin ubz-taxi ubz-pulse${selected ? ' ubz-sel' : ''}"><span>🚕</span><b>${TIER_LABEL[pickup.tier]}</b></div>`,
+      iconSize: [38, 38],
+      iconAnchor: [19, 19],
     });
     iconCache.set(key, icon);
   }
@@ -45,13 +61,25 @@ function MapBridge({ onReady }: { onReady: (map: L.Map | null) => void }) {
 
 interface Props {
   pins: Pin[];
+  pickups: Pickup[];
   selectedId: string | null;
+  selectedPickupId: string | null;
+  onSelectPickup: (id: string) => void;
   userPos: [number, number] | null;
   onSelect: (id: string) => void;
   onReady: (map: L.Map | null) => void;
 }
 
-export function MapView({ pins, selectedId, userPos, onSelect, onReady }: Props) {
+export function MapView({
+  pins,
+  pickups,
+  selectedId,
+  selectedPickupId,
+  userPos,
+  onSelect,
+  onSelectPickup,
+  onReady,
+}: Props) {
   return (
     <MapContainer
       center={UB_CENTER}
@@ -85,6 +113,15 @@ export function MapView({ pins, selectedId, userPos, onSelect, onReady }: Props)
           </Fragment>
         );
       })}
+      {pickups.map((p) => (
+        <Marker
+          key={p.id}
+          position={[p.pickup_lat, p.pickup_lng]}
+          icon={taxiIcon(p, p.id === selectedPickupId)}
+          zIndexOffset={p.id === selectedPickupId ? 1500 : 500}
+          eventHandlers={{ click: () => onSelectPickup(p.id) }}
+        />
+      ))}
       {userPos && <Marker position={userPos} icon={meIcon} interactive={false} zIndexOffset={2000} />}
     </MapContainer>
   );

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import { LocateFixed, Plus } from 'lucide-react';
+import { LocateFixed, Plus, X } from 'lucide-react';
 import type { FilterKey, NewReport, Pin, TabKey, UBEvent } from './types';
 import {
   ReportCooldownError,
@@ -17,9 +17,12 @@ import { BottomNav } from './components/BottomNav';
 import { MapView } from './components/MapView';
 import { PinSheet } from './components/PinSheet';
 import { ReportModal } from './components/ReportModal';
-import { EventsTab } from './components/EventsTab';
-import { ArrivalsTab } from './components/ArrivalsTab';
 import { ShiftTab } from './components/ShiftTab';
+import { PickupTab } from './components/PickupTab';
+import { PickupCard } from './components/PickupCard';
+import { ChatTab } from './components/ChatTab';
+import { ScheduleTab } from './components/ScheduleTab';
+import { useSocial } from './lib/social-context';
 
 const INSIGHT_TONE = {
   hot: 'border-hot/50 text-hot',
@@ -36,7 +39,8 @@ export default function App() {
   const [reportOpen, setReportOpen] = useState(false);
   const [userPos, setUserPos] = useState<[number, number] | null>(null);
   const [locating, setLocating] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const { toast, notify: setToast, pickups } = useSocial();
+  const [selectedPickupId, setSelectedPickupId] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
@@ -57,12 +61,6 @@ export default function App() {
     };
   }, [reload]);
 
-  useEffect(() => {
-    if (!toast) return;
-    const id = window.setTimeout(() => setToast(null), 3200);
-    return () => window.clearTimeout(id);
-  }, [toast]);
-
   const onMapReady = useCallback((map: L.Map | null) => {
     mapRef.current = map;
   }, []);
@@ -72,9 +70,29 @@ export default function App() {
     [pins, filter],
   );
   const selected = pins.find((p) => p.id === selectedId) ?? null;
+
+  // Радар дээр зөвхөн нээлттэй, нийтийн дуудлагууд таксины цэгээр харагдана.
+  const mapPickups = useMemo(
+    () =>
+      filter === 'all'
+        ? pickups.filter(
+            (p) => p.scope === 'public' && p.status === 'open' && new Date(p.expires_at).getTime() > now,
+          )
+        : [],
+    [pickups, filter, now],
+  );
+  const selectedPickup = pickups.find((p) => p.id === selectedPickupId) ?? null;
   const insight = demandInsight(new Date(now));
 
+  function selectPickup(id: string) {
+    setSelectedId(null);
+    setSelectedPickupId(id);
+    const p = pickups.find((x) => x.id === id);
+    if (p) mapRef.current?.panTo([p.pickup_lat, p.pickup_lng]);
+  }
+
   function selectPin(id: string) {
+    setSelectedPickupId(null);
     setSelectedId(id);
     const pin = pins.find((p) => p.id === id);
     if (pin) mapRef.current?.panTo([pin.lat, pin.lng]);
@@ -133,6 +151,7 @@ export default function App() {
   function showEventOnMap(event: UBEvent) {
     setTab('map');
     setFilter('all');
+    setSelectedPickupId(null);
     setSelectedId(event.id);
     mapRef.current?.flyTo([event.lat, event.lng], 15);
   }
@@ -149,7 +168,10 @@ export default function App() {
         <div className="absolute inset-0 z-0" aria-hidden={tab !== 'map'}>
           <MapView
             pins={visiblePins}
+            pickups={mapPickups}
             selectedId={selectedId}
+            selectedPickupId={selectedPickupId}
+            onSelectPickup={selectPickup}
             userPos={userPos}
             onSelect={selectPin}
             onReady={onMapReady}
@@ -190,6 +212,7 @@ export default function App() {
                       onClick={() => {
                         setFilter(f.key);
                         setSelectedId(null);
+                        setSelectedPickupId(null);
                       }}
                       className={`h-12 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${
                         active
@@ -204,7 +227,28 @@ export default function App() {
               </div>
             </div>
 
-            {selected ? (
+            {selectedPickup ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+                <section
+                  role="dialog"
+                  aria-label="Хүргэлтийн дуудлага"
+                  className="sheet-up pointer-events-auto max-h-[70dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-ink px-4 pb-4 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]"
+                >
+                  <div className="mb-1 flex items-center justify-between">
+                    <h2 className="text-base font-bold text-white">🚕 Хүргэлтийн дуудлага</h2>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPickupId(null)}
+                      aria-label="Хаах"
+                      className="grid h-12 w-12 place-items-center rounded-full bg-card text-slate-300"
+                    >
+                      <X size={22} />
+                    </button>
+                  </div>
+                  <PickupCard pickup={selectedPickup} now={now} />
+                </section>
+              </div>
+            ) : selected ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
                 <PinSheet
                   pin={selected}
@@ -238,8 +282,9 @@ export default function App() {
 
         {tab !== 'map' && (
           <div className="absolute inset-0 z-10 overflow-y-auto overscroll-contain bg-ink">
-            {tab === 'events' && <EventsTab onShowOnMap={showEventOnMap} />}
-            {tab === 'arrivals' && <ArrivalsTab />}
+            {tab === 'pickup' && <PickupTab onGoTab={setTab} />}
+            {tab === 'chat' && <ChatTab onGoTab={setTab} />}
+            {tab === 'schedule' && <ScheduleTab onShowOnMap={showEventOnMap} />}
             {tab === 'shift' && <ShiftTab />}
           </div>
         )}
@@ -254,7 +299,13 @@ export default function App() {
         )}
       </main>
 
-      <BottomNav tab={tab} onChange={setTab} />
+      <BottomNav
+        tab={tab}
+        onChange={setTab}
+        pickupDot={pickups.some(
+          (p) => (p.is_mine || p.is_my_job) && (p.status === 'accepted' || p.status === 'arrived' || (p.status === 'open' && new Date(p.expires_at).getTime() > now)),
+        )}
+      />
 
       {reportOpen && (
         <ReportModal
