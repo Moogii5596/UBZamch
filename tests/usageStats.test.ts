@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseUsageStats, serializeUsageStats } from '../shared/usageStats';
 import { buildHeartbeat } from '../shared/presence';
-import { USAGE_TEXT } from '../shared/welcome';
+import { USAGE_TEXT } from '../shared/terms';
 
 const base = {
   deviceHash: 'dev_usage_aaaaaaaaaa',
@@ -36,7 +36,7 @@ describe('«Хэрэглээний статистик илгээх» setting', (
     expect(hb.p_zone_label).toBeNull();
   });
 
-  it('the welcome screen tells drivers where the toggle is', () => {
+  it('the terms page tells drivers where the toggle is', () => {
     expect(USAGE_TEXT).toContain('Хэрэглээний статистик илгээх');
     expect(USAGE_TEXT).toContain('Хуваарь');
   });

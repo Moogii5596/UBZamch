@@ -1,16 +1,22 @@
+import { useState } from 'react';
 import { BrandMark } from './Brand';
-import { Check, MapPin, Plus, Users } from './Icons';
-import { INSTALL_STEPS, LOCATION_TEXT, USAGE_TEXT, WELCOME_LINES, installOrder, type Platform } from '../../shared/welcome';
+import { Check, Plus } from './Icons';
+import { INSTALL_STEPS, WELCOME_LINES, installOrder, type Platform } from '../../shared/welcome';
+import { TERMS_PATH, TERMS_TITLE, TERMS_VERSION } from '../../shared/terms';
 
 interface Props {
   platform: Platform;
   /** Нүүр дэлгэцээс (PWA) нээгдсэн бол суулгах заавар харуулахгүй. */
   installed: boolean;
+  /** Өмнө нь хуучин хувилбарыг зөвшөөрсөн (нөхцөл шинэчлэгдсэн) бол дээр нь тайлбар мөр гарна. */
+  termsUpdated?: boolean;
+  /** «Эхлэх» — зөвхөн нөхцөлийг зөвшөөрсний дараа идэвхтэй. */
   onStart: () => void;
 }
 
-/** Туршилтын жолоочийн анхны нээлт: юу хийдэг (3 мөр), нүүр дэлгэцэнд нэмэх, байршлыг яаж ашигладаг. */
-export function Welcome({ platform, installed, onStart }: Props) {
+/** Туршилтын жолоочийн анхны нээлт: юу хийдэг (3 мөр), нүүр дэлгэцэнд нэмэх, үйлчилгээний нөхцөлийг зөвшөөрөх. */
+export function Welcome({ platform, installed, termsUpdated = false, onStart }: Props) {
+  const [agreed, setAgreed] = useState(false);
   return (
     <div className="fixed inset-0 z-[60] flex flex-col justify-end sm:justify-center" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
       <div className="backdrop-in absolute inset-0 bg-black/70" aria-hidden />
@@ -48,16 +54,34 @@ export function Welcome({ platform, installed, onStart }: Props) {
             </div>
           )}
 
-          <p className="mt-4 flex gap-2.5 text-[13px] leading-snug text-slate-300">
-            <MapPin size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-slate-400" aria-hidden />
-            {LOCATION_TEXT}
-          </p>
-          <p className="mt-2 flex gap-2.5 text-[13px] leading-snug text-slate-400">
-            <Users size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-slate-500" aria-hidden />
-            {USAGE_TEXT}
-          </p>
 
-          <button type="button" onClick={onStart} className="mt-5 flex h-14 w-full items-center justify-center rounded-2xl bg-paper px-4 text-base font-bold text-ink active:brightness-90">
+          {termsUpdated && (
+            <p className="mt-5 rounded-xl bg-ink/60 px-3 py-2 text-[13px] leading-snug text-slate-300">
+              {TERMS_TITLE} шинэчлэгдлээ (хувилбар {TERMS_VERSION}). Үргэлжлүүлэхийн тулд дахин зөвшөөрнө үү.
+            </p>
+          )}
+
+          <label className="mt-5 flex min-h-12 cursor-pointer items-center gap-3">
+            <input
+              type="checkbox"
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              className="h-6 w-6 shrink-0 accent-[#10B981]"
+            />
+            <span className="text-[15px] leading-snug text-slate-200">
+              <a href={TERMS_PATH} className="font-semibold text-white underline underline-offset-2">
+                Үйлчилгээний нөхцөл
+              </a>
+              ийг зөвшөөрч байна
+            </span>
+          </label>
+
+          <button
+            type="button"
+            onClick={onStart}
+            disabled={!agreed}
+            className="mt-3 flex h-14 w-full items-center justify-center rounded-2xl bg-paper px-4 text-base font-bold text-ink active:brightness-90 disabled:cursor-not-allowed disabled:opacity-40"
+          >
             Эхлэх
           </button>
         </div>

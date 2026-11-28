@@ -1,4 +1,5 @@
 import { setUsageStats, useUsageStats } from '../lib/usageStats';
+import { TERMS_PATH, TERMS_TITLE } from '../../shared/terms';
 
 /**
  * «Хэрэглээний статистик илгээх» (анхдагч: асаалттай). Унтраавал товчны бүртгэл ба ерөнхий бүс илгээгдэхгүй;
@@ -26,6 +27,9 @@ export function UsageStatsToggle() {
           <span className={`absolute top-1 h-6 w-6 rounded-full bg-white transition-transform ${on ? 'translate-x-7' : 'translate-x-1'}`} />
         </span>
       </button>
+      <a href={TERMS_PATH} className="mt-1 inline-flex min-h-11 items-center text-[14px] font-semibold text-slate-300 underline underline-offset-2">
+        {TERMS_TITLE}
+      </a>
     </section>
   );
 }

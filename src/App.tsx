@@ -19,7 +19,8 @@ import { fetchIntentCounts, getMyIntent, recordIntent } from './services/intents
 import { headingFor, intentTargetFor } from '../shared/driverIntents';
 import { CrowdPrompt, type CrowdPromptData } from './components/CrowdPrompt';
 import { Welcome } from './components/Welcome';
-import { WELCOME_KEY, detectPlatform, shouldShowWelcome } from '../shared/welcome';
+import { detectPlatform, shouldShowWelcome } from '../shared/welcome';
+import { TERMS_ACCEPTED_KEY, TERMS_VERSION, parseAcceptedTerms } from '../shared/terms';
 import { isAutomatedBrowser } from './lib/deviceId';
 import { addSample, type GpsSample } from '../shared/stationary';
 import { answeredAt, fetchReportSummary, markPrompted, promptedKeys, submitReport } from './services/crowdReports';
@@ -118,21 +119,23 @@ export default function App() {
   const [live, setLive] = useState(false);
 
   // Хаалттай туршилт: анхны удаа ил тод зөвшөөрөл асууна; зөвшөөрсөн бол л үйлдлийн бүртгэл ажиллана.
-  // Туршилтын жолоочийн анхны нээлтийн дэлгэц (нэг л удаа).
-  const [showWelcome, setShowWelcome] = useState(() => {
-    let seen = false;
+  // Анхны нээлтийн дэлгэц + үйлчилгээний нөхцөл: одоогийн хувилбарыг зөвшөөрөөгүй бол (анх удаа, эсвэл хувилбар
+  // солигдсон) харуулна. Зөвшөөрсөн хувилбар зөвхөн энэ төхөөрөмжид хадгалагдана.
+  const [acceptedTerms] = useState(() => {
     try {
-      seen = localStorage.getItem(WELCOME_KEY) === '1';
+      return parseAcceptedTerms(localStorage.getItem(TERMS_ACCEPTED_KEY));
     } catch {
-      /* хадгалах боломжгүй — нэг удаа харуулна */
+      return null;
     }
-    return shouldShowWelcome({ seen, pathname: window.location.pathname, automated: isAutomatedBrowser() });
   });
+  const [showWelcome, setShowWelcome] = useState(() =>
+    shouldShowWelcome({ acceptedTermsVersion: acceptedTerms, currentTermsVersion: TERMS_VERSION, pathname: window.location.pathname, automated: isAutomatedBrowser() }),
+  );
   const closeWelcome = () => {
     try {
-      localStorage.setItem(WELCOME_KEY, '1');
+      localStorage.setItem(TERMS_ACCEPTED_KEY, TERMS_VERSION);
     } catch {
-      /* хадгалах боломжгүй */
+      /* хадгалах боломжгүй — дараагийн нээлтэд дахин асууна */
     }
     setShowWelcome(false);
   };
@@ -1047,6 +1050,7 @@ export default function App() {
         <Welcome
           platform={detectPlatform(navigator.userAgent, navigator.platform ?? '', navigator.maxTouchPoints ?? 0)}
           installed={window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true}
+          termsUpdated={acceptedTerms !== null}
           onStart={closeWelcome}
         />
       )}

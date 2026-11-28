@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { INSTALL_STEPS, LOCATION_TEXT, WELCOME_LINES, detectPlatform, installOrder, shouldShowWelcome } from '../shared/welcome';
+import { INSTALL_STEPS, WELCOME_LINES, detectPlatform, installOrder, shouldShowWelcome } from '../shared/welcome';
+import { LOCATION_TEXT } from '../shared/terms';
 
 describe('detectPlatform', () => {
   it('recognises iPhone, iPadOS-as-Mac and Android', () => {
@@ -16,16 +17,24 @@ describe('detectPlatform', () => {
 });
 
 describe('shouldShowWelcome', () => {
-  it('shows once, never on /admin or to automated browsers', () => {
-    expect(shouldShowWelcome({ seen: false, pathname: '/', automated: false })).toBe(true);
-    expect(shouldShowWelcome({ seen: true, pathname: '/', automated: false })).toBe(false);
-    expect(shouldShowWelcome({ seen: false, pathname: '/admin', automated: false })).toBe(false);
-    expect(shouldShowWelcome({ seen: false, pathname: '/', automated: true })).toBe(false);
+  const at = (o: Partial<Parameters<typeof shouldShowWelcome>[0]>) =>
+    shouldShowWelcome({ acceptedTermsVersion: null, currentTermsVersion: '1.0', pathname: '/', automated: false, ...o });
+  it('shows until the current terms version is accepted', () => {
+    expect(at({})).toBe(true);
+    expect(at({ acceptedTermsVersion: '1.0' })).toBe(false);
+  });
+  it('shows again when the terms version changes', () => {
+    expect(at({ acceptedTermsVersion: '1.0', currentTermsVersion: '1.1' })).toBe(true);
+  });
+  it('never on /admin, /terms or to automated browsers', () => {
+    expect(at({ pathname: '/admin' })).toBe(false);
+    expect(at({ pathname: '/terms' })).toBe(false);
+    expect(at({ automated: true })).toBe(false);
   });
 });
 
 describe('copy', () => {
-  it('has exactly three lines about what the app does, both install guides and the location note', () => {
+  it('has exactly three lines about what the app does, both install guides (location note now lives in the terms)', () => {
     expect(WELCOME_LINES).toHaveLength(3);
     expect(INSTALL_STEPS.android.steps).toContain('Нүүр дэлгэцэнд нэмэх');
     expect(INSTALL_STEPS.ios.steps).toContain('Нүүр дэлгэцэнд нэмэх');

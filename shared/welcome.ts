@@ -3,7 +3,6 @@
  * ашигладаг. Цэвэр функцүүд (браузерийн мэдээллийг дуудагч дамжуулна).
  */
 
-export const WELCOME_KEY = 'ubz.welcome.v1';
 
 export type Platform = 'ios' | 'android' | 'other';
 
@@ -14,9 +13,13 @@ export function detectPlatform(ua: string, platform: string, maxTouchPoints: num
   return 'other';
 }
 
-/** Нэг л удаа; /admin дээр болон автомат браузерт (дэлгэцийн зураг авагч, тест) харуулахгүй. */
-export function shouldShowWelcome(o: { seen: boolean; pathname: string; automated: boolean }): boolean {
-  return !o.seen && !o.automated && !o.pathname.startsWith('/admin');
+/**
+ * Анхны нээлтийн дэлгэц хэрэгтэй эсэх: үйлчилгээний нөхцөлийн одоогийн хувилбарыг энэ төхөөрөмж зөвшөөрөөгүй бол
+ * (анх удаа, эсвэл хувилбар солигдсон). /admin, /terms дээр болон автомат браузерт харуулахгүй.
+ */
+export function shouldShowWelcome(o: { acceptedTermsVersion: string | null; currentTermsVersion: string; pathname: string; automated: boolean }): boolean {
+  if (o.automated || o.pathname.startsWith('/admin') || o.pathname.startsWith('/terms')) return false;
+  return o.acceptedTermsVersion !== o.currentTermsVersion;
 }
 
 export const WELCOME_LINES = [
@@ -35,12 +38,4 @@ export function installOrder(p: Platform): Exclude<Platform, 'other'>[] {
   return p === 'ios' ? ['ios', 'android'] : ['android', 'ios'];
 }
 
-/**
- * Байршлын тайлбар — кодын бодит үйлдэлтэй тохирсон: зай ба «Хүн байна уу?» төхөөрөмж дээрээ; яг координат
- * илгээгдэхгүй, зөвхөн ерөнхий бүс (heartbeat) болон жолооч өөрөө мэдээлэл / 24ц цэг нэмэх үед тухайн цэг.
- */
-export const LOCATION_TEXT =
-  'Байршил таны утсан дээр л ашиглагдана: зай тооцох, «Хүн байна уу?» асуултыг зогссон үед тань гаргах. Яг байршил серверт илгээгдэхгүй — зөвхөн ерөнхий бүс (жишээ нь «Сансар»), мөн та өөрөө мэдээлэл нэмбэл тухайн цэг.';
 
-export const USAGE_TEXT =
-  'Аппыг сайжруулахын тулд аль товч дарсныг нэргүйгээр бүртгэнэ. «Хуваарь» табын доод талын «Хэрэглээний статистик илгээх»-ийг унтраавал товчны бүртгэл болон ерөнхий бүс илгээгдэхгүй. Нэр, утасны дугаар шаардахгүй.';
