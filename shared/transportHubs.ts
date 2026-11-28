@@ -306,6 +306,30 @@ export const DEFAULT_VOKZAL_TRAINS: TransportSchedule[] = [
   seed('vokzal-272', 'vokzal', 'train', '№272 Сүхбаатар → УБ', '15:20', null, 350, 'medium', 'Дарханаар, өдрийн галт тэрэг', false),
 ];
 
+/** Хуваарь табын галт тэрэгний мөр: «№264 Сүхбаатар → УБ» label-аас дугаар, гарах өртөөг салгана. */
+export interface VokzalTrain {
+  id: string;
+  trainNo: string;
+  from: string;
+  /** Дараагийн ирэх цаг (ms). */
+  eta: number;
+}
+
+const TRAIN_LABEL_RE = /^(№\s*\d+)\s+(.+?)\s*→/;
+
+/** Вокзалын идэвхтэй галт тэрэгний мөрүүд → ирэх дарааллаар эрэмбэлсэн дараагийн ирэлтүүд. */
+export function vokzalTrains(schedules: TransportSchedule[], now: number): VokzalTrain[] {
+  const out: VokzalTrain[] = [];
+  for (const s of schedules) {
+    if (s.hubId !== 'vokzal' || s.transportType !== 'train' || !s.isActive) continue;
+    const eta = nextArrival(s, now);
+    if (eta === null) continue;
+    const m = s.label.match(TRAIN_LABEL_RE);
+    out.push({ id: s.id, trainNo: m ? m[1].replace(/\s+/g, '') : '', from: m ? m[2] : s.label, eta });
+  }
+  return out.sort((a, b) => a.eta - b.eta || a.trainNo.localeCompare(b.trainNo));
+}
+
 /** Supabase холбогдоогүй үед (демо горим) ашиглах анхдагч хуваарь — migration-ийн seed-тэй ижил. */
 export const DEFAULT_TRANSPORT_SCHEDULES: TransportSchedule[] = [
   ...DEFAULT_VOKZAL_TRAINS,

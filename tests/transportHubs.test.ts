@@ -5,6 +5,7 @@ import {
   DEFAULT_TENGER_WINDOWS,
   DEFAULT_TRANSPORT_SCHEDULES,
   DEFAULT_VOKZAL_TRAINS,
+  vokzalTrains,
   FLIGHT_BUFFER_MIN,
   buildHubPins,
   hubById,
@@ -221,13 +222,32 @@ describe('Vokzal real train arrivals (UBTZ eticket, 2026-11-29)', () => {
   });
 
   it('getTrains returns the next real arrival of each train in Ulaanbaatar time', async () => {
-    const trains = await getTrains(ub('2026-11-30T08:00'));
+    const { trains, live } = await getTrains(ub('2026-11-30T08:00'));
+    expect(live).toBe(false);
     expect(trains.map((t) => [t.trainNo, new Date(t.eta).toISOString()])).toEqual([
       ['№275', '2026-11-30T01:20:00.000Z'],
       ['№272', '2026-11-30T07:20:00.000Z'],
       ['№264', '2026-11-30T22:15:00.000Z'],
       ['№311', '2026-11-30T22:15:00.000Z'],
       ['№285', '2026-11-30T23:05:00.000Z'],
+    ]);
+    expect(trains[0]).toMatchObject({ trainNo: '№275', from: 'Замын-Үүд' });
+  });
+
+  it('vokzalTrains reads admin-edited rows and skips buses, other hubs and inactive rows', () => {
+    const row = (patch: Partial<TransportSchedule>): TransportSchedule => ({
+      id: 'x', hubId: 'vokzal', transportType: 'train', label: '№23 Бээжин → УБ', startTime: '14:35', endTime: null,
+      daysOfWeek: [7], crowd: 300, demand: 'high', isEstimated: false, isActive: true, notes: null, ...patch,
+    });
+    const trains = vokzalTrains([
+      row({}),
+      row({ id: 'off', isActive: false }),
+      row({ id: 'bus', hubId: 'dragon_bus', transportType: 'bus' }),
+      row({ id: 'free', label: 'Нэмэлт галт тэрэг', startTime: '20:00', daysOfWeek: [1, 2, 3, 4, 5, 6, 7] }),
+    ], ub('2026-11-30T08:00'));
+    expect(trains.map((t) => [t.id, t.trainNo, t.from, new Date(t.eta).toISOString()])).toEqual([
+      ['free', '', 'Нэмэлт галт тэрэг', '2026-11-30T12:00:00.000Z'],
+      ['x', '№23', 'Бээжин', '2026-12-06T06:35:00.000Z'],
     ]);
   });
 });

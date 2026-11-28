@@ -18,7 +18,7 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
-import { DEFAULT_TRANSPORT_SCHEDULES, DEFAULT_VOKZAL_TRAINS, nextArrival, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
+import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, vokzalTrains, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
 import type { UbWeather } from '../../shared/weather';
 
 const MIN = 60_000;
@@ -627,6 +627,10 @@ export async function getEvents(): Promise<UBEvent[]> {
  * Supabase холбогдоогүй / хүрэхгүй бол анхдагч тооцоолсон хуваарийг буцаана.
  */
 export async function getTransportSchedules(): Promise<TransportSchedule[]> {
+  return (await loadTransportSchedules()).schedules;
+}
+
+async function loadTransportSchedules(): Promise<{ schedules: TransportSchedule[]; live: boolean }> {
   if (supabase) {
     const { data, error } = await supabase
       .from('ubzamch_transport_schedules')
@@ -634,10 +638,10 @@ export async function getTransportSchedules(): Promise<TransportSchedule[]> {
       .eq('is_active', true)
       .limit(300);
     if (!error && data) {
-      return (data as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null);
+      return { schedules: (data as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null), live: true };
     }
   }
-  return DEFAULT_TRANSPORT_SCHEDULES;
+  return { schedules: DEFAULT_TRANSPORT_SCHEDULES, live: false };
 }
 
 /** /api/weather-ээс УБ-ын одоогийн цаг агаар. Хүрэхгүй бол null (апп цаг агааргүйгээр ажиллана). */
@@ -720,23 +724,13 @@ export async function getFlights(): Promise<Flight[]> {
   return flights.sort((a, b) => a.eta - b.eta);
 }
 
-/** Улаанбаатар өртөөнд ирэх галт тэрэгнүүд — УБТЗ-ийн бодит хуваарь (DEFAULT_VOKZAL_TRAINS) дээрх дараагийн ирэлт. */
-const UB_TRAINS: { id: string; trainNo: string; from: string; scheduleId: string }[] = [
-  { id: 't-264', trainNo: '№264', from: 'Сүхбаатар · Дархан', scheduleId: 'default:vokzal-264' },
-  { id: 't-311', trainNo: '№311', from: 'Эрдэнэт · Дархан', scheduleId: 'default:vokzal-311' },
-  { id: 't-285', trainNo: '№285', from: 'Сайншанд · Чойр', scheduleId: 'default:vokzal-285' },
-  { id: 't-275', trainNo: '№275', from: 'Замын-Үүд', scheduleId: 'default:vokzal-275' },
-  { id: 't-272', trainNo: '№272', from: 'Сүхбаатар · Дархан', scheduleId: 'default:vokzal-272' },
-];
-
-export async function getTrains(now: number = Date.now()): Promise<Train[]> {
-  const trains: Train[] = [];
-  for (const t of UB_TRAINS) {
-    const schedule = DEFAULT_VOKZAL_TRAINS.find((s) => s.id === t.scheduleId);
-    const eta = schedule ? nextArrival(schedule, now) : null;
-    if (eta !== null) trains.push({ id: t.id, trainNo: t.trainNo, from: t.from, eta });
-  }
-  return trains.sort((a, b) => a.eta - b.eta);
+/**
+ * Улаанбаатар өртөөнд ирэх галт тэрэгнүүд — Supabase-ийн вокзалын хуваарь (/admin → Буудал-аас засагдана),
+ * холбогдоогүй бол УБТЗ-ээс татсан анхдагч хуваарь (DEFAULT_VOKZAL_TRAINS). `live` = Supabase-ээс уншсан.
+ */
+export async function getTrains(now: number = Date.now()): Promise<{ trains: Train[]; live: boolean }> {
+  const { schedules, live } = await loadTransportSchedules();
+  return { trains: vokzalTrains(schedules, now), live };
 }
 
 // ---------- Ээлж ----------
