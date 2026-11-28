@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AIRPORT_TARGET, headingFor, headingText, intentTargetFor, localCounts, parseIntentCounts } from '../shared/driverIntents';
+import { AIRPORT_TARGET, INTENT_CHANGES_PER_HOUR, classifySetIntent, headingFor, headingText, intentTargetFor, localCounts, parseIntentCounts } from '../shared/driverIntents';
 
 describe('intentTargetFor', () => {
   it('maps demand targets and sends every flight to the airport', () => {
@@ -82,6 +82,25 @@ describe('migration 0021 contract', () => {
   });
 
   it('uses only CREATE / ALTER / INSERT / UPDATE (no DELETE, DROP, TRUNCATE)', () => {
+    expect(code).not.toMatch(/\b(delete|drop|truncate)\b/i);
+  });
+});
+
+describe('classifySetIntent (rate limit, migration 0022)', () => {
+  it('separates success, the per-device limit and network failures', () => {
+    expect(classifySetIntent({ ok: true, count: 2 }, null)).toBe('ok');
+    expect(classifySetIntent({ ok: false, rate_limited: true, error: '…' }, null)).toBe('limited');
+    expect(classifySetIntent({ ok: false, error: 'Цэг тодорхойгүй байна' }, null)).toBe('failed');
+    expect(classifySetIntent(null, { message: 'network' })).toBe('failed');
+  });
+
+  it('matches the limit in migration 0022 and limits per device only (no IP)', () => {
+    const sql = readFileSync(new URL('../supabase/migrations/0022_ubzamch_intent_rate_limit.sql', import.meta.url), 'utf8');
+    const code = sql.replace(/--.*$/gm, '');
+    expect(INTENT_CHANGES_PER_HOUR).toBe(10);
+    expect(code).toMatch(/v_limit constant int := 10/);
+    expect(code).toMatch(/interval '1 hour'/);
+    expect(code).not.toMatch(/inet_client_addr|x-forwarded-for|request\.headers|\bip\b/i);
     expect(code).not.toMatch(/\b(delete|drop|truncate)\b/i);
   });
 });

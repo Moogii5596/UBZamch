@@ -54,3 +54,19 @@ export interface LocalIntent {
 export function localCounts(intent: LocalIntent | null, now: number): Map<string, number> {
   return intent && intent.expiresAt > now ? new Map([[intent.targetId, 1]]) : new Map();
 }
+
+/** Нэг цагт санаа солих дээд тоо (migration 0022-той ижил). */
+export const INTENT_CHANGES_PER_HOUR = 10;
+
+export type SetIntentOutcome = 'ok' | 'limited' | 'failed';
+
+/**
+ * `ubzamch_set_intent`-ийн хариуг ангилна. `limited` — серверт өмнөх санаа хэвээр (хязгаар);
+ * `failed` — сүлжээ / бусад алдаа (дахин илгээж болно).
+ */
+export function classifySetIntent(data: unknown, error: unknown): SetIntentOutcome {
+  if (error || !data || typeof data !== 'object') return 'failed';
+  const r = data as { ok?: unknown; rate_limited?: unknown };
+  if (r.ok === true) return 'ok';
+  return r.rate_limited === true ? 'limited' : 'failed';
+}

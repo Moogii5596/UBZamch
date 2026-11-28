@@ -418,7 +418,9 @@ export default function App() {
         return next;
       });
     }
-    void recordIntent(target).then((ok) => (ok ? loadIntents() : setIntentsStale(true)));
+    // Хязгаарт хүрвэл (нэг цагт 10 солилт) сервер өмнөхийг хэвээр үлдээнэ — бодит тоог дахин татаад
+    // түр нэмсэн тоог буцаана; анхааруулга харуулахгүй.
+    void recordIntent(target).then((outcome) => (outcome === 'failed' ? setIntentsStale(true) : loadIntents()));
   }
 
   const utilityMarkers = useMemo<UtilityMarker[]>(
