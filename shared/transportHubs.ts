@@ -3,7 +3,8 @@
  * Скрэйпинг байхгүй — админы засдаг `ubzamch_transport_schedules`-ийн мөрүүдийг Улаанбаатарын (+08:00) цагаар
  * радарын төлөв болгоно. Цэвэр функцүүд (сүлжээ, DOM хэрэглэхгүй).
  */
-import { DAY_MS, MIN_MS, SURGE_ORDER, fmtHHMM, parseHHMM, ubDateOfDay, ubDayNumber, type SurgeState } from './ubTime.js';
+import { DAY_MS, MIN_MS, SURGE_ORDER, fmtHHMM, parseHHMM, ubDateOfDay, ubDayNumber, type SurgeState, type UbDate } from './ubTime.js';
+import { UBN_SEASONAL_ARRIVALS } from './data/ubnSeasonalArrivals.js';
 
 export type HubId = 'vokzal' | 'dragon_bus' | 'tenger_bus' | 'airport';
 export type TransportType = 'train' | 'bus' | 'flight';
@@ -49,6 +50,28 @@ export interface TransportSchedule {
   isEstimated: boolean;
   isActive: boolean;
   notes: string | null;
+  /** Хүчинтэй хугацаа (YYYY-MM-DD, хоёулаа багтана). Байхгүй бол хугацаагүй. */
+  validFrom?: string | null;
+  validTo?: string | null;
+  /** Нислэг: «MGL138», хаанаас, авиа компани, дотоод эсэх. */
+  flightNo?: string | null;
+  origin?: string | null;
+  airline?: string | null;
+  domestic?: boolean;
+}
+
+/** УБ-ын хуанлийн өдөр «YYYY-MM-DD». */
+export function ubIsoDate(d: Pick<UbDate, 'year' | 'month' | 'date'>): string {
+  return `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.date).padStart(2, '0')}`;
+}
+
+/** Тухайн өдөр энэ мөр явах уу: гараг + хүчинтэй хугацаа. */
+export function runsOn(s: Pick<TransportSchedule, 'daysOfWeek' | 'validFrom' | 'validTo'>, d: UbDate): boolean {
+  if (!s.daysOfWeek.includes(d.dow)) return false;
+  const iso = ubIsoDate(d);
+  if (s.validFrom && iso < s.validFrom) return false;
+  if (s.validTo && iso > s.validTo) return false;
+  return true;
 }
 
 /** Буухаас хэдэн минутын өмнө улбар шар асах · буусны дараа хэдэн минут «гааль» · оргил хэдэн минут үргэлжлэх. */
@@ -58,10 +81,13 @@ export interface WaveTiming {
   peakMin: number;
 }
 
-/** Олон улсын нислэг: гааль, ачаа тээшээр гарахад ~35 минут. */
-export const FLIGHT_BUFFER_MIN = 35;
+/** Зорчигчид буусны дараа 30–45 минутад гаалиар гарч ирнэ. */
+export const FLIGHT_EXIT_FROM_MIN = 30;
+export const FLIGHT_EXIT_TO_MIN = 45;
+/** @deprecated FLIGHT_EXIT_FROM_MIN-ийн хуучин нэр. */
+export const FLIGHT_BUFFER_MIN = FLIGHT_EXIT_FROM_MIN;
 export const WAVE_TIMING: Record<TransportType, WaveTiming> = {
-  flight: { preMin: 5, bufferMin: FLIGHT_BUFFER_MIN, peakMin: 40 },
+  flight: { preMin: 5, bufferMin: FLIGHT_EXIT_FROM_MIN, peakMin: FLIGHT_EXIT_TO_MIN - FLIGHT_EXIT_FROM_MIN },
   train: { preMin: 30, bufferMin: 0, peakMin: 25 },
   bus: { preMin: 30, bufferMin: 0, peakMin: 25 },
 };
@@ -101,8 +127,9 @@ function windowOf(s: TransportSchedule, midnight: number): { arrivalAt: number; 
 function waveText(s: TransportSchedule, state: SurgeState, sinceArrival: number): string {
   const range = s.endTime ? `${s.startTime}–${s.endTime}` : s.startTime;
   if (s.transportType === 'flight') {
-    if (state === 'peak') return 'Зорчигчид гарч ирж байна · Холын дуудлага';
-    return sinceArrival < 0 ? `${-sinceArrival} мин дараа бууна · ${s.startTime}` : 'Буусан · гаалиар гарч байна';
+    const who = s.flightNo ? `${s.flightNo}${s.origin ? ` ${s.origin}` : ''} · ` : '';
+    if (state === 'peak') return `${who}Зорчигчид гарч ирж байна · Холын дуудлага`;
+    return who + (sinceArrival < 0 ? `${-sinceArrival} мин дараа бууна · ${s.startTime}` : 'Буусан · гаалиар гарч байна');
   }
   if (s.transportType === 'train') {
     if (state === 'peak') return 'Галт тэрэг ирлээ · Зорчигчид бууж байна';
@@ -123,7 +150,7 @@ export function waveStatus(s: TransportSchedule, now: number): WaveStatus | null
   let best: WaveStatus | null = null;
   for (const day of [today - 1, today, today + 1]) {
     const d = ubDateOfDay(day);
-    if (!s.daysOfWeek.includes(d.dow)) continue;
+    if (!runsOn(s, d)) continue;
     const w = windowOf(s, d.midnight);
     if (!w) return null;
     const since = Math.floor((now - w.arrivalAt) / MIN_MS);
@@ -153,7 +180,7 @@ export function nextArrival(s: TransportSchedule, now: number): number | null {
   const today = ubDayNumber(now);
   for (let day = today; day <= today + 7; day++) {
     const d = ubDateOfDay(day);
-    if (!s.daysOfWeek.includes(d.dow)) continue;
+    if (!runsOn(s, d)) continue;
     const at = d.midnight + start * MIN_MS;
     if (at > now) return at;
   }
@@ -252,7 +279,16 @@ export interface TransportRow {
   is_estimated: boolean | null;
   is_active: boolean | null;
   notes: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  flight_no?: string | null;
+  origin?: string | null;
+  airline?: string | null;
+  is_domestic?: boolean | null;
 }
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isoOrNull = (v: string | null | undefined) => (v && ISO_DATE.test(v.slice(0, 10)) ? v.slice(0, 10) : null);
 
 /** Танигдахгүй зангилаа / төрөл / цагтай мөрийг алгасна (null). */
 export function rowToSchedule(row: TransportRow): TransportSchedule | null {
@@ -272,6 +308,12 @@ export function rowToSchedule(row: TransportRow): TransportSchedule | null {
     isEstimated: row.is_estimated ?? true,
     isActive: row.is_active ?? true,
     notes: row.notes,
+    validFrom: isoOrNull(row.valid_from),
+    validTo: isoOrNull(row.valid_to),
+    flightNo: row.flight_no ?? null,
+    origin: row.origin ?? null,
+    airline: row.airline ?? null,
+    domestic: row.is_domestic ?? false,
   };
 }
 
@@ -280,12 +322,71 @@ const seed = (id: string, hubId: HubId, transportType: TransportType, label: str
   id: `default:${id}`, hubId, transportType, label, startTime, endTime, daysOfWeek: ALL_DAYS, crowd, demand, isEstimated: true, isActive: true, notes,
 });
 
-/** Олон улсын нислэгийн анхдагч 3 давалгаа (тооцоолсон; /admin → Буудал-аас засна). */
-export const DEFAULT_AIRPORT_WAVES: TransportSchedule[] = [
-  seed('airport-1', 'airport', 'flight', 'Оройн олон улсын нислэгүүд (Сөүл / Токио)', '17:45', null, 350, 'high'),
-  seed('airport-2', 'airport', 'flight', 'Шөнийн олон улсын буулт (Сөүл / Бээжин)', '22:30', null, 400, 'high'),
-  seed('airport-3', 'airport', 'flight', 'Шөнө дундын олон улсын буулт', '01:15', null, 300, 'high'),
-];
+/**
+ * Чингис хаан ОУНБ-ын улирлын бодит ирэх нислэг (Layer A) — migration 0020-той ижил өгөгдөл, Supabase хүрэхгүй үед.
+ * Тооцоолсон 3 давалгааг сольсон.
+ */
+export const DEFAULT_AIRPORT_FLIGHTS: TransportSchedule[] = UBN_SEASONAL_ARRIVALS.map((r) => ({
+  id: `ubn:${r.flightNo}:${r.startTime}:${r.validFrom}:${r.daysOfWeek.join('')}`,
+  hubId: 'airport',
+  transportType: 'flight',
+  label: `${r.flightNo} · ${r.origin}`,
+  startTime: r.startTime,
+  endTime: null,
+  daysOfWeek: r.daysOfWeek,
+  crowd: r.crowd,
+  demand: r.domestic ? 'medium' : 'high',
+  isEstimated: false,
+  isActive: true,
+  notes: 'Улирлын хуваарь · Чингис хаан ОУНБ',
+  validFrom: r.validFrom,
+  validTo: r.validTo,
+  flightNo: r.flightNo,
+  origin: r.origin,
+  airline: r.airline,
+  domestic: r.domestic,
+}));
+
+/**
+ * Сангаас ирсэн хуваарьт бодит нислэгийн мөр (flight_no-той) нэг ч байхгүй бол (migration 0020 хэрэгжээгүй)
+ * нисэх буудлын хуучин тооцоолсон мөрүүдийг улирлын бодит хуваариар орлуулна — тооцоог нислэг мэт харуулахгүй.
+ */
+export function withSeasonalAirport(schedules: TransportSchedule[]): TransportSchedule[] {
+  if (schedules.some((s) => s.hubId === 'airport' && s.flightNo)) return schedules;
+  return [...schedules.filter((s) => s.hubId !== 'airport'), ...DEFAULT_AIRPORT_FLIGHTS];
+}
+
+/** Нислэгийн нэг буулт: хуваарийн цаг ба зорчигч гарах цонх (буусны дараа 30–45 мин). */
+export interface FlightArrival {
+  schedule: TransportSchedule;
+  /** Хуваарийн буух цаг (ms). */
+  scheduledAt: number;
+  exitFrom: number;
+  exitTo: number;
+}
+
+/**
+ * Нисэх буудлын ирэх нислэгүүд: зорчигч гарах цонх нь хараахан дуусаагүй (буугаад 45 мин болоогүй),
+ * `aheadMin` минутын дотор буух. Хуваарийн цагаар эрэмбэлсэн.
+ */
+export function upcomingFlights(schedules: TransportSchedule[], now: number, aheadMin = 12 * 60): FlightArrival[] {
+  const out: FlightArrival[] = [];
+  const today = ubDayNumber(now);
+  for (const s of schedules) {
+    if (!s.isActive || s.hubId !== 'airport' || s.transportType !== 'flight') continue;
+    const start = parseHHMM(s.startTime);
+    if (start === null) continue;
+    for (const day of [today - 1, today, today + 1]) {
+      const d = ubDateOfDay(day);
+      if (!runsOn(s, d)) continue;
+      const scheduledAt = d.midnight + start * MIN_MS;
+      const exitTo = scheduledAt + FLIGHT_EXIT_TO_MIN * MIN_MS;
+      if (exitTo <= now || scheduledAt - now > aheadMin * MIN_MS) continue;
+      out.push({ schedule: s, scheduledAt, exitFrom: scheduledAt + FLIGHT_EXIT_FROM_MIN * MIN_MS, exitTo });
+    }
+  }
+  return out.sort((a, b) => a.scheduledAt - b.scheduledAt || (a.schedule.flightNo ?? '').localeCompare(b.schedule.flightNo ?? ''));
+}
 
 /** Тэнгэр плаза авто вокзалын анхдагч 2 цонх (тооцоолсон; migration 0013-ийн seed-тэй ижил). */
 export const DEFAULT_TENGER_WINDOWS: TransportSchedule[] = [
@@ -303,5 +404,5 @@ export const DEFAULT_TRANSPORT_SCHEDULES: TransportSchedule[] = [
   seed('dragon-2', 'dragon_bus', 'bus', 'Ойрын аймгуудын өдрийн буулт', '13:00', '16:00', 200, 'medium'),
   seed('dragon-3', 'dragon_bus', 'bus', 'Дархан, Эрдэнэт, Булган оройн буулт', '18:30', '22:00', 350, 'high'),
   ...DEFAULT_TENGER_WINDOWS,
-  ...DEFAULT_AIRPORT_WAVES,
+  ...DEFAULT_AIRPORT_FLIGHTS,
 ];

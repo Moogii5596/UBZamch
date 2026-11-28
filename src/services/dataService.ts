@@ -8,7 +8,6 @@
 import { applyEventOverrides } from '../../shared/pinOverrides';
 import { currentPinOverrides } from './pinOverrides';
 import type {
-  Flight,
   NewReport,
   Pin,
   ReportType,
@@ -18,7 +17,7 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
-import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
+import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, withSeasonalAirport, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
 import type { UbWeather } from '../../shared/weather';
 import { PEAK_WINDOW_MIN } from '../../shared/venueRadar';
 
@@ -627,15 +626,17 @@ export async function getEvents(): Promise<UBEvent[]> {
  * Тээврийн зангилааны идэвхтэй хуваарь (вокзал, автобусны буудал, нисэх буудал).
  * Supabase холбогдоогүй / хүрэхгүй бол анхдагч тооцоолсон хуваарийг буцаана.
  */
+const TRANSPORT_COLS = 'id, hub_id, transport_type, label, start_time, end_time, days_of_week, crowd_estimate, demand_level, is_estimated, is_active, notes';
+const FLIGHT_COLS = 'valid_from, valid_to, flight_no, origin, airline, is_domestic';
+
 export async function getTransportSchedules(): Promise<TransportSchedule[]> {
   if (supabase) {
-    const { data, error } = await supabase
-      .from('ubzamch_transport_schedules')
-      .select('id, hub_id, transport_type, label, start_time, end_time, days_of_week, crowd_estimate, demand_level, is_estimated, is_active, notes')
-      .eq('is_active', true)
-      .limit(300);
-    if (!error && data) {
-      return (data as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null);
+    // Migration 0020 (нислэгийн багана) хэрэгжээгүй сан дээр хуучин багануудаар дахин оролдоно.
+    for (const cols of [`${TRANSPORT_COLS}, ${FLIGHT_COLS}`, TRANSPORT_COLS]) {
+      const { data, error } = await supabase.from('ubzamch_transport_schedules').select(cols).eq('is_active', true).limit(500);
+      if (!error && data) {
+        return withSeasonalAirport((data as unknown as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null));
+      }
     }
   }
   return DEFAULT_TRANSPORT_SCHEDULES;
@@ -658,68 +659,6 @@ export async function getWeather(): Promise<UbWeather | null> {
   }
 }
 
-/** Чингис хаан ОУНБ-д буух нислэгүүд (жишээ хуваарь). */
-export async function getFlights(): Promise<Flight[]> {
-  const at = (m: number) => ANCHOR + m * MIN;
-  const flights: Flight[] = [
-    {
-      id: 'f-om302',
-      flightNo: 'OM302',
-      airline: 'МИАТ',
-      from: 'Сөүл (ICN)',
-      eta: at(12),
-      status: 'landing',
-      tip: 'Ачаа тээш ихтэй зорчигч олон. Том тээштэй машин давуу талтай.',
-    },
-    {
-      id: 'f-ke197',
-      flightNo: 'KE197',
-      airline: 'Korean Air',
-      from: 'Сөүл (ICN)',
-      eta: at(55),
-      status: 'ontime',
-      tip: 'Буусны дараа 30–45 минутад зорчигчид гарч ирнэ.',
-    },
-    {
-      id: 'f-om502',
-      flightNo: 'OM502',
-      airline: 'МИАТ',
-      from: 'Токио (NRT)',
-      eta: at(95),
-      status: 'ontime',
-      tip: 'Жуулчид, оюутнууд — хотын төв, зочид буудал руу.',
-    },
-    {
-      id: 'f-ca901',
-      flightNo: 'CA901',
-      airline: 'Air China',
-      from: 'Бээжин (PEK)',
-      eta: at(130),
-      status: 'delayed',
-      delayMin: 40,
-      tip: 'Хоцорсон нислэг — шөнө буувал автобусгүй тул такси л сонголт.',
-    },
-    {
-      id: 'f-tk342',
-      flightNo: 'TK342',
-      airline: 'Turkish Airlines',
-      from: 'Истанбул (IST)',
-      eta: at(200),
-      status: 'ontime',
-      tip: 'Гадаад жуулчин олон. Зочид буудлын хаягийг Google Maps-аар лавлаарай.',
-    },
-    {
-      id: 'f-om298',
-      flightNo: 'OM298',
-      airline: 'МИАТ',
-      from: 'Хонконг (HKG)',
-      eta: at(260),
-      status: 'ontime',
-      tip: 'Бизнес аялагчид — Central Tower, Шангри-Ла орчим руу.',
-    },
-  ];
-  return flights.sort((a, b) => a.eta - b.eta);
-}
 
 /** Улаанбаатар өртөөнд ирэх галт тэрэгнүүд (жишээ хуваарь). */
 export async function getTrains(): Promise<Train[]> {

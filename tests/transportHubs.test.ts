@@ -1,17 +1,22 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_AIRPORT_WAVES,
+  DEFAULT_AIRPORT_FLIGHTS,
   DEFAULT_TENGER_WINDOWS,
   DEFAULT_TRANSPORT_SCHEDULES,
-  FLIGHT_BUFFER_MIN,
+  FLIGHT_EXIT_FROM_MIN,
   buildHubPins,
   hubById,
   nextArrival,
   rowToSchedule,
+  runsOn,
+  upcomingFlights,
+  withSeasonalAirport,
   waveStatus,
   type TransportSchedule,
 } from '../shared/transportHubs';
+import { ubDate } from '../shared/ubTime';
+import { UBN_SEASON, UBN_SEASONAL_ARRIVALS } from '../shared/data/ubnSeasonalArrivals';
 
 const ub = (s: string) => Date.parse(`${s}:00+08:00`);
 const wave = (patch: Partial<TransportSchedule>): TransportSchedule => ({
@@ -26,27 +31,88 @@ describe('Khushig Valley airport hub', () => {
     expect(hub?.name).toContain('Чингис хаан');
   });
 
-  it('seeds the three estimated international arrival waves', () => {
-    expect(DEFAULT_AIRPORT_WAVES.map((w) => [w.startTime, w.label, w.crowd, w.demand, w.isEstimated, w.transportType, w.hubId])).toEqual([
-      ['17:45', 'Оройн олон улсын нислэгүүд (Сөүл / Токио)', 350, 'high', true, 'flight', 'airport'],
-      ['22:30', 'Шөнийн олон улсын буулт (Сөүл / Бээжин)', 400, 'high', true, 'flight', 'airport'],
-      ['01:15', 'Шөнө дундын олон улсын буулт', 300, 'high', true, 'flight', 'airport'],
-    ]);
-  });
-
-  it('migration 0012 allows the airport hub and flight type and seeds the same waves', () => {
+  it('migration 0012 allows the airport hub and flight type', () => {
     const sql = readFileSync(new URL('../supabase/migrations/0012_ubzamch_airport_hub.sql', import.meta.url), 'utf8');
     expect(sql).toContain("check (hub_id in ('vokzal', 'dragon_bus', 'tenger_bus', 'airport'))");
     expect(sql).toContain("check (transport_type in ('train', 'bus', 'flight'))");
     expect(sql).toContain("p_hub_id not in ('vokzal', 'dragon_bus', 'tenger_bus', 'airport')");
     expect(sql).toContain("p_transport_type not in ('train', 'bus', 'flight')");
-    for (const w of DEFAULT_AIRPORT_WAVES) {
-      expect(sql).toContain(`('airport', 'flight', '${w.label}', '${w.startTime}'`);
-    }
   });
 });
 
-describe('flight +35 min customs & baggage buffer', () => {
+describe('UBN seasonal arrivals (Layer A)', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/0020_ubzamch_ubn_seasonal_arrivals.sql', import.meta.url), 'utf8');
+
+  it('replaces the three estimated waves with the real 2026-10-25 … 2027-03-27 timetable', () => {
+    expect(UBN_SEASON).toEqual({ from: '2026-10-25', to: '2027-03-27' });
+    expect(DEFAULT_AIRPORT_FLIGHTS).toHaveLength(UBN_SEASONAL_ARRIVALS.length);
+    expect(DEFAULT_AIRPORT_FLIGHTS.every((f) => f.hubId === 'airport' && f.transportType === 'flight' && !f.isEstimated && f.flightNo && f.validFrom && f.validTo)).toBe(true);
+    expect(DEFAULT_TRANSPORT_SCHEDULES.filter((s) => s.hubId === 'airport')).toEqual(DEFAULT_AIRPORT_FLIGHTS);
+  });
+
+  it('migration 0020 inserts the same rows, deactivates the old waves and never deletes', () => {
+    for (const r of UBN_SEASONAL_ARRIVALS) {
+      expect(sql).toContain(`'${r.startTime}', '{${r.daysOfWeek.join(',')}}'::smallint[], ${r.crowd}`);
+      expect(sql).toContain(`'${r.validFrom}'::date, '${r.validTo}'::date, '${r.flightNo}'`);
+    }
+    expect(sql).toMatch(/update public\.ubzamch_transport_schedules\s+set is_active = false/);
+    expect(sql).not.toMatch(/^\s*(delete|drop|truncate)\b/im);
+  });
+
+  it('runs only inside the validity range', () => {
+    const extraMonday = DEFAULT_AIRPORT_FLIGHTS.find((f) => f.flightNo === 'MGL138' && f.daysOfWeek.join() === '1')!;
+    expect(extraMonday).toMatchObject({ validFrom: '2026-12-20', validTo: '2027-02-14' });
+    expect(runsOn(extraMonday, ubDate(ub('2026-11-30T12:00')))).toBe(false); // Даваа, хугацаанаас өмнө
+    expect(runsOn(extraMonday, ubDate(ub('2026-12-21T12:00')))).toBe(true);
+    expect(runsOn(extraMonday, ubDate(ub('2027-02-15T12:00')))).toBe(false);
+    expect(nextArrival(extraMonday, ub('2026-11-28T12:00'))).toBeNull(); // 8 хоногт багтахгүй
+    expect(waveStatus(extraMonday, ub('2026-11-30T05:20'))).toBeNull();
+  });
+});
+
+describe('withSeasonalAirport', () => {
+  it('swaps the old estimated airport waves for the real timetable when the DB has no flight rows yet', () => {
+    const old = [wave({ id: 'old', label: 'Оройн олон улсын нислэгүүд (Сөүл / Токио)' }), wave({ id: 'v', hubId: 'vokzal', transportType: 'train' })];
+    const out = withSeasonalAirport(old);
+    expect(out.some((s) => s.id === 'old')).toBe(false);
+    expect(out.find((s) => s.id === 'v')).toBeDefined();
+    expect(out.filter((s) => s.hubId === 'airport')).toEqual(DEFAULT_AIRPORT_FLIGHTS);
+  });
+  it('keeps database flight rows once migration 0020 is applied', () => {
+    const real = [wave({ id: 'db', flightNo: 'KAL197' })];
+    expect(withSeasonalAirport(real)).toBe(real);
+  });
+});
+
+describe('upcomingFlights — passengers exit 30–45 min after landing', () => {
+  const f = wave({ startTime: '17:45', flightNo: 'MGL138', origin: 'Франкфурт', airline: 'МИАТ' });
+
+  it('lists a flight until its exit window ends', () => {
+    expect(upcomingFlights([f], ub('2026-11-28T18:29'))).toEqual([
+      { schedule: f, scheduledAt: ub('2026-11-28T17:45'), exitFrom: ub('2026-11-28T18:15'), exitTo: ub('2026-11-28T18:30') },
+    ]);
+    expect(upcomingFlights([f], ub('2026-11-28T18:30'))).toEqual([]); // маргаашийнх 12 цагаас хол
+    expect(upcomingFlights([f], ub('2026-11-28T18:30'), 24 * 60)[0].scheduledAt).toBe(ub('2026-11-29T17:45'));
+  });
+
+  it('limits how far ahead it looks', () => {
+    expect(upcomingFlights([f], ub('2026-11-28T12:00'), 60)).toEqual([]);
+    expect(upcomingFlights([f], ub('2026-11-28T17:00'), 60)).toHaveLength(1);
+  });
+
+  it('ignores non-airport and inactive rows', () => {
+    expect(upcomingFlights([{ ...f, isActive: false }, { ...f, hubId: 'vokzal' }], ub('2026-11-28T17:00'))).toEqual([]);
+  });
+
+  it('finds real Saturday arrivals in the bundled timetable', () => {
+    const list = upcomingFlights(DEFAULT_AIRPORT_FLIGHTS, ub('2026-11-28T00:00'), 24 * 60);
+    expect(list.length).toBeGreaterThan(5);
+    expect(list.every((a) => a.schedule.flightNo)).toBe(true);
+    expect(list.some((a) => a.schedule.flightNo === 'MGL138')).toBe(true); // Бя 04:45
+  });
+});
+
+describe('flight +30 min customs & baggage buffer, exit to +45', () => {
   const flight = wave({});
 
   it('stays idle until 5 minutes before landing', () => {
@@ -54,32 +120,32 @@ describe('flight +35 min customs & baggage buffer', () => {
     expect(waveStatus(flight, ub('2026-11-28T12:00'))).toBeNull();
   });
 
-  it('is amber pre-surge from landing −5 min through landing +34 min', () => {
+  it('is amber pre-surge from landing −5 min through landing +29 min', () => {
     const before = waveStatus(flight, ub('2026-11-28T17:40'));
     expect(before?.state).toBe('surge');
     expect(before?.minutesSinceArrival).toBe(-5);
-    expect(before?.minutesToPeak).toBe(40);
+    expect(before?.minutesToPeak).toBe(35);
 
     const landed = waveStatus(flight, ub('2026-11-28T17:45'));
-    expect(landed).toMatchObject({ state: 'surge', text: 'Буусан · гаалиар гарч байна', minutesToPeak: FLIGHT_BUFFER_MIN });
+    expect(landed).toMatchObject({ state: 'surge', text: 'Буусан · гаалиар гарч байна', minutesToPeak: FLIGHT_EXIT_FROM_MIN });
 
-    const last = waveStatus(flight, ub('2026-11-28T18:19'));
-    expect(last).toMatchObject({ state: 'surge', minutesSinceArrival: 34, text: 'Буусан · гаалиар гарч байна', minutesToPeak: 1 });
+    const last = waveStatus(flight, ub('2026-11-28T18:14'));
+    expect(last).toMatchObject({ state: 'surge', minutesSinceArrival: 29, text: 'Буусан · гаалиар гарч байна', minutesToPeak: 1 });
   });
 
-  it('is green peak from landing +35 min to landing +75 min', () => {
-    const start = waveStatus(flight, ub('2026-11-28T18:20'));
-    expect(start).toMatchObject({ state: 'peak', minutesSinceArrival: 35, text: 'Зорчигчид гарч ирж байна · Холын дуудлага', minutesToPeak: 0 });
-    expect(waveStatus(flight, ub('2026-11-28T18:45'))?.state).toBe('peak');
-    expect(waveStatus(flight, ub('2026-11-28T19:00'))).toMatchObject({ state: 'peak', minutesSinceArrival: 75 });
-    expect(waveStatus(flight, ub('2026-11-28T19:01'))).toBeNull();
+  it('is green peak from landing +30 min to landing +45 min', () => {
+    const start = waveStatus(flight, ub('2026-11-28T18:15'));
+    expect(start).toMatchObject({ state: 'peak', minutesSinceArrival: 30, text: 'Зорчигчид гарч ирж байна · Холын дуудлага', minutesToPeak: 0 });
+    expect(waveStatus(flight, ub('2026-11-28T18:30'))).toMatchObject({ state: 'peak', minutesSinceArrival: 45 });
+    expect(waveStatus(flight, ub('2026-11-28T18:31'))).toBeNull();
   });
 
   it('carries a late landing across midnight (peak belongs to the landing day)', () => {
     const late = wave({ startTime: '23:40', daysOfWeek: [1] }); // зөвхөн Даваа
-    // 2026-06-01 = Даваа. Оргил: Мягмарын 00:15–00:55.
+    // 2026-06-01 = Даваа. Оргил: Мягмарын 00:10–00:25.
     expect(waveStatus(late, ub('2026-06-01T23:50'))?.state).toBe('surge');
     expect(waveStatus(late, ub('2026-06-02T00:20'))?.state).toBe('peak');
+    expect(waveStatus(late, ub('2026-06-02T00:26'))).toBeNull();
     expect(waveStatus(late, ub('2026-06-01T00:20'))).toBeNull(); // Ням гарагийн буулт байхгүй
     expect(waveStatus(late, ub('2026-06-03T00:20'))).toBeNull();
   });
@@ -88,8 +154,8 @@ describe('flight +35 min customs & baggage buffer', () => {
     const night = wave({ startTime: '01:15' });
     expect(waveStatus(night, ub('2026-11-29T01:10'))?.state).toBe('surge');
     expect(waveStatus(night, ub('2026-11-29T01:50'))?.state).toBe('peak');
-    expect(waveStatus(night, ub('2026-11-29T02:30'))?.state).toBe('peak');
-    expect(waveStatus(night, ub('2026-11-29T02:31'))).toBeNull();
+    expect(waveStatus(night, ub('2026-11-29T02:00'))?.state).toBe('peak');
+    expect(waveStatus(night, ub('2026-11-29T02:01'))).toBeNull();
     expect(waveStatus({ ...night, isActive: false }, ub('2026-11-29T01:50'))).toBeNull();
   });
 });
@@ -121,8 +187,11 @@ describe('train and bus waves (no buffer)', () => {
 });
 
 describe('buildHubPins', () => {
+  // Логикийн тест: нисэх буудалд тогтмол 3 туршилтын буулт (бодит улирлын хуваарь дээр дээр тусад нь шалгасан).
+  const TEST_WAVES = [wave({ id: 'w1', startTime: '17:45' }), wave({ id: 'w2', startTime: '22:30', crowd: 400 }), wave({ id: 'w3', startTime: '01:15', crowd: 300 })];
+  const SCHEDULES = [...DEFAULT_TRANSPORT_SCHEDULES.filter((s) => s.hubId !== 'airport'), ...TEST_WAVES];
   it('returns one pin per hub that has schedules (empty hubs stay off the map)', () => {
-    const pins = buildHubPins(DEFAULT_TRANSPORT_SCHEDULES, ub('2026-11-28T12:00'));
+    const pins = buildHubPins(SCHEDULES, ub('2026-11-28T12:00'));
     expect(pins.map((p) => p.hub.id).sort()).toEqual(['airport', 'dragon_bus', 'tenger_bus', 'vokzal']);
     expect(new Set(pins.map((p) => p.id)).size).toBe(pins.length);
     expect(pins.every((p) => p.state === 'idle')).toBe(true);
@@ -132,7 +201,7 @@ describe('buildHubPins', () => {
   });
 
   it('lights the airport during the passenger exit wave and sorts active hubs first', () => {
-    const pins = buildHubPins(DEFAULT_TRANSPORT_SCHEDULES, ub('2026-11-28T18:30'));
+    const pins = buildHubPins(SCHEDULES, ub('2026-11-28T18:30'));
     expect(pins.find((p) => p.id === 'hub:airport')).toMatchObject({ state: 'peak', crowd: 350, text: 'Зорчигчид гарч ирж байна · Холын дуудлага' });
     expect(pins.map((p) => p.state)).toEqual(['peak', 'peak', 'peak', 'idle']); // нисэх, Драгон, Тэнгэр (18:00–21:30)
     // Драгоны 18:30–22:00 цонх мөн идэвхтэй.
@@ -141,7 +210,7 @@ describe('buildHubPins', () => {
   });
 
   it('ignores hidden rows', () => {
-    const hidden = DEFAULT_TRANSPORT_SCHEDULES.map((s) => (s.hubId === 'airport' ? { ...s, isActive: false } : s));
+    const hidden = SCHEDULES.map((s) => (s.hubId === 'airport' ? { ...s, isActive: false } : s));
     expect(buildHubPins(hidden, ub('2026-11-28T18:30')).some((p) => p.hub.id === 'airport')).toBe(false);
   });
 });
