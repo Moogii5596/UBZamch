@@ -64,7 +64,7 @@ export default function App() {
   const [weather, setWeather] = useState<UbWeather | null>(null);
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [signals, setSignals] = useState<LiveSignal[]>([]);
-  // 24ц жолоочийн үйлчилгээ — эрэлтийн радараас тусдаа давхарга (зөвхөн «🛠️ 24ц / 00» шүүлтүүрт).
+  // 24ц жолоочийн үйлчилгээ — эрэлтийн радараас тусдаа давхарга (зөвхөн «🛠️ 24ц» шүүлтүүрт).
   const [driverSpots, setDriverSpots] = useState<DriverSpot[]>([]);
   const [utilSub, setUtilSub] = useState<SpotSubFilter>('all');
   const [selectedUtilityId, setSelectedUtilityId] = useState<string | null>(null);

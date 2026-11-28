@@ -100,7 +100,7 @@ export function AdminSpots({ pin }: { pin: string }) {
     <div className="space-y-5">
       {error && <Notice tone="warn">{error}</Notice>}
       <Notice>
-        Эдгээр цэг Радарын «🛠️ 24ц / 00» шүүлтүүрт л харагдана. Баталгаажаагүй: {pending}. Цэг устахгүй — «Нуух» дарвал жолооч нарт харагдахгүй болно.
+        Эдгээр цэг Радарын «🛠️ 24ц» шүүлтүүрт л харагдана. Баталгаажаагүй: {pending}. Цэг устахгүй — «Нуух» дарвал жолооч нарт харагдахгүй болно.
       </Notice>
 
       <form onSubmit={save} className={`${cardCls} space-y-3`} aria-label="Цэг нэмэх">

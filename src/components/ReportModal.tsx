@@ -98,7 +98,7 @@ export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
             onClick={onAddSpot}
             className="mt-1 flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-line bg-ink/50 px-4 text-[15px] font-bold text-slate-100 active:bg-ink disabled:opacity-60"
           >
-            🛠️ 24ц цэг нэмэх <span className="font-normal text-slate-400">(дугуй, АЗС, хоол, 00)</span>
+            🛠️ 24ц цэг нэмэх <span className="font-normal text-slate-400">(дугуй засвар, хоол / кофе)</span>
           </button>
         </div>
       </div>

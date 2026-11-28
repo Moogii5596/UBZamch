@@ -9,7 +9,7 @@ interface Props {
   onSubmit: (spot: { category: SpotCategory; name: string; note: string; is24h: boolean }) => Promise<void>;
 }
 
-/** «+ 24ц цэг нэмэх» — дугуй засвар, АЗС / газ, хоол / кофе, 00-г хэдхэн секундэд тэмдэглэнэ. */
+/** «+ 24ц цэг нэмэх» — 24 цагийн дугуй засвар, хоол / кофег хэдхэн секундэд тэмдэглэнэ. */
 export function AddSpotModal({ hasGps, onClose, onSubmit }: Props) {
   const [category, setCategory] = useState<SpotCategory | null>(null);
   const [name, setName] = useState('');

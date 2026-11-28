@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DRIVER_SPOTS,
-  PROVISIONAL_NOTE,
+  SPOT_CATEGORY_META,
   SPOT_CATEGORIES,
   confirmedAgoText,
   driverSpotsForFilter,
@@ -28,6 +28,7 @@ const spot = (patch: Partial<DriverSpot>): DriverSpot => ({
 /** Талбайгаас яг хойш `km` километрт. */
 const north = (km: number) => ({ lat: SQUARE.lat + km / 111.195, lng: SQUARE.lng });
 const sql = readFileSync(new URL('../supabase/migrations/0014_ubzamch_driver_spots.sql', import.meta.url), 'utf8');
+const sql15 = readFileSync(new URL('../supabase/migrations/0015_ubzamch_driver_spots_real.sql', import.meta.url), 'utf8');
 
 describe('clutter isolation', () => {
   const DEMAND_FILTERS = ['all', 'hot', 'event', 'hub', 'night_market', 'medical', 'traffic'];
@@ -40,17 +41,18 @@ describe('clutter isolation', () => {
     expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, '')).toEqual([]);
   });
 
-  it('they are visible only on "24ц / 00"', () => {
-    expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility')).toHaveLength(8);
-    expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility', 'all')).toHaveLength(8);
+  it('they are visible only on "24ц"', () => {
+    expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility')).toHaveLength(18);
+    expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility', 'all')).toHaveLength(18);
   });
 
   it('sub-filter chips narrow by category', () => {
-    for (const c of SPOT_CATEGORIES) {
-      const shown = driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility', c);
-      expect(shown).toHaveLength(2);
-      expect(shown.every((s) => s.category === c)).toBe(true);
-    }
+    const tire = driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility', 'tire');
+    const food = driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility', 'food_coffee');
+    expect(tire).toHaveLength(2);
+    expect(food).toHaveLength(16);
+    expect(tire.every((s) => s.category === 'tire')).toBe(true);
+    expect(food.every((s) => s.category === 'food_coffee')).toBe(true);
   });
 
   it('hidden (is_active = false) spots are not shown even on the utility filter', () => {
@@ -64,7 +66,7 @@ describe('clutter isolation', () => {
     const expected: RadarFilter[] = ['all', 'hot', 'event', 'hub', 'night_market', 'medical', 'traffic', 'utility'];
     expect(keys).toEqual(expected);
     expect(expected.slice(0, -1)).toEqual(DEMAND_FILTERS);
-    expect(FILTERS.find((f) => f.key === 'utility')?.label).toBe('🛠️ 24ц / 00');
+    expect(FILTERS.find((f) => f.key === 'utility')?.label).toBe('🛠️ 24ц');
   });
 });
 
@@ -87,7 +89,7 @@ describe('Ulaanbaatar coordinate bounds', () => {
   });
 
   it('validates a new spot', () => {
-    const ok = { category: 'fuel_gas', name: '24ц АЗС', note: '24 цаг, газтай', lat: 47.92, lng: 106.88 };
+    const ok = { category: 'food_coffee', name: '24ц Хоол', note: '24 цаг', lat: 47.92, lng: 106.88 };
     expect(validateNewSpot(ok)).toBeNull();
     expect(validateNewSpot({ ...ok, lat: 49.49, lng: 105.92 })).toBe('Байршил Улаанбаатарын хүрээнээс гадуур байна');
     expect(validateNewSpot({ ...ok, category: 'hotel' })).toBe('Төрлийг сонгоно уу');
@@ -162,34 +164,76 @@ describe('distance sorting and formatting for utility cards', () => {
   });
 });
 
-describe('starter spots and migration 0014', () => {
-  it('eight provisional spots, two per category, all unverified and inside the bounds', () => {
-    expect(DEFAULT_DRIVER_SPOTS).toHaveLength(8);
-    for (const c of SPOT_CATEGORIES) expect(DEFAULT_DRIVER_SPOTS.filter((s) => s.category === c)).toHaveLength(2);
+describe('two categories only: tire + food / coffee', () => {
+  it('fuel / gas and restroom are gone from the category list, chips and add form', () => {
+    expect(SPOT_CATEGORIES).toEqual(['tire', 'food_coffee']);
+    expect(Object.keys(SPOT_CATEGORY_META).sort()).toEqual(['food_coffee', 'tire']);
+    expect(SPOT_CATEGORIES.map((c) => SPOT_CATEGORY_META[c].chip)).toEqual(['🔧 Дугуй', '🍲 Хоол/Кофе']);
+    for (const removed of ['fuel_gas', 'restroom']) {
+      expect(validateNewSpot({ category: removed, name: 'Тест цэг', lat: 47.92, lng: 106.92 })).toBe('Төрлийг сонгоно уу');
+    }
+  });
+
+  it('old fuel / restroom database rows are ignored by the app', () => {
+    const row = { id: 'x', category: 'fuel_gas', name: 'АЗС', note: null, lat: 47.9, lng: 106.9, is_24h: true, is_verified: true, is_active: true, open_confirmations: 0, closed_reports: 0, last_confirmed_at: null };
+    expect(rowToSpot(row)).toBeNull();
+    expect(rowToSpot({ ...row, category: 'restroom' })).toBeNull();
+    expect(rowToSpot({ ...row, category: 'tire' })).not.toBeNull();
+  });
+});
+
+describe('real 24-hour spots and migration 0015', () => {
+  it('18 verified spots: 2 tire shops, 10 Шөлөндө branches, 6 coffee / food spots', () => {
+    expect(DEFAULT_DRIVER_SPOTS).toHaveLength(18);
+    expect(DEFAULT_DRIVER_SPOTS.filter((s) => s.category === 'tire')).toHaveLength(2);
+    expect(DEFAULT_DRIVER_SPOTS.filter((s) => s.category === 'food_coffee')).toHaveLength(16);
+    expect(DEFAULT_DRIVER_SPOTS.filter((s) => s.name.startsWith('Шөлөндө'))).toHaveLength(10);
+    expect(DEFAULT_DRIVER_SPOTS.filter((s) => s.name.startsWith('CU'))).toHaveLength(5);
+    expect(new Set(DEFAULT_DRIVER_SPOTS.map((s) => s.name)).size).toBe(18);
+    expect(new Set(DEFAULT_DRIVER_SPOTS.map((s) => s.id)).size).toBe(18);
     for (const s of DEFAULT_DRIVER_SPOTS) {
-      expect(s.isVerified).toBe(false);
-      expect(s.note).toContain(PROVISIONAL_NOTE);
+      expect(s).toMatchObject({ isVerified: true, is24h: true, isActive: true });
+      expect(s.name.length).toBeLessThanOrEqual(80);
       expect(s.note!.length).toBeLessThanOrEqual(140);
+      expect(s.note).not.toContain('Урьдчилсан');
       expect(inUbSpotBounds(s.lat, s.lng)).toBe(true);
     }
-    expect(new Set(DEFAULT_DRIVER_SPOTS.map((s) => s.id)).size).toBe(8);
   });
 
-  it('the migration seeds the same spots as provisional', () => {
+  it('spot details match the supplied list', () => {
+    const by = (name: string) => DEFAULT_DRIVER_SPOTS.find((s) => s.name === name);
+    expect(by('24 цагийн дугуй засвар — Нарны зам (СБД 1)')).toMatchObject({ category: 'tire', lat: 47.9088, lng: 106.9126, note: '24 цаг нээлттэй · Утас: 9898-7117 (СБД 1-р хороо)' });
+    expect(by('Дугуй засвар 24 — Хасбаатарын гудамж (Хороолол)')).toMatchObject({ category: 'tire', lat: 47.925, lng: 106.8705 });
+    expect(by('Шөлөндө — Саппоро (СХД 12)')).toMatchObject({ lat: 47.9131, lng: 106.8533, note: '24ц халуун шөл/хоол · Энхтайвны өргөн чөлөө · Утас: 7533-3004' });
+    expect(by('Шөлөндө — ХУД 3-р хороо')).toMatchObject({ lat: 47.9012, lng: 106.8925 });
+    expect(by('CU Mongol 35 — Баянмонгол')).toMatchObject({ lat: 47.9057, lng: 106.9345 });
+    expect(by('Manhattan Lounge (24ц хоол) — Энканто')).toMatchObject({ category: 'food_coffee', lat: 47.9019, lng: 106.9311 });
+  });
+
+  it('migration 0015 inserts exactly the same 18 rows, skipping existing names', () => {
     for (const s of DEFAULT_DRIVER_SPOTS) {
-      expect(sql).toContain(`('${s.category}', '${s.name}', '${s.note}', ${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}, true, false)`);
+      expect(sql15).toContain(`('${s.category}', '${s.name}', '${s.note}', ${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}, true, true)`);
     }
-    expect(sql).toContain('where not exists (select 1 from public.ubzamch_driver_spots)');
+    expect(sql15.match(/^  \('(tire|food_coffee)', /gm)).toHaveLength(18);
+    expect(sql15).toContain('where not exists (select 1 from public.ubzamch_driver_spots s where s.name = v.name)');
   });
 
-  it('the migration has no DELETE / DROP / TRUNCATE statements', () => {
-    const code = sql.replace(/--.*$/gm, '');
-    expect(code).not.toMatch(/\b(delete\s+from|drop\s+|truncate)\b/i);
+  it('migration 0015 soft-hides fuel / restroom rows and the placeholders, and narrows the RPC check', () => {
+    expect(sql15).toContain("where category in ('fuel_gas', 'restroom')");
+    expect(sql15).toContain("or (is_verified = false and note ilike '%Урьдчилсан байршил%')");
+    expect(sql15).toContain('set is_active = false, updated_at = now()');
+    expect(sql15).toContain("p_category not in ('tire', 'food_coffee')");
+  });
+
+  it('neither migration has DELETE / DROP / TRUNCATE statements', () => {
+    for (const text of [sql, sql15]) {
+      expect(text.replace(/--.*$/gm, '')).not.toMatch(/\b(delete\s+from|drop\s+|truncate)\b/i);
+    }
   });
 
   it('maps database rows', () => {
-    const row = { id: 'x', category: 'restroom', name: '00', note: null, lat: 47.9, lng: 106.9, is_24h: true, is_verified: true, is_active: true, open_confirmations: 4, closed_reports: 1, last_confirmed_at: '2026-11-28T14:00:00Z' };
-    expect(rowToSpot(row)).toMatchObject({ category: 'restroom', isVerified: true, openConfirmations: 4, closedReports: 1, lastConfirmedAt: NOW - HOUR });
+    const row = { id: 'x', category: 'food_coffee', name: 'Шөлөндө', note: null, lat: 47.9, lng: 106.9, is_24h: true, is_verified: true, is_active: true, open_confirmations: 4, closed_reports: 1, last_confirmed_at: '2026-11-28T14:00:00Z' };
+    expect(rowToSpot(row)).toMatchObject({ category: 'food_coffee', isVerified: true, openConfirmations: 4, closedReports: 1, lastConfirmedAt: NOW - HOUR });
     expect(rowToSpot({ ...row, category: 'hotel' })).toBeNull();
     expect(rowToSpot({ ...row, last_confirmed_at: null })?.lastConfirmedAt).toBeNull();
   });

@@ -1,17 +1,16 @@
 /**
- * «24ц жолоочийн үйлчилгээ»: дугуй засвар, 24 цагийн АЗС / газ, шөнийн хоол / кофе, цэвэр 00.
- * Эрэлтийн радараас БҮРЭН ТУСДАА давхарга — зөвхөн «🛠️ 24ц / 00» шүүлтүүрт харагдана. Цэвэр функцүүд.
+ * «24ц жолоочийн үйлчилгээ»: 24 цагийн дугуй засвар ба шөнийн хоол / кофе.
+ * Эрэлтийн радараас БҮРЭН ТУСДАА давхарга — зөвхөн «🛠️ 24ц» шүүлтүүрт харагдана. Цэвэр функцүүд.
+ * (АЗС / газ, 00 ангилал хасагдсан: DB-д үлдсэн тийм мөрүүд нуугдсан бөгөөд энд танигдахгүй.)
  */
 import { fmtKm, haversineKm, type LatLng } from './topBanner.js';
 
-export type SpotCategory = 'tire' | 'fuel_gas' | 'food_coffee' | 'restroom';
-export const SPOT_CATEGORIES: SpotCategory[] = ['tire', 'fuel_gas', 'food_coffee', 'restroom'];
+export type SpotCategory = 'tire' | 'food_coffee';
+export const SPOT_CATEGORIES: SpotCategory[] = ['tire', 'food_coffee'];
 
 export const SPOT_CATEGORY_META: Record<SpotCategory, { emoji: string; label: string; chip: string; defaultName: string; color: string }> = {
   tire: { emoji: '🔧', label: 'Дугуй засвар', chip: '🔧 Дугуй', defaultName: '24ц Дугуй засвар', color: '#38BDF8' },
-  fuel_gas: { emoji: '⛽', label: 'АЗС / Газ', chip: '⛽ АЗС/Газ', defaultName: '24ц АЗС / Газ', color: '#F472B6' },
-  food_coffee: { emoji: '☕', label: 'Хоол / Кофе', chip: '☕ Хоол/Кофе', defaultName: '24ц Хоол, кофе', color: '#FBBF24' },
-  restroom: { emoji: '🚻', label: '00', chip: '🚻 00', defaultName: '00', color: '#A78BFA' },
+  food_coffee: { emoji: '🍲', label: 'Хоол / Кофе', chip: '🍲 Хоол/Кофе', defaultName: '24ц Хоол, кофе', color: '#FBBF24' },
 };
 
 export interface DriverSpot {
@@ -98,8 +97,8 @@ export type SpotSubFilter = 'all' | SpotCategory;
 
 /**
  * ЧУХАЛ: үйлчилгээний цэгүүд «Бүгд» болон эрэлтийн аль ч шүүлтүүрт («Дуудлага их», «Эвент», «Буудал»,
- * «Шөнө/Зах», «Эмнэлэг», «Түгжрэл») ХЭЗЭЭ Ч харагдахгүй — зөвхөн жолооч «🛠️ 24ц / 00»-г сонгосон үед,
- * дэд шүүлтүүрээр (Бүгд | Дугуй | АЗС/Газ | Хоол/Кофе | 00). Нуусан (is_active = false) цэг хаана ч гарахгүй.
+ * «Шөнө/Зах», «Эмнэлэг», «Түгжрэл») ХЭЗЭЭ Ч харагдахгүй — зөвхөн жолооч «🛠️ 24ц»-г сонгосон үед,
+ * дэд шүүлтүүрээр (Бүгд | Дугуй | Хоол/Кофе). Нуусан (is_active = false) цэг хаана ч гарахгүй.
  */
 export function driverSpotsForFilter(spots: DriverSpot[], filter: string, sub: SpotSubFilter = 'all'): DriverSpot[] {
   if (filter !== UTILITY_FILTER) return [];
@@ -167,23 +166,31 @@ export function rowToSpot(row: DriverSpotRow): DriverSpot | null {
   };
 }
 
-export const PROVISIONAL_NOTE = 'Урьдчилсан байршил — баталгаажуулна уу';
-
-const starter = (id: string, category: SpotCategory, name: string, note: string, lat: number, lng: number): DriverSpot => ({
-  id: `default:${id}`, category, name, note: `${note}. ${PROVISIONAL_NOTE}`, lat, lng, is24h: true, isVerified: false, isActive: true, openConfirmations: 0, closedReports: 0, lastConfirmedAt: null,
+const real = (n: number, category: SpotCategory, name: string, note: string, lat: number, lng: number): DriverSpot => ({
+  id: `default:${n}`, category, name, note, lat, lng, is24h: true, isVerified: true, isActive: true, openConfirmations: 0, closedReports: 0, lastConfirmedAt: null,
 });
 
 /**
- * Эхлэлийн 8 УРЬДЧИЛСАН цэг (migration 0014-ийн seed-тэй ижил) — шөнийн таксины гол чиглэлүүд, төрөл бүрээс 2.
- * Координат нь бүсийн ойролцоо байршил, баталгаажсан газар биш.
+ * Баталгаажсан 18 цэг (migration 0015-ын seed-тэй ижил): 24 цагийн дугуй засвар 2, Шөлөндөгийн 10 салбар,
+ * 24 цагийн кофе / хоол 6. Supabase холбогдоогүй үед (демо горим) эдгээрийг харуулна.
  */
 export const DEFAULT_DRIVER_SPOTS: DriverSpot[] = [
-  starter('central-food', 'food_coffee', '24ц Хоол, кофе — Хотын төв', 'Халуун хоол, кофе', 47.9172, 106.912),
-  starter('34-fuel', 'fuel_gas', '24ц АЗС / Газ — 3,4-р хороолол', '24 цаг, газтай', 47.9225, 106.879),
-  starter('sapporo-tire', 'tire', '24ц Дугуй засвар — Саппоро / Драгон', 'Дугуй нөхөх, солих', 47.9152, 106.852),
-  starter('13-food', 'food_coffee', '24ц Цайны газар — 13-р хороолол', 'Шөнийн хоол, халуун цай', 47.9172, 106.9392),
-  starter('zaisan-wc', 'restroom', '00, амрах цэг — Зайсан', 'Цэвэр 00', 47.8902, 106.9152),
-  starter('120-fuel', 'fuel_gas', '24ц АЗС / Газ — 120 мянгат', '24 цаг, газтай', 47.9022, 106.9122),
-  starter('narny-tire', 'tire', '24ц Дугуй засвар — Нарны зам', 'Дугуй нөхөх, солих', 47.9098, 106.93),
-  starter('officer-wc', 'restroom', '00 — Офицеруудын ордон', 'Цэвэр 00', 47.9172, 106.9722),
+  real(1, 'tire', '24 цагийн дугуй засвар — Нарны зам (СБД 1)', '24 цаг нээлттэй · Утас: 9898-7117 (СБД 1-р хороо)', 47.9088, 106.9126),
+  real(2, 'tire', 'Дугуй засвар 24 — Хасбаатарын гудамж (Хороолол)', '24 цаг нээлттэй · Утас: 9488-5785 (БГД 10-р хороо)', 47.925, 106.8705),
+  real(3, 'food_coffee', 'Шөлөндө — Саппоро (СХД 12)', '24ц халуун шөл/хоол · Энхтайвны өргөн чөлөө · Утас: 7533-3004', 47.9131, 106.8533),
+  real(4, 'food_coffee', 'Шөлөндө 7 — ТБД Андууд (БГД 2)', '24ц халуун шөл/хоол · ТБД Андууд · Утас: 7533-3007', 47.9151, 106.8861),
+  real(5, 'food_coffee', 'Шөлөндө — СБД 8 (Хөгжим бүжиг орчим)', '24ц халуун шөл/хоол · СБД 8-р хороо · Утас: 7533-3011', 47.9293, 106.9226),
+  real(6, 'food_coffee', 'Шөлөндө — 4-р хороолол (БГД 14)', '24ц халуун шөл/хоол · 4-р хороолол-7 · Утас: 7533-3001', 47.9235, 106.8768),
+  real(7, 'food_coffee', 'Шөлөндө — Энхтайвны өргөн чөлөө 17 (ЧД 3)', '24ц халуун шөл/хоол · УИД орчим · Утас: 7533-3002', 47.9173, 106.9056),
+  real(8, 'food_coffee', 'Шөлөндө 3 — Их тойруу (БЗД 7 / Сансар)', '24ц халуун шөл/хоол · Их тойруу, БЗД 7 · Утас: 7533-3003', 47.9278, 106.9355),
+  real(9, 'food_coffee', 'Шөлөндө — Ж.Самбуугийн гудамж (СБД 8)', '24ц халуун шөл/хоол · Бээжингийн гудамж орчим · Утас: 7533-3005', 47.923, 106.9225),
+  real(10, 'food_coffee', 'Шөлөндө — Их тойруу (БЗД 3)', '24ц халуун шөл/хоол · Их тойруу, БЗД 3 · Утас: 7533-3006', 47.9242, 106.9385),
+  real(11, 'food_coffee', 'Шөлөндө — 1-р хороолол (СХД 16)', '24ц халуун шөл/хоол · СХД 16-р хороо · Утас: 7533-3009', 47.9152, 106.839),
+  real(12, 'food_coffee', 'Шөлөндө — ХУД 3-р хороо', '24ц халуун шөл/хоол · ХУД 3-р хороо · Утас: 7533-3010', 47.9012, 106.8925),
+  real(13, 'food_coffee', 'CU — СБД 1-р хороо (Төв)', '24 цагийн халуун кофе, бэлэн хоол', 47.916, 106.9164),
+  real(14, 'food_coffee', 'CU — Тэнгис орчим (ЧД 5)', '24 цагийн халуун кофе, бэлэн хоол (ЧД 5-р хороо)', 47.9223, 106.9048),
+  real(15, 'food_coffee', 'CU — Натур / Шангри-Ла орчим (СБД 1)', '24 цагийн халуун кофе, бэлэн хоол', 47.9125, 106.9295),
+  real(16, 'food_coffee', 'CU Mongol 35 — Баянмонгол', '24 цагийн халуун кофе, бэлэн хоол (Хүннү гудамж, БЗД 36)', 47.9057, 106.9345),
+  real(17, 'food_coffee', 'CU — Вокзал орчим (БГД 1)', '24 цагийн халуун кофе, бэлэн хоол (Төмөр зам чиглэл)', 47.9131, 106.8844),
+  real(18, 'food_coffee', 'Manhattan Lounge (24ц хоол) — Энканто', '24 цагийн халуун хоол, кофе · Энканто спорт цогцолбор (БЗД 26)', 47.9019, 106.9311),
 ];

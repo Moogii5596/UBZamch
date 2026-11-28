@@ -187,3 +187,11 @@ describe('Тэнгэр плаза bus terminal', () => {
     expect(sql).not.toMatch(/\bdelete\s+from\b/i);
   });
 });
+
+describe('Драгон авто вокзал', () => {
+  it('sits on the verified terminal building coordinates', () => {
+    expect(hubById('dragon_bus')).toMatchObject({ lat: 47.9112, lng: 106.8217, defaultType: 'bus' });
+    const pin = buildHubPins(DEFAULT_TRANSPORT_SCHEDULES, ub('2026-11-28T07:00')).find((p) => p.hub.id === 'dragon_bus');
+    expect(pin?.hub).toMatchObject({ lat: 47.9112, lng: 106.8217 });
+  });
+});

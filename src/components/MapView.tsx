@@ -140,7 +140,7 @@ function signalIcon(s: LiveSignal, selected: boolean): L.DivIcon {
   return icon;
 }
 
-/** 24ц үйлчилгээний цэг — зөвхөн «🛠️ 24ц / 00» шүүлтүүрт (App шүүж дамжуулна). */
+/** 24ц үйлчилгээний цэг — зөвхөн «🛠️ 24ц» шүүлтүүрт (App шүүж дамжуулна). */
 export interface UtilityMarker {
   id: string;
   name: string;

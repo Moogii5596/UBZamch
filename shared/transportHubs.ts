@@ -21,7 +21,7 @@ export interface TransportHub {
 
 export const TRANSPORT_HUBS: TransportHub[] = [
   { id: 'vokzal', name: 'Улаанбаатар өртөө (Вокзал)', shortName: 'Вокзал', emoji: '🚆', defaultType: 'train', lat: 47.9073, lng: 106.8838 },
-  { id: 'dragon_bus', name: 'Драгон авто вокзал', shortName: 'Драгон', emoji: '🚌', defaultType: 'bus', lat: 47.9121, lng: 106.8302 },
+  { id: 'dragon_bus', name: 'Драгон авто вокзал', shortName: 'Драгон', emoji: '🚌', defaultType: 'bus', lat: 47.9112, lng: 106.8217 },
   { id: 'tenger_bus', name: 'Тэнгэр плаза авто вокзал', shortName: 'Тэнгэр', emoji: '🚌', defaultType: 'bus', lat: 47.9131, lng: 106.9785 },
   { id: 'airport', name: 'Чингис хаан ОУНБ (Хөшигийн хөндий)', shortName: 'Нисэх', emoji: '✈️', defaultType: 'flight', lat: 47.6469, lng: 106.8198 },
 ];
