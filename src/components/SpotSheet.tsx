@@ -1,4 +1,4 @@
-import { Check, Navigation } from 'lucide-react';
+import { Check, Navigation } from './Icons';
 import { ZONE_KIND_META, type ZonePin } from '../../shared/demandZones';
 import { FLIGHT_BUFFER_MIN, TRANSPORT_TYPE_LABEL, arrivalLabel, type HubPin } from '../../shared/transportHubs';
 import { CONFIRMED_TEXT, SIGNAL_META, signalMinutesLeft, type LiveSignal, type ReportSignalType } from '../../shared/liveSignals';

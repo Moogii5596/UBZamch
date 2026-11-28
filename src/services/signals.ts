@@ -150,7 +150,7 @@ export async function confirmTarget(target: { id: string; name: string; lat: num
   return { count: confirmationCounts(all, now).get(target.id) ?? 0, added };
 }
 
-/** Шинэ амьд цэг (🔥 🚧 🅿️). 30 минутад 3-аас илүү бол алдаа шидэнэ. */
+/** Шинэ амьд цэг. 30 минутад 3-аас илүү бол алдаа шидэнэ. */
 export async function submitSignal(type: ReportSignalType, note: string, lat: number, lng: number): Promise<LiveSignal> {
   const meta = SIGNAL_META[type];
   const cleanNote = note.trim().slice(0, 120) || null;

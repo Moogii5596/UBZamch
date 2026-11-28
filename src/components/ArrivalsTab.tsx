@@ -1,3 +1,4 @@
+import { Lightbulb } from './Icons';
 import { useEffect, useState } from 'react';
 import { Navigation, Plane, TrainFront } from 'lucide-react';
 import type { Flight, FlightStatus, Train } from '../types';
@@ -72,7 +73,10 @@ export function ArrivalsTab() {
                       {f.delayMin ? ` · +${f.delayMin} мин` : ''}
                     </span>
                   </div>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-300">💡 {f.tip}</p>
+                  <p className="mt-2 flex gap-1.5 text-sm leading-relaxed text-slate-300">
+                    <Lightbulb size={16} className="mt-0.5 shrink-0 text-slate-400" />
+                    {f.tip}
+                  </p>
                 </li>
               );
             })}
@@ -99,7 +103,10 @@ export function ArrivalsTab() {
                     <p className="text-xs text-slate-400">{inTime(t.eta, now)}</p>
                   </div>
                 </div>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">💡 {t.tip}</p>
+                <p className="mt-2 flex gap-1.5 text-sm leading-relaxed text-slate-300">
+                    <Lightbulb size={16} className="mt-0.5 shrink-0 text-slate-400" />
+                    {t.tip}
+                  </p>
               </li>
             ))}
           </ul>

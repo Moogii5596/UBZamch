@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { SheetClose, SheetGrabber, useEscape } from './ui';
-import { ChevronRight, CircleParking, Crosshair, Flame, MapPin, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
+import { ChevronRight, ParkingCircle, Crosshair, Flame, MapPin, AlertTriangle, Wrench, type IconComponent } from './Icons';
 import { REPORT_SIGNAL_TYPES, SIGNAL_META, type ReportSignalType } from '../../shared/liveSignals';
 
-const ICON: Record<ReportSignalType, LucideIcon> = { surge: Flame, traffic: TriangleAlert, parking: CircleParking };
+const ICON: Record<ReportSignalType, IconComponent> = { surge: Flame, traffic: AlertTriangle, parking: ParkingCircle };
 /** Газрын зургийн цэгтэй ижил: амьд дохио — цул улаан цагираг, анхааруулга — тасархай. */
 const RING: Record<ReportSignalType, string> = { surge: 'border-alert', traffic: 'border-dashed border-alert', parking: 'border-dashed border-alert' };
 

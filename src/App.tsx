@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import { CloudSnow, Crosshair, Layers, Plane, Plus, Snowflake } from 'lucide-react';
+import { CloudSnow, Crosshair, Layers, Plane, Plus, Snowflake } from './components/Icons';
 import type { FilterKey, Pin, TabKey, UBEvent } from './types';
 import {
   confirmPin,
@@ -13,6 +13,7 @@ import {
   subscribePins,
 } from './services/dataService';
 import { FILTERS, UB_CENTER, demandInsight, getPosition, openDirections, useNow } from './lib/util';
+import { BrandMark, Wordmark } from './components/Brand';
 import { DriverDock } from './components/DriverDock';
 import { SheetClose, SheetGrabber, sheetCls } from './components/ui';
 import { HUB_ICON, UTILITY_ICON, ZONE_ICON } from './lib/markerSvg';
@@ -29,17 +30,18 @@ import { useSocial } from './lib/social-context';
 import { VenueSheet } from './components/VenueSheet';
 import { buildVenuePins } from '../shared/venueRadar';
 import { buildZonePins, reconcileWithVenues, zonePinsForFilter } from '../shared/demandZones';
-import { buildHubPins, type TransportSchedule } from '../shared/transportHubs';
+import { buildHubPins, hubById, type TransportSchedule } from '../shared/transportHubs';
 import { fmtTemp, isSevereCold, isSevereWeather, type UbWeather } from '../shared/weather';
 import { SpotSheet, hubSpot, signalSpot, zoneSpot } from './components/SpotSheet';
 import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
 import { pickTopBanner, type BannerCandidate } from '../shared/topBanner';
 import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
-import { hubById } from '../shared/transportHubs';
 import { SPOT_CATEGORIES, driverSpotsForFilter, spotLogo, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
 import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
 import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
+import { getPinOverrides } from './services/pinOverrides';
+import { applyHubOverrides, applyPinOverrides, applyZoneOverrides, overrideMap, type PinOverride } from '../shared/pinOverrides';
 import { usePresenceHeartbeat } from './hooks/usePresenceHeartbeat';
 import { ubHeatmap } from '../shared/ubHeatmap';
 
@@ -55,7 +57,6 @@ function loadHeatPref(): boolean {
   }
 }
 
-const airport = hubById('airport');
 const NO_HEAT: never[] = [];
 
 /** 24ц дэд шүүлтүүрийн нэр (emoji-гүй). */
@@ -86,11 +87,15 @@ export default function App() {
   const [weather, setWeather] = useState<UbWeather | null>(null);
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [signals, setSignals] = useState<LiveSignal[]>([]);
-  // 24ц жолоочийн үйлчилгээ — эрэлтийн радараас тусдаа давхарга (зөвхөн «🛠️ 24ц» шүүлтүүрт).
-  const [driverSpots, setDriverSpots] = useState<DriverSpot[]>([]);
+  // 24ц жолоочийн үйлчилгээ — эрэлтийн радараас тусдаа давхарга (зөвхөн «24ц» шүүлтүүрт).
+  const [rawDriverSpots, setDriverSpots] = useState<DriverSpot[]>([]);
   const [utilSub, setUtilSub] = useState<SpotSubFilter>('all');
   const [selectedUtilityId, setSelectedUtilityId] = useState<string | null>(null);
   const [addSpotOpen, setAddSpotOpen] = useState(false);
+  // Админы гараар зассан байршил (/admin → Байршил) — кодын болон хүснэгтийн координатыг дарна.
+  const [pinOverrides, setPinOverrides] = useState<PinOverride[]>([]);
+  const overrides = useMemo(() => overrideMap(pinOverrides), [pinOverrides]);
+  const driverSpots = useMemo(() => applyPinOverrides(rawDriverSpots, overrides), [rawDriverSpots, overrides]);
   // Цагаар жигнэсэн нягтаршлын тойм — анхдагчаар асаалттай, сонголт төхөөрөмж дээр хадгалагдана.
   const [heatOn, setHeatOn] = useState(loadHeatPref);
   const mapRef = useRef<L.Map | null>(null);
@@ -111,7 +116,7 @@ export default function App() {
   useEffect(() => {
     reload();
     const id = window.setInterval(reload, 30_000);
-    // Realtime: бусад жолоочийн шинэ цэг, 👍 баталгаажуулалт шууд харагдана.
+    // Realtime: бусад жолоочийн шинэ цэг, баталгаажуулалт шууд харагдана.
     const unsubscribe = subscribePins(reload);
     return () => {
       window.clearInterval(id);
@@ -123,8 +128,9 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      const [nextSchedules, nextWeather, nextSpots] = await Promise.all([getTransportSchedules(), getWeather(), getDriverSpots()]);
+      const [nextSchedules, nextWeather, nextSpots, nextOverrides] = await Promise.all([getTransportSchedules(), getWeather(), getDriverSpots(), getPinOverrides()]);
       if (!alive) return;
+      setPinOverrides(nextOverrides);
       setSchedules(nextSchedules);
       setWeather(nextWeather);
       setDriverSpots(nextSpots);
@@ -218,13 +224,13 @@ export default function App() {
       ),
     [events, now],
   );
-  const venuePins = useMemo(() => elevateByConfirmations(baseVenuePins, confirmCounts), [baseVenuePins, confirmCounts]);
+  const venuePins = useMemo(() => applyPinOverrides(elevateByConfirmations(baseVenuePins, confirmCounts), overrides), [baseVenuePins, confirmCounts, overrides]);
   const venueMode = filter === 'event' ? 'full' : filter === 'all' ? 'subtle' : 'hidden';
   const selectedVenue = venuePins.find((v) => v.id === selectedVenueId) ?? null;
 
   // Буудал (вокзал, автобусны буудал, нисэх буудал) ба давтагддаг эрэлтийн бүсүүд.
-  const hubPins = useMemo(() => elevateByConfirmations(buildHubPins(schedules, now), confirmCounts), [schedules, now, confirmCounts]);
-  const zonePins = useMemo(() => elevateByConfirmations(buildZonePins(now, weather), confirmCounts), [now, weather, confirmCounts]);
+  const hubPins = useMemo(() => applyHubOverrides(elevateByConfirmations(buildHubPins(schedules, now), confirmCounts), overrides), [schedules, now, confirmCounts, overrides]);
+  const zonePins = useMemo(() => applyZoneOverrides(elevateByConfirmations(buildZonePins(now, weather), confirmCounts), overrides), [now, weather, confirmCounts, overrides]);
   // «Бүгд»-д бүсүүд зөвхөн идэвхтэй үедээ; лавлахын газартай давхцвал нэг л цэг үлдэнэ.
   const { zones: shownZones, venues: shownVenues } = useMemo(
     () => reconcileWithVenues(zonePinsForFilter(zonePins, filter), venuePins, venueMode !== 'hidden'),
@@ -268,6 +274,12 @@ export default function App() {
     }
     return out;
   }, [hubPins, shownZones, filter]);
+  // Нисэх буудал: хуваарьгүй үед ч товч нь ажиллана; гараар зассан байршил байвал тэр.
+  const airport = useMemo(() => {
+    const base = hubById('airport');
+    const o = overrides.get('hub:airport');
+    return base && o ? { ...base, lat: o.lat, lng: o.lng } : base;
+  }, [overrides]);
   const selectedSpot = useMemo(() => {
     if (!selectedSpotId) return null;
     const hub = hubPins.find((h) => h.id === selectedSpotId);
@@ -559,10 +571,8 @@ export default function App() {
             <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10">
               {/* 1-р мөр (44px): нэр · температур · шууд / демо төлөв. Газрын зургийг хаах цул хана байхгүй. */}
               <header className="glass pointer-events-auto mx-3 mt-2 flex h-11 items-center gap-2 rounded-2xl pl-3.5 pr-3">
-                <span className="h-3.5 w-[3px] rounded-full bg-taxi" aria-hidden />
-                <span className="text-[17px] font-bold tracking-tight text-white">
-                  UB<span className="font-medium text-slate-400">Zamch</span>
-                </span>
+                <BrandMark size={24} />
+                <Wordmark />
                 <span className="ml-auto flex items-center gap-3">
                   {weather && (
                     <span

@@ -12,7 +12,7 @@ const pill = (active: boolean) =>
 
 const LEVEL = ['bg-ink/70', 'bg-taxi/25', 'bg-taxi/50', 'bg-taxi/75', 'bg-taxi'] as const;
 
-/** «📍 Бүсийн түүх ба тархалт»: одоо онлайн бүсээр + сонгосон хугацаа / цагийн үеийн бүсийн эрэмбэ, цагийн зурвас. */
+/** «Бүсийн түүх ба тархалт»: одоо онлайн бүсээр + сонгосон хугацаа / цагийн үеийн бүсийн эрэмбэ, цагийн зурвас. */
 export function AdminZoneHistory({ pin, onlineByZone }: { pin: string; onlineByZone: OnlineZone[] }) {
   const [days, setDays] = useState<HistoryDays>(1);
   const [period, setPeriod] = useState<HistoryPeriod>('all');
@@ -47,7 +47,7 @@ export function AdminZoneHistory({ pin, onlineByZone }: { pin: string; onlineByZ
 
   return (
     <section className="space-y-3" aria-label="Бүсийн түүх ба тархалт">
-      <h3 className="text-base font-bold text-white">📍 Бүсийн түүх ба тархалт</h3>
+      <h3 className="text-base font-bold text-white">Бүсийн түүх ба тархалт</h3>
       <p className="text-xs text-slate-400">Зөвхөн ерөнхий бүс — яг байршил (GPS координат) хэзээ ч хадгалагдахгүй.</p>
 
       <div className={cardCls}>

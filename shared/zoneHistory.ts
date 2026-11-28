@@ -14,10 +14,10 @@ export const HISTORY_DAYS: { key: HistoryDays; label: string }[] = [
 /** УБ-ын цагаар. Шөнө шөнө дундыг давна: 23, 0, 1, 2, 3, 4, 5. */
 export const HISTORY_PERIODS: { key: HistoryPeriod; label: string; hours: number[] }[] = [
   { key: 'all', label: 'Бүх цаг', hours: Array.from({ length: 24 }, (_, h) => h) },
-  { key: 'morning', label: '🌅 Өглөө (06–11)', hours: [6, 7, 8, 9, 10, 11] },
-  { key: 'day', label: '☀️ Өдөр (12–17)', hours: [12, 13, 14, 15, 16, 17] },
-  { key: 'evening', label: '🌆 Орой (18–22)', hours: [18, 19, 20, 21, 22] },
-  { key: 'night', label: '🌙 Шөнө (23–05)', hours: [23, 0, 1, 2, 3, 4, 5] },
+  { key: 'morning', label: 'Өглөө (06–11)', hours: [6, 7, 8, 9, 10, 11] },
+  { key: 'day', label: 'Өдөр (12–17)', hours: [12, 13, 14, 15, 16, 17] },
+  { key: 'evening', label: 'Орой (18–22)', hours: [18, 19, 20, 21, 22] },
+  { key: 'night', label: 'Шөнө (23–05)', hours: [23, 0, 1, 2, 3, 4, 5] },
 ];
 
 export function periodHours(period: HistoryPeriod): number[] {

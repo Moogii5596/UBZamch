@@ -8,11 +8,11 @@ import type { OnlineZone } from './zoneHistory.js';
 export type PresenceTab = 'radar' | 'delivery' | 'chat' | 'schedule' | 'shift' | 'other';
 export const PRESENCE_TABS: PresenceTab[] = ['radar', 'delivery', 'chat', 'schedule', 'shift'];
 export const PRESENCE_TAB_LABEL: Record<PresenceTab, string> = {
-  radar: '📡 Радар',
-  delivery: '🚕 Хүргэлт',
-  chat: '💬 Чат',
-  schedule: '🗓️ Хуваарь',
-  shift: '💰 Ээлж',
+  radar: 'Радар',
+  delivery: 'Хүргэлт',
+  chat: 'Чат',
+  schedule: 'Хуваарь',
+  shift: 'Ээлж',
   other: 'Бусад',
 };
 

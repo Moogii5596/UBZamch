@@ -1,4 +1,4 @@
-import { Check, Navigation, TriangleAlert, X } from 'lucide-react';
+import { Check, Navigation, AlertTriangle, X } from './Icons';
 import { SPOT_CATEGORY_META, confirmedAgoText, isMaybeClosed, spotDistanceText, spotLogo, type DriverSpot } from '../../shared/driverSpots';
 import { openDirections } from '../lib/util';
 import { MetricRow, SheetClose, SheetGrabber, sheetChip, sheetCls, sheetCta } from './ui';
@@ -46,7 +46,7 @@ export function UtilitySheet({ spot, now, gps, vote, onVote, onClose }: Props) {
 
       {warning && (
         <p role="status" className="mt-4 flex items-center gap-2.5 text-[15px] font-semibold text-alert">
-          <TriangleAlert size={17} strokeWidth={1.75} aria-hidden />
+          <AlertTriangle size={17} strokeWidth={1.75} aria-hidden />
           Хаалттай байж магадгүй
         </p>
       )}

@@ -1,4 +1,4 @@
-import { Check, Navigation } from 'lucide-react';
+import { Check, Navigation } from './Icons';
 import { VENUE_CATEGORY_LABEL } from '../../shared/venues';
 import { radarStatusText, ubClock, ubDayLabel, type VenuePin } from '../../shared/venueRadar';
 import { distanceText, openDirections } from '../lib/util';

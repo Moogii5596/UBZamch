@@ -5,6 +5,7 @@ import { AdminEvents } from './AdminEvents';
 import { AdminTransport } from './AdminTransport';
 import { AdminSpots } from './AdminSpots';
 import { AdminUsers } from './AdminUsers';
+import { AdminPins } from './AdminPins';
 import { Brand } from './Brand';
 import { Field, Notice, Segmented, btnDanger, btnGhost, btnPrimary, cardCls } from './ui';
 
@@ -44,7 +45,7 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(() => storedPin() !== null);
-  const [view, setView] = useState<'drivers' | 'events' | 'transport' | 'spots' | 'users'>('drivers');
+  const [view, setView] = useState<'drivers' | 'events' | 'transport' | 'spots' | 'pins' | 'users'>('drivers');
 
   const load = useCallback(async (p: string) => {
     setBusy(true);
@@ -81,7 +82,7 @@ export function AdminPage() {
   }
 
   return (
-    <div className="mx-auto min-h-dvh max-w-xl bg-ink p-4">
+    <div className={`mx-auto min-h-dvh bg-ink p-4 ${pin !== null && view === 'pins' ? 'max-w-6xl' : 'max-w-xl'}`}>
       <header className="pt-safe pb-4">
         <Brand />
         <h1 className="mt-3 text-xl font-bold text-white">Админ</h1>
@@ -116,17 +117,18 @@ export function AdminPage() {
         </form>
       ) : (
         <div className="space-y-5">
-          <Segmented<'drivers' | 'events' | 'transport' | 'spots' | 'users'>
+          <Segmented<'drivers' | 'events' | 'transport' | 'spots' | 'pins' | 'users'>
             label="Админ хэсэг"
             scrollable
             value={view}
             onChange={setView}
             options={[
-              { key: 'drivers', label: `🚕 Жолооч (${drivers.filter((d) => d.driver_status === 'pending').length})` },
-              { key: 'events', label: '🎤 Эвент' },
-              { key: 'transport', label: '🚉 Буудал' },
-              { key: 'spots', label: '🛠️ 24ц' },
-              { key: 'users', label: '👥 Хэрэглэгчид' },
+              { key: 'drivers', label: `Жолооч (${drivers.filter((d) => d.driver_status === 'pending').length})` },
+              { key: 'events', label: 'Эвент' },
+              { key: 'transport', label: 'Буудал' },
+              { key: 'spots', label: '24ц' },
+              { key: 'pins', label: 'Байршил' },
+              { key: 'users', label: 'Хэрэглэгчид' },
             ]}
           />
           <div className="grid grid-cols-2 gap-2">
@@ -150,6 +152,7 @@ export function AdminPage() {
           {view === 'transport' && <AdminTransport pin={pin} />}
           {view === 'spots' && <AdminSpots pin={pin} />}
           {view === 'users' && <AdminUsers pin={pin} />}
+          {view === 'pins' && <AdminPins pin={pin} />}
           {view === 'drivers' && error && <Notice tone="warn">{error}</Notice>}
           {view === 'drivers' && GROUPS.map((g) => {
             const list = drivers.filter((d) => d.driver_status === g.key);

@@ -78,8 +78,8 @@ export function ChatTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
             value={scope}
             onChange={setScope}
             options={[
-              { key: 'public', label: '🌐 Нийтийн чат' },
-              { key: 'team', label: '👥 Багийн чат' },
+              { key: 'public', label: 'Нийтийн чат' },
+              { key: 'team', label: 'Багийн чат' },
             ]}
           />
         </div>

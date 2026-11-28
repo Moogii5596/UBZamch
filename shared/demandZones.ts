@@ -20,13 +20,13 @@ export const ZONE_CATEGORY_LABEL: Record<ZoneCategory, string> = {
   transit_hub: 'Дамжин суух цэг',
 };
 
-export const ZONE_KIND_META: Record<ZoneKind, { label: string; emoji: string }> = {
-  banquet: { label: 'Хүлээн авалтын танхим', emoji: '🥂' },
-  nightlife: { label: 'Шөнийн цэнгээний бүс', emoji: '🍸' },
-  market: { label: 'Зах', emoji: '🛍️' },
-  emart: { label: 'Emart', emoji: '🛒' },
-  hospital: { label: 'Эмнэлэг', emoji: '🏥' },
-  transit: { label: 'Автобусны дамжин суух цэг', emoji: '🚏' },
+export const ZONE_KIND_META: Record<ZoneKind, { label: string }> = {
+  banquet: { label: 'Хүлээн авалтын танхим' },
+  nightlife: { label: 'Шөнийн цэнгээний бүс' },
+  market: { label: 'Зах' },
+  emart: { label: 'Emart' },
+  hospital: { label: 'Эмнэлэг' },
+  transit: { label: 'Автобусны дамжин суух цэг' },
 };
 
 /** Улбар шар анхааруулга оргилоос хэдэн минутын өмнө асах. */

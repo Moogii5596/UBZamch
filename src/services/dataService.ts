@@ -1,10 +1,12 @@
 /**
- * UBZamch өгөгдлийн давхарга.
+ * TaxiUrtuu өгөгдлийн давхарга.
  *
  * UI зөвхөн энэ файлын async функцүүдийг дуудна. Одоогоор seed өгөгдөл +
  * localStorage дээр ажиллаж байгаа; дараа нь функцүүдийн дотор талыг
  * Supabase-ийн query-ээр солиход UI-г өөрчлөх шаардлагагүй.
  */
+import { applyEventOverrides } from '../../shared/pinOverrides';
+import { currentPinOverrides } from './pinOverrides';
 import type {
   Flight,
   NewReport,
@@ -605,14 +607,17 @@ export async function getEvents(): Promise<UBEvent[]> {
     if (!error && data && data.length > 0) {
       const rows = data as EventRow[];
       eventsLive = rows.some((r) => !r.is_demo);
-      return rows.map(rowToEvent);
+      return applyEventOverrides(rows.map(rowToEvent), currentPinOverrides());
     }
   }
   eventsLive = false;
 
-  return buildEvents()
-    .filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW)
-    .sort((a, b) => a.endsAt - b.endsAt);
+  return applyEventOverrides(
+    buildEvents()
+      .filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW)
+      .sort((a, b) => a.endsAt - b.endsAt),
+    currentPinOverrides(),
+  );
 }
 
 // ---------- Тээврийн зангилаа, цаг агаар ----------

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { SheetClose, SheetGrabber, sheetCta, useEscape } from './ui';
-import { Crosshair, MapPin, Utensils, Wrench, type LucideIcon } from 'lucide-react';
+import { Crosshair, MapPin, Utensils, Wrench, type IconComponent } from './Icons';
 import { NAME_MAX, NOTE_MAX, SPOT_CATEGORIES, SPOT_CATEGORY_META, type SpotCategory } from '../../shared/driverSpots';
 
-const ICON: Record<SpotCategory, LucideIcon> = { tire: Wrench, food_coffee: Utensils };
+const ICON: Record<SpotCategory, IconComponent> = { tire: Wrench, food_coffee: Utensils };
 const inputCls =
   'h-12 w-full rounded-2xl border border-white/10 bg-ink/60 px-4 text-[15px] text-white placeholder:text-slate-500 focus:border-white/40 focus:outline-none';
 

@@ -74,7 +74,7 @@ export function AdminUsers({ pin }: { pin: string }) {
       </p>
 
       <div className="grid grid-cols-2 gap-2">
-        <Stat tone="hot" label="🟢 Яг одоо онлайн" value={stats.online_total} sub={`Нэвтэрсэн ${stats.online_logged_in} · Зочин ${stats.online_guest}`} />
+        <Stat tone="hot" label="Яг одоо онлайн" value={stats.online_total} sub={`Нэвтэрсэн ${stats.online_logged_in} · Зочин ${stats.online_guest}`} />
         <Stat label="Сүүлийн 15 минут" value={stats.active_15m_total} />
         <Stat label="Нийт төхөөрөмж" value={stats.total_known_devices} />
         <Stat label="Бүртгэлтэй хэрэглэгч" value={stats.total_registered_users ?? '—'} />
@@ -101,10 +101,10 @@ export function AdminUsers({ pin }: { pin: string }) {
         </ul>
         <div className="mt-3 grid grid-cols-4 gap-1.5 text-center text-xs">
           {[
-            ['📍 GPS', stats.online_with_gps],
-            ['📲 PWA', stats.online_pwa],
-            ['📱 Утас', stats.online_mobile],
-            ['💻 Компьютер', stats.online_desktop],
+            ['GPS', stats.online_with_gps],
+            ['PWA', stats.online_pwa],
+            ['Утас', stats.online_mobile],
+            ['Компьютер', stats.online_desktop],
           ].map(([label, n]) => (
             <div key={label} className="rounded-xl bg-ink/50 px-1 py-2">
               <p className="text-base font-extrabold tabular-nums text-white">{n}</p>
@@ -129,11 +129,11 @@ export function AdminUsers({ pin }: { pin: string }) {
                   {s.is_logged_in ? (s.user_label ?? 'Нэвтэрсэн') : 'Зочин'} <span className="font-mono text-xs font-normal text-slate-500">{s.device}</span>
                 </p>
                 <p className="truncate text-xs text-slate-400">
-                  {PRESENCE_TAB_LABEL[s.current_tab] ?? s.current_tab} · {s.device_type === 'desktop' ? '💻' : '📱'}
+                  {PRESENCE_TAB_LABEL[s.current_tab] ?? s.current_tab} · {s.device_type === 'desktop' ? 'Компьютер' : 'Утас'}
                   {s.is_pwa ? ' · PWA' : ''}
                   {s.has_gps ? ' · GPS' : ''} · {s.session_pings} ping
                 </p>
-                {s.last_zone_label && <p className="mt-0.5 truncate text-xs font-semibold text-sky-300">📍 {s.last_zone_label}</p>}
+                {s.last_zone_label && <p className="mt-0.5 truncate text-xs font-semibold text-sky-300">{s.last_zone_label}</p>}
               </div>
               <span className="shrink-0 text-xs tabular-nums text-slate-400">{seenAgo(s.last_seen_at, now)}</span>
             </article>

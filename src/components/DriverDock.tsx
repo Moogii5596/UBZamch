@@ -1,4 +1,4 @@
-import { Navigation } from 'lucide-react';
+import { Navigation } from './Icons';
 import { dockParts, type BannerPick } from '../../shared/topBanner';
 import { TONE_DOT, TONE_TEXT, type Tone } from './ui';
 
@@ -46,7 +46,11 @@ export function DriverDock({ pick, calmTitle, heatCaption, onOpen, onGo, onCalm 
     <div className="glass pointer-events-auto overflow-hidden rounded-2xl" role="region" aria-label="Одоогийн зөвлөмж">
       <div className="flex items-center gap-2 p-2 pl-3.5">
         <button type="button" onClick={onOpen} aria-label={`${parts.title} — газрын зураг дээр харах`} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left">
-          <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${TONE_DOT[tone]}`} aria-hidden />
+          {/* Жижиг лугшдаг цэг: ногоон / улаан — яг одоо, улбар шар — удахгүй. */}
+          <span className="relative grid h-2.5 w-2.5 shrink-0 place-items-center" aria-hidden>
+            <span className={`dock-pulse absolute inset-0 rounded-full ${TONE_DOT[tone]}`} />
+            <span className={`relative h-2.5 w-2.5 rounded-full ${TONE_DOT[tone]}`} />
+          </span>
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-bold leading-tight text-white">{parts.title}</span>
             <span className="mt-0.5 block truncate text-[13px] leading-tight tabular-nums text-slate-300">

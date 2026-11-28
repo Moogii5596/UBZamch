@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0B1120"/>
-  <circle cx="256" cy="256" r="170" fill="none" stroke="#F59E0B" stroke-opacity=".25" stroke-width="10"/>
-  <circle cx="256" cy="256" r="120" fill="none" stroke="#F59E0B" stroke-opacity=".5" stroke-width="10"/>
-  <text x="256" y="306" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="150" fill="#F59E0B">UB</text>
+  <rect width="512" height="512" rx="112" fill="#0B0C0E"/>
+  <g transform="translate(64 64) scale(8)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="24" cy="24" r="21.5" stroke="#F59E0B" stroke-opacity=".28" stroke-width="1.5"/>
+    <path d="M24 8.5a15.5 15.5 0 0 1 15.5 15.5" stroke="#F59E0B" stroke-opacity=".7" stroke-width="1.5"/>
+    <g transform="translate(5.5 0) skewX(-10)" stroke-width="3">
+      <path d="M12.5 16.5h15" stroke="#F4F5F7"/>
+      <path d="M20 16.5V27" stroke="#F4F5F7"/>
+      <path d="M20 27a6.25 6.25 0 0 0 12.5 0v-6" stroke="#F59E0B"/>
+    </g>
+  </g>
 </svg>

@@ -1,6 +1,6 @@
 /**
  * Жолооч нарын хамтын дохио: одоо байгаа цэг дээрх «Үнэн байна» (30 минутын нийтийн тоолуур) ба
- * богино настай амьд цэгүүд (🔥 хүн бужигнаж байна, 🚧 түгжрэл, 🅿️ зогсоол дүүрсэн).
+ * богино настай амьд цэгүүд (хүн бужигнаж байна, түгжрэл, зогсоол дүүрсэн).
  * Цэвэр функцүүд — өгөгдөл `ubzamch_live_signals`-аас (эсвэл демо горимд localStorage-аас) ирнэ.
  */
 import { MIN_MS, type SurgeState } from './ubTime.js';
@@ -22,10 +22,10 @@ export interface LiveSignal {
   expiresAt: number;
 }
 
-export const SIGNAL_META: Record<ReportSignalType, { emoji: string; title: string; hint: string; ttlMin: number; color: string }> = {
-  surge: { emoji: '🔥', title: 'Хүн бужигнаж байна', hint: '30 мин амьд радар — шинэ жил, хурим, гэнэтийн эрэлт', ttlMin: 30, color: '#F97316' },
-  traffic: { emoji: '🚧', title: 'Зам хаасан / Түгжрэл', hint: '45 мин анхааруулга', ttlMin: 45, color: '#F59E0B' },
-  parking: { emoji: '🅿️', title: 'Зогсоол дүүрсэн', hint: '30 мин анхааруулга', ttlMin: 30, color: '#F59E0B' },
+export const SIGNAL_META: Record<ReportSignalType, { title: string; hint: string; ttlMin: number; color: string }> = {
+  surge: { title: 'Хүн бужигнаж байна', hint: '30 мин амьд радар — шинэ жил, хурим, гэнэтийн эрэлт', ttlMin: 30, color: '#F97316' },
+  traffic: { title: 'Зам хаасан / Түгжрэл', hint: '45 мин анхааруулга', ttlMin: 45, color: '#F59E0B' },
+  parking: { title: 'Зогсоол дүүрсэн', hint: '30 мин анхааруулга', ttlMin: 30, color: '#F59E0B' },
 };
 export const REPORT_SIGNAL_TYPES: ReportSignalType[] = ['surge', 'traffic', 'parking'];
 
@@ -80,7 +80,7 @@ export function activeSignals(signals: LiveSignal[], now: number): LiveSignal[] 
   return signals.filter((s) => s.expiresAt > now);
 }
 
-/** Газрын зурагт цэг болж харагдах дохионууд (🔥 🚧 🅿️) — хугацаа дуусаагүй, шинэ нь түрүүнд. */
+/** Газрын зурагт цэг болж харагдах дохионууд — хугацаа дуусаагүй, шинэ нь түрүүнд. */
 export function mapSignals(signals: LiveSignal[], now: number): LiveSignal[] {
   return activeSignals(signals, now)
     .filter((s) => s.type !== 'venue_confirm')

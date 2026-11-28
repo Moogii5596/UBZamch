@@ -100,7 +100,7 @@ export function AdminSpots({ pin }: { pin: string }) {
     <div className="space-y-5">
       {error && <Notice tone="warn">{error}</Notice>}
       <Notice>
-        Эдгээр цэг Радарын «🛠️ 24ц» шүүлтүүрт л харагдана. Баталгаажаагүй: {pending}. Цэг устахгүй — «Нуух» дарвал жолооч нарт харагдахгүй болно.
+        Эдгээр цэг Радарын «24ц» шүүлтүүрт л харагдана. Баталгаажаагүй: {pending}. Цэг устахгүй — «Нуух» дарвал жолооч нарт харагдахгүй болно.
       </Notice>
 
       <form onSubmit={save} className={`${cardCls} space-y-3`} aria-label="Цэг нэмэх">
@@ -110,7 +110,7 @@ export function AdminSpots({ pin }: { pin: string }) {
           <select className={selectCls} value={form.category} onChange={(e) => set({ category: e.target.value as SpotCategory })}>
             {SPOT_CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {SPOT_CATEGORY_META[c].emoji} {SPOT_CATEGORY_META[c].label}
+                {SPOT_CATEGORY_META[c].label}
               </option>
             ))}
           </select>
@@ -165,7 +165,7 @@ export function AdminSpots({ pin }: { pin: string }) {
           <article key={s.id} className={`${cardCls} ${s.isActive ? '' : 'opacity-60'}`}>
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
               <span className="rounded-full bg-ink/60 px-2 py-0.5 text-slate-300">
-                {SPOT_CATEGORY_META[s.category].emoji} {SPOT_CATEGORY_META[s.category].label}
+                {SPOT_CATEGORY_META[s.category].label}
               </span>
               <span className={`rounded-full px-2 py-0.5 ${s.isVerified ? 'bg-hot/15 text-hot' : 'bg-taxi/15 text-taxi'}`}>
                 {s.isVerified ? 'Баталгаажсан' : 'Жолооч нэмсэн / Урьдчилсан'}
@@ -177,7 +177,7 @@ export function AdminSpots({ pin }: { pin: string }) {
             <p className="mt-1 text-[15px] font-bold text-white">{s.name}</p>
             {s.note && <p className="text-sm text-slate-300">{s.note}</p>}
             <p className="text-sm tabular-nums text-slate-400">
-              ✅ {s.openConfirmations} · 🚫 {s.closedReports} · {s.lat}, {s.lng}
+              Нээлттэй {s.openConfirmations} · Хаасан {s.closedReports} · {s.lat}, {s.lng}
             </p>
             <div className="mt-2 grid grid-cols-3 gap-2">
               <button type="button" className={btnGhost} onClick={() => edit(s)}>

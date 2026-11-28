@@ -1,4 +1,4 @@
-import { Check, Clock, Navigation } from 'lucide-react';
+import { Check, Clock, Navigation } from './Icons';
 import type { Pin } from '../types';
 import { CATEGORY_META, DEMAND_LABEL, distanceText, eventCountdown, openDirections, timeAgo } from '../lib/util';
 import { MetricRow, SheetClose, SheetGrabber, sheetChip, sheetCls, sheetCta, sheetSecondary, type Tone } from './ui';

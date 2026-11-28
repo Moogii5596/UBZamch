@@ -231,7 +231,7 @@ export function SocialProvider({ children }: { children: ReactNode }) {
         return ok;
       },
       acceptPickup: async (id) => {
-        const ok = await run((t) => api.acceptPickup(t, id), 'Дуудлагыг авлаа 🚕');
+        const ok = await run((t) => api.acceptPickup(t, id), 'Дуудлагыг авлаа');
         await refreshPickups();
         if (ok) api.pingTeams(allTeamIds(), 'pickups');
         return ok;

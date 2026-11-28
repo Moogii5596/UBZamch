@@ -169,7 +169,7 @@ describe('two categories only: tire + food / coffee', () => {
   it('fuel / gas and restroom are gone from the category list, chips and add form', () => {
     expect(SPOT_CATEGORIES).toEqual(['tire', 'food_coffee']);
     expect(Object.keys(SPOT_CATEGORY_META).sort()).toEqual(['food_coffee', 'tire']);
-    expect(SPOT_CATEGORIES.map((c) => SPOT_CATEGORY_META[c].chip)).toEqual(['🔧 Дугуй', '🍲 Хоол/Кофе']);
+    expect(SPOT_CATEGORIES.map((c) => SPOT_CATEGORY_META[c].chip)).toEqual(['Дугуй', 'Хоол/Кофе']);
     for (const removed of ['fuel_gas', 'restroom']) {
       expect(validateNewSpot({ category: removed, name: 'Тест цэг', lat: 47.92, lng: 106.92 })).toBe('Төрлийг сонгоно уу');
     }

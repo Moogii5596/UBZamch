@@ -153,7 +153,7 @@ export function AdminTransport({ pin }: { pin: string }) {
             >
               {TRANSPORT_HUBS.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.emoji} {h.shortName}
+                  {h.shortName}
                 </option>
               ))}
             </select>
@@ -228,7 +228,7 @@ export function AdminTransport({ pin }: { pin: string }) {
         return (
           <section key={hub.id} className="space-y-2" aria-label={hub.name}>
             <h2 className="text-base font-bold text-white">
-              {hub.emoji} {hub.name} ({list.length})
+              {hub.name} ({list.length})
             </h2>
             <p className="text-xs tabular-nums text-slate-500">
               {hub.lat}, {hub.lng}

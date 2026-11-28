@@ -113,6 +113,10 @@ button:disabled {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.45);
 }
+/* Доод самбарын төлөвийн цэг: ганц, намуухан лугшилт. */
+.dock-pulse {
+  animation: ubz-pulse 2s ease-out infinite;
+}
 /* Нарийн (32px) товчны товших талбайг 44px болгоно. */
 .hit-44 {
   position: relative;
@@ -366,6 +370,7 @@ button:disabled {
 
 @media (prefers-reduced-motion: reduce) {
   .ubz-m-pulse::before,
+  .dock-pulse,
   .ubz-m b,
   .sheet-up,
   .backdrop-in,
@@ -404,4 +409,32 @@ button:disabled {
 }
 .leaflet-container a.leaflet-popup-close-button {
   color: #9ca3af;
+}
+
+/* ---------- /admin: байршил засах ---------- */
+/* Засварын зураг цайвар хэвээр — орц, зогсоол, барилгын хэлбэр тод харагдана. */
+.ubz-map-light .leaflet-tile-pane {
+  filter: none;
+}
+.ubz-edit-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #14161b;
+  border: 2px solid #f4f5f7;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.ubz-edit-dot-on {
+  border-color: #f59e0b;
+}
+/* Чирэхээс өмнөх (хадгалсан) байршил. */
+.ubz-edit-ghost {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 2px dashed #14161b;
+  background: rgba(20, 22, 27, 0.15);
+}
+.ubz-m-drag {
+  cursor: grab;
 }

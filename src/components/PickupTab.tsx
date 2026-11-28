@@ -136,8 +136,8 @@ function RequestForm() {
           value={scope}
           onChange={setScope}
           options={[
-            { key: 'team', label: '👥 Багтаа' },
-            { key: 'public', label: '🌐 Бүх жолоочид' },
+            { key: 'team', label: 'Багтаа' },
+            { key: 'public', label: 'Бүх жолоочид' },
           ]}
         />
         {scope === 'team' &&
@@ -186,8 +186,8 @@ export function PickupTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
           value={mode}
           onChange={setMode}
           options={[
-            { key: 'request', label: '🙋 Унаа дуудах' },
-            { key: 'drive', label: `🚕 Дуудлага авах${open.length ? ` (${open.length})` : ''}` },
+            { key: 'request', label: 'Унаа дуудах' },
+            { key: 'drive', label: `Дуудлага авах${open.length ? ` (${open.length})` : ''}` },
           ]}
         />
 
@@ -247,7 +247,7 @@ export function PickupTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
             )}
 
             <section className="space-y-2">
-              <h2 className="text-base font-bold text-white">👥 Багийн дуудлага ({teamOpen.length})</h2>
+              <h2 className="text-base font-bold text-white">Багийн дуудлага ({teamOpen.length})</h2>
               {teamOpen.length === 0 && <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-sm text-slate-400">Багаас нээлттэй дуудлага алга.</p>}
               {teamOpen.map((p) => (
                 <PickupCard key={p.id} pickup={p} now={now} />
@@ -255,7 +255,7 @@ export function PickupTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
             </section>
 
             <section className="space-y-2">
-              <h2 className="text-base font-bold text-white">🌐 Нийтийн дуудлага ({publicOpen.length})</h2>
+              <h2 className="text-base font-bold text-white">Нийтийн дуудлага ({publicOpen.length})</h2>
               {publicOpen.length === 0 && <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-sm text-slate-400">Одоогоор нээлттэй дуудлага алга.</p>}
               {publicOpen.map((p) => (
                 <PickupCard key={p.id} pickup={p} now={now} />

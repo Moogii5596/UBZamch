@@ -1,6 +1,6 @@
 /**
  * «24ц жолоочийн үйлчилгээ»: 24 цагийн дугуй засвар ба шөнийн хоол / кофе.
- * Эрэлтийн радараас БҮРЭН ТУСДАА давхарга — зөвхөн «🛠️ 24ц» шүүлтүүрт харагдана. Цэвэр функцүүд.
+ * Эрэлтийн радараас БҮРЭН ТУСДАА давхарга — зөвхөн «24ц» шүүлтүүрт харагдана. Цэвэр функцүүд.
  * (АЗС / газ, 00 ангилал хасагдсан: DB-д үлдсэн тийм мөрүүд нуугдсан бөгөөд энд танигдахгүй.)
  */
 import { fmtKm, haversineKm, type LatLng } from './topBanner.js';
@@ -8,9 +8,9 @@ import { fmtKm, haversineKm, type LatLng } from './topBanner.js';
 export type SpotCategory = 'tire' | 'food_coffee';
 export const SPOT_CATEGORIES: SpotCategory[] = ['tire', 'food_coffee'];
 
-export const SPOT_CATEGORY_META: Record<SpotCategory, { emoji: string; label: string; chip: string; defaultName: string; color: string }> = {
-  tire: { emoji: '🔧', label: 'Дугуй засвар', chip: '🔧 Дугуй', defaultName: '24ц Дугуй засвар', color: '#38BDF8' },
-  food_coffee: { emoji: '🍲', label: 'Хоол / Кофе', chip: '🍲 Хоол/Кофе', defaultName: '24ц Хоол, кофе', color: '#FBBF24' },
+export const SPOT_CATEGORY_META: Record<SpotCategory, { label: string; chip: string; defaultName: string; color: string }> = {
+  tire: { label: 'Дугуй засвар', chip: 'Дугуй', defaultName: '24ц Дугуй засвар', color: '#38BDF8' },
+  food_coffee: { label: 'Хоол / Кофе', chip: 'Хоол/Кофе', defaultName: '24ц Хоол, кофе', color: '#FBBF24' },
 };
 
 /** Өөрийн логотой сүлжээ: нэрийн эхлэл → `public/brands/`-ийн зураг. */
@@ -106,7 +106,7 @@ export type SpotSubFilter = 'all' | SpotCategory;
 
 /**
  * ЧУХАЛ: үйлчилгээний цэгүүд «Бүгд» болон эрэлтийн аль ч шүүлтүүрт («Дуудлага их», «Эвент», «Буудал»,
- * «Шөнө/Зах», «Эмнэлэг», «Түгжрэл») ХЭЗЭЭ Ч харагдахгүй — зөвхөн жолооч «🛠️ 24ц»-г сонгосон үед,
+ * «Шөнө/Зах», «Эмнэлэг», «Түгжрэл») ХЭЗЭЭ Ч харагдахгүй — зөвхөн жолооч «24ц»-г сонгосон үед,
  * дэд шүүлтүүрээр (Бүгд | Дугуй | Хоол/Кофе). Нуусан (is_active = false) цэг хаана ч гарахгүй.
  */
 export function driverSpotsForFilter(spots: DriverSpot[], filter: string, sub: SpotSubFilter = 'all'): DriverSpot[] {

@@ -7,12 +7,12 @@ export const UB_CENTER: [number, number] = [47.9188, 106.9176];
 export const AIRPORT: [number, number] = [47.6469, 106.8198];
 export const VOKZAL: [number, number] = [47.9073, 106.8838];
 
-export const CATEGORY_META: Record<PinCategory, { label: string; emoji: string; color: string }> = {
-  hot: { label: 'Дуудлага их', emoji: '🔥', color: '#10B981' },
-  event: { label: 'Эвент', emoji: '🎤', color: '#F59E0B' },
-  traffic: { label: 'Түгжрэл', emoji: '🚦', color: '#EF4444' },
-  late: { label: '24ц / 00', emoji: '☕', color: '#38BDF8' },
-  drivers: { label: 'Жолооч дүүрэн', emoji: '🚗', color: '#94A3B8' },
+export const CATEGORY_META: Record<PinCategory, { label: string; color: string }> = {
+  hot: { label: 'Дуудлага их', color: '#10B981' },
+  event: { label: 'Эвент', color: '#F59E0B' },
+  traffic: { label: 'Түгжрэл', color: '#EF4444' },
+  late: { label: '24ц / 00', color: '#38BDF8' },
+  drivers: { label: 'Жолооч дүүрэн', color: '#94A3B8' },
 };
 
 export const DEMAND_LABEL: Record<DemandLevel, string> = {
@@ -111,7 +111,6 @@ export function eventCountdown(endsAt: number, now: number): Countdown {
 }
 
 export interface Insight {
-  emoji: string;
   title: string;
   text: string;
   tone: 'hot' | 'primary' | 'calm';
@@ -122,55 +121,47 @@ export function demandInsight(date: Date): Insight {
   const h = date.getHours();
   if (h < 4)
     return {
-      emoji: '🌙',
       title: 'Клуб тарах цаг',
       text: 'Сөүлийн гудамж, Их тойруугийн паб, караокены гадаа дуудлага оргилдоо.',
       tone: 'hot',
     };
   if (h < 7)
     return {
-      emoji: '🌅',
       title: 'Үүрийн нам гүм цаг',
       text: 'Нисэх буудал, вокзалын эртийн зорчигчид. Амарч, түлшээ нэмэхэд тохиромжтой.',
       tone: 'calm',
     };
   if (h < 10)
     return {
-      emoji: '🚗',
       title: 'Өглөөний ачаалал',
       text: 'Хороолол, гэр хорооллоос төв рүү. Сургууль, цэцэрлэгийн дуудлага их.',
       tone: 'hot',
     };
   if (h < 12)
     return {
-      emoji: '☀️',
       title: 'Өдрийн тайван цаг',
       text: 'Эмнэлэг, зах, төрийн үйлчилгээний газрууд орчмоор эргэлдээрэй.',
       tone: 'calm',
     };
   if (h < 14)
     return {
-      emoji: '🍜',
       title: 'Үдийн цайны цаг',
       text: 'Оффисын бүс ↔ ресторан, худалдааны төвүүдийн богино дуудлага.',
       tone: 'primary',
     };
   if (h < 17)
     return {
-      emoji: '🛍️',
       title: 'Үдээс хойш',
       text: 'Их дэлгүүр, Нарантуул, сургууль тарах цагийн дуудлага.',
       tone: 'calm',
     };
   if (h < 20)
     return {
-      emoji: '🏢',
       title: 'Ажил тарах цаг',
       text: 'Төвийн оффисуудаас хороолол руу. Түгжрэл их тул тойрох замаа бод.',
       tone: 'hot',
     };
   return {
-    emoji: '🍻',
     title: 'Оройн цэнгээний цаг',
     text: 'Ресторан, паб, кино театр, эвент тарах цаг ойртож байна.',
     tone: 'primary',

@@ -7,7 +7,7 @@ describe('time-of-day periods', () => {
     expect(periodHours('morning')).toEqual([6, 7, 8, 9, 10, 11]);
     expect(periodHours('day')).toEqual([12, 13, 14, 15, 16, 17]);
     expect(periodHours('evening')).toEqual([18, 19, 20, 21, 22]);
-    expect(HISTORY_PERIODS.map((p) => p.label)).toEqual(['Бүх цаг', '🌅 Өглөө (06–11)', '☀️ Өдөр (12–17)', '🌆 Орой (18–22)', '🌙 Шөнө (23–05)']);
+    expect(HISTORY_PERIODS.map((p) => p.label)).toEqual(['Бүх цаг', 'Өглөө (06–11)', 'Өдөр (12–17)', 'Орой (18–22)', 'Шөнө (23–05)']);
     expect(HISTORY_DAYS).toEqual([{ key: 1, label: 'Өнөөдөр' }, { key: 7, label: '7 хоног' }, { key: 30, label: '30 хоног' }]);
   });
 

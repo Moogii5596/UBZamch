@@ -269,7 +269,7 @@ export function AdminEvents({ pin }: { pin: string }) {
 
       <SyncCard
         title="Ticket.mn синк"
-        buttonLabel="🔄 Ticket.mn-ээс одоо татах"
+        buttonLabel="Ticket.mn-ээс одоо татах"
         endpoint="/api/sync-ticketmn"
         last={lastOf('ticket.mn')}
         pin={pin}
@@ -278,7 +278,7 @@ export function AdminEvents({ pin }: { pin: string }) {
       />
       <SyncCard
         title="Tengis.mn синк (кино)"
-        buttonLabel="🎬 Tengis.mn-ээс одоо татах"
+        buttonLabel="Tengis.mn-ээс одоо татах"
         endpoint="/api/sync-tengis"
         last={lastOf('tengis.mn')}
         pin={pin}
@@ -287,7 +287,7 @@ export function AdminEvents({ pin }: { pin: string }) {
       />
       <SyncCard
         title="Urgoo.mn синк (кино)"
-        buttonLabel="🎬 Urgoo.mn-ээс одоо татах"
+        buttonLabel="Urgoo.mn-ээс одоо татах"
         endpoint="/api/sync-urgoo"
         last={lastOf('urgoo.mn')}
         pin={pin}
@@ -296,7 +296,7 @@ export function AdminEvents({ pin }: { pin: string }) {
       />
       <SyncCard
         title="Prime Cineplex синк (кино)"
-        buttonLabel="🎬 Prime Cineplex-ээс одоо татах"
+        buttonLabel="Prime Cineplex-ээс одоо татах"
         endpoint="/api/sync-primecineplex"
         last={lastOf('primecineplex.mn')}
         pin={pin}

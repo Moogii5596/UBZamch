@@ -80,6 +80,22 @@ describe('pickVisibleLabels — city zoom (< 14)', () => {
     expect([...pickVisibleLabels(pins, 13)]).toEqual(['strong']);
   });
 
+  it('classifies exactly at the 70 px threshold: just under is suppressed, at or over is shown', () => {
+    expect(CITY_MIN_SEPARATION_PX).toBe(70);
+    // Экваторт zoom 12-т 1px = 360 / (256 · 2^12)° уртраг — зайг пикселээр нарийн тавина.
+    const degPerPx = 360 / (256 * 2 ** 12);
+    const pair = (px: number): LabelCandidate[] => [
+      { id: 'strong', lat: 0, lng: 0, label: 'ОДОО', priority: 300 },
+      { id: 'weak', lat: 0, lng: px * degPerPx, label: '14м', priority: 190 },
+    ];
+    expect(pickVisibleLabels(pair(69.5), 12)).toEqual(new Set(['strong']));
+    expect(pickVisibleLabels(pair(70.5), 12)).toEqual(new Set(['strong', 'weak']));
+    expect(pickVisibleLabels(pair(140), 12).size).toBe(2);
+    // Эрэмбэ солигдвол дарагдах нь мөн солигдоно.
+    const flipped = pair(40).map((c) => ({ ...c, priority: c.id === 'weak' ? 400 : 100 }));
+    expect(pickVisibleLabels(flipped, 12)).toEqual(new Set(['weak']));
+  });
+
   it('keeps both labels once the pins are far enough apart', () => {
     const pins = [at('a', 0, 0, 300), at('b', 1.2, 0, 190)];
     expect(pxBetween(pins[0], pins[1], 13)).toBeGreaterThan(CITY_MIN_SEPARATION_PX);

@@ -58,10 +58,10 @@ export interface WeatherBadge {
   severe: boolean;
 }
 
-/** Радарын дээд мөрийн badge: «❄️ -26°C · Хүйтний эрэлт өндөр» / «🌨️ -12°C · Цасны эрэлт өндөр» / «-14°C». */
+/** Радарын дээд мөрийн badge: «-26°C · Хүйтний эрэлт өндөр» / «-12°C · Цасны эрэлт өндөр» / «-14°C». */
 export function weatherBadge(w: UbWeather | null | undefined): WeatherBadge | null {
   if (!w) return null;
-  if (isSevereCold(w.tempC)) return { text: `❄️ ${fmtTemp(w.tempC)} · Хүйтний эрэлт өндөр`, severe: true };
-  if (isSnowOrIce(w.weatherCode)) return { text: `🌨️ ${fmtTemp(w.tempC)} · Цасны эрэлт өндөр`, severe: true };
+  if (isSevereCold(w.tempC)) return { text: `${fmtTemp(w.tempC)} · Хүйтний эрэлт өндөр`, severe: true };
+  if (isSnowOrIce(w.weatherCode)) return { text: `${fmtTemp(w.tempC)} · Цасны эрэлт өндөр`, severe: true };
   return { text: fmtTemp(w.tempC), severe: false };
 }

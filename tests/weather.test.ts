@@ -49,8 +49,8 @@ describe('severeWeather', () => {
 
 describe('weatherBadge', () => {
   it('is loud when severe and subtle otherwise', () => {
-    expect(weatherBadge({ tempC: -26.2, weatherCode: 0, observedAt: null })).toEqual({ text: '❄️ -26°C · Хүйтний эрэлт өндөр', severe: true });
-    expect(weatherBadge({ tempC: -12, weatherCode: 73, observedAt: null })).toEqual({ text: '🌨️ -12°C · Цасны эрэлт өндөр', severe: true });
+    expect(weatherBadge({ tempC: -26.2, weatherCode: 0, observedAt: null })).toEqual({ text: '-26°C · Хүйтний эрэлт өндөр', severe: true });
+    expect(weatherBadge({ tempC: -12, weatherCode: 73, observedAt: null })).toEqual({ text: '-12°C · Цасны эрэлт өндөр', severe: true });
     expect(weatherBadge({ tempC: -14, weatherCode: 2, observedAt: null })).toEqual({ text: '-14°C', severe: false });
     expect(weatherBadge({ tempC: -0.2, weatherCode: 0, observedAt: null })?.text).toBe('0°C');
     expect(weatherBadge(null)).toBeNull();
