@@ -95,5 +95,5 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 3. `api/sync-tengis.ts`: robots.txt, ≤6 GET, хувийн замгүй, `[Tengis оношилгоо]`
 - [x] 4. `api/_sync.ts`: хуваалцсан эрх шалгалт / RPC; cron-д хоёр дахь мөр; `/admin`-д хоёр дахь карт
 - [x] 5. Тест, build, push
-- [ ] 6. Production deploy шалгах
+- [x] 6. Production deploy шалгах (READY, cron-ийн хоёр мөр хүлээн авагдсан)
 - [ ] 7. tengis.mn-ийн бодит бүтэцтэй тулгах (анхны синк оношилгоо буцаах магадлалтай)
