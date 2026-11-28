@@ -114,7 +114,7 @@ export interface ApiPath {
   dynamic: boolean;
 }
 
-const PATH_KEYWORDS = /event|home|banner|list|featured|category|public|\bv\d\b|api|show|schedule|performance|date|datx|hall|venue|location|place|w3w|what3words/i;
+const PATH_KEYWORDS = /event|home|banner|list|featured|category|public|\bv\d\b|api|show|schedule|performance|date|datx|hall|venue|location|place|w3w|what3words|upcoming|palace/i;
 /** Нэвтрэлт, төлбөр, хэрэглэгчийн өгөгдөлтэй холбоотой endpoint-уудад огт хүрэхгүй. */
 const PRIVATE = /login|logout|auth|token|otp|password|register|signup|sign-up|user|profile|account|order|payment|pay|cart|checkout|invoice|qpay|bank|wallet|seat|booking|purchase|refund|admin|staff|report|client|giftcard|gift|ticketpdf|pdf|upload|verify|sms|mail/i;
 const ASSET = /\.(?:js|css|png|jpe?g|svg|webp|gif|ico|woff2?|ttf|map|html?|mp4|webm)$/i;
@@ -160,7 +160,8 @@ export function joinUrl(base: string, path: string): string {
 function listScore(path: string): number {
   let s = 0;
   if (/event/i.test(path)) s += 4;
-  if (/ub_event|public|home|featured|upcoming|list|meta/i.test(path)) s += 3;
+  if (/upcoming/i.test(path)) s += 5;
+  if (/public|home|featured|list|meta/i.test(path)) s += 3;
   if (/show|schedule|performance/i.test(path)) s += 2;
   if (/banner|category|date/i.test(path)) s += 1;
   s -= path.split('/').filter(Boolean).length * 0.2;
@@ -170,10 +171,11 @@ function listScore(path: string): number {
 /** Жагсаалтын endpoint байж болох URL-уудыг магадлалаар эрэмбэлнэ. */
 export function buildListCandidates(bases: string[], paths: ApiPath[], cap = 20): string[] {
   const urls: { url: string; score: number }[] = [];
-  for (const p of paths) {
+  // Зөвхөн ID шаарддаггүй (статик) замууд — `…/d/${id}/` маягийн загварыг ID-гүйгээр асуухгүй.
+  for (const p of paths.filter((x) => !x.dynamic)) {
     for (const base of bases) {
       const url = joinUrl(base, p.path);
-      urls.push({ url, score: listScore(p.path) - (p.dynamic ? 1.5 : 0) + (/\/\/t?api/i.test(base) ? 0.5 : 0) });
+      urls.push({ url, score: listScore(p.path) + (/\/\/t?api/i.test(base) ? 0.5 : 0) });
     }
   }
   urls.sort((a, b) => b.score - a.score);
@@ -274,7 +276,7 @@ const isDateOnly = (v: unknown): v is string => typeof v === 'string' && /^\d{4}
 
 const START_KEYS = ['start_date', 'starts_at', 'start_at', 'start_datetime', 'start', 'startDate', 'startsAt', 'startAt', 'date', 'event_date', 'eventDate', 'begin_date', 'datetime', 'date_time', 'show_date', 'when', 'start_time'];
 const TIME_KEYS = ['start_time', 'time', 'startTime', 'event_time', 'begin_time', 'show_time'];
-const SESSION_KEYS = ['eventdates', 'event_dates', 'eventDates', 'dates', 'sessions', 'schedules', 'schedule', 'times', 'shows', 'performances', 'showtimes', 'event_times', 'eventdate_set', 'date_list'];
+const SESSION_KEYS = ['eventdates', 'event_dates', 'eventDates', 'dates', 'sessions', 'schedules', 'schedule', 'times', 'shows', 'performances', 'showtimes', 'event_times', 'eventdate_set', 'date_list', 'eds'];
 
 function startsOf(o: Json): string[] {
   const out: string[] = [];
@@ -650,28 +652,85 @@ const idStr = (v: unknown): string | null => (typeof v === 'number' || (typeof v
  * үзвэрийн өдрийн ID (`d:…`)-аар нь газрын зураглал үүсгэнэ.
  */
 export function collectVenueHints(json: unknown, into: Map<string, VenueHint>): number {
-  const list = findObjectArray(json) ?? (isObj(json) ? [json] : []);
   let added = 0;
-  for (const o of list.slice(0, 2000)) {
+  const put = (key: string, hint: VenueHint) => {
+    if (!into.has(key)) {
+      into.set(key, hint);
+      added++;
+    }
+  };
+  for (const { obj: o, key } of objectEntries(json)) {
     const hint = hintOf(o);
     if (!hint) continue;
-    const keys: string[] = [];
-    const own = idStr(pick(o, ID_KEYS));
+    const own = idStr(pick(o, ID_KEYS)) ?? key;
     const parent = idStr(isObj(o.event) ? pick(o.event, ID_KEYS) : (o.event ?? o.event_id ?? o.eventId));
-    if (parent) keys.push(`e:${parent}`);
-    if (own) keys.push(looksLikeEvent(o) && !parent ? `e:${own}` : `d:${own}`);
+    if (parent) put(`e:${parent}`, hint);
+    if (own) {
+      if (looksLikeEvent(o) && !parent) put(`e:${own}`, hint);
+      else {
+        put(`d:${own}`, hint);
+        // ID нь эвентийнх үү, үзвэрийн өдрийнх үү тодорхойгүй (зөвхөн ID-аар түлхүүрлэсэн map) — сүүлчийн оролдлогод.
+        if (!parent) put(`x:${own}`, hint);
+      }
+    }
     for (const k of SESSION_KEYS) {
       const arr = o[k];
-      if (Array.isArray(arr)) for (const el of arr) if (isObj(el) && idStr(el.id)) keys.push(`d:${idStr(el.id)}`);
-    }
-    for (const key of keys) {
-      if (!into.has(key)) {
-        into.set(key, hint);
-        added++;
-      }
+      if (Array.isArray(arr)) for (const el of arr) if (isObj(el) && idStr(el.id)) put(`d:${idStr(el.id)}`, hint);
     }
   }
   return added;
+}
+
+/**
+ * JSON доторх бүх объектыг (массивын элемент болон `{ "3369": {...} }` маягийн ID-аар түлхүүрлэсэн
+ * map-ийн утгууд) 4 түвшин хүртэл түүнэ. Map-ийн хувьд түлхүүрийг нь ID болгон дагалдуулна.
+ */
+export function objectEntries(json: unknown, cap = 4000): { obj: Json; key: string | null }[] {
+  const out: { obj: Json; key: string | null }[] = [];
+  const walk = (node: unknown, depth: number, key: string | null) => {
+    if (out.length >= cap || depth > 4) return;
+    if (Array.isArray(node)) {
+      for (const el of node) if (isObj(el)) walk(el, depth, null);
+      return;
+    }
+    if (!isObj(node)) return;
+    const keys = Object.keys(node);
+    const idKeyed = keys.length > 0 && keys.every((k) => /^\d{1,9}$/.test(k)) && keys.some((k) => isObj(node[k]) || Array.isArray(node[k]));
+    if (idKeyed) {
+      for (const k of keys) {
+        const v = node[k];
+        if (isObj(v)) walk(v, depth + 1, k);
+        else if (Array.isArray(v)) for (const el of v) if (isObj(el)) walk(el, depth + 1, k);
+      }
+      return;
+    }
+    if (depth > 0 || key !== null || keys.some((k) => ID_KEYS.includes(k))) out.push({ obj: node, key });
+    for (const k of keys) {
+      const v = node[k];
+      if (Array.isArray(v) || isObj(v)) {
+        // Эвентийн өөрийнх нь үзвэрийн өдрүүд рүү орохгүй — тэдгээрийг дээр `d:`-ээр бүртгэнэ.
+        if (SESSION_KEYS.includes(k) && looksLikeEvent(node)) continue;
+        walk(v, depth + 1, null);
+      }
+    }
+  };
+  walk(json, 0, null);
+  return out;
+}
+
+/** Хариун доторх БҮХ эвент шиг объектыг (хэд хэдэн ангиллын массивт тархсан байсан ч) ID-аар давхардалгүй. */
+export function findEventItems(json: unknown): Json[] {
+  const seen = new Set<string>();
+  const out: Json[] = [];
+  for (const { obj, key } of objectEntries(json)) {
+    if (!looksLikeEvent(obj) && !(key && pick(obj, TITLE_KEYS) !== undefined)) continue;
+    const item = pick(obj, ID_KEYS) === undefined && key ? { ...obj, id: key } : obj;
+    const id = idStr(pick(item, ID_KEYS));
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(item);
+  }
+  return out;
 }
 
 /** Нэг объект / массив хариунаас эхний байршлын мэдээллийг авна (per-event endpoint-д). */
@@ -711,12 +770,14 @@ export const hasVenue = (item: Json): boolean => {
 export function buildSecondaryTemplates(bases: string[], paths: ApiPath[], exclude: string | null, cap = 12): string[] {
   const score = (p: string) => {
     let s = 0;
+    if (/upcoming/i.test(p)) s += 6;
     if (/date|datx|eventdate/i.test(p)) s += 4;
     if (/venue|location|hall|place|map|w3w|what3words/i.test(p)) s += 4;
     if (/event/i.test(p)) s += 2;
     return s;
   };
-  const dyn = paths.filter((p) => p.dynamic && score(p.path) > 0).sort((a, b) => score(b.path) - score(a.path));
+  // Зөвхөн `event` гэсэн үгтэй (эвентийн өөрийнх нь дэлгэрэнгүй) замыг байршлын эх сурвалж гэж үзэхгүй.
+  const dyn = paths.filter((p) => p.dynamic && score(p.path) > 2).sort((a, b) => score(b.path) - score(a.path));
   const out: string[] = [];
   for (const p of dyn) for (const base of bases) out.push(joinUrl(base, p.path));
   const norm = (u: string) => u.replace(/\/+$/, '');
@@ -726,6 +787,88 @@ export function buildSecondaryTemplates(bases: string[], paths: ApiPath[], exclu
 /** Загвар + ID → URL. `…?event=` маягийн query загварт шууд залгана, бусад үед `/id/`. */
 export function templateUrl(template: string, id: string): string {
   return /[?&][A-Za-z0-9_]+=$/.test(template) ? `${template}${encodeURIComponent(id)}` : `${template.replace(/\/+$/, '')}/${encodeURIComponent(id)}/`;
+}
+
+// ---------------------------------------------------------------------------
+// home-shared / home-route chunk: нүүр хуудасны өгөгдлийн эх сурвалж
+// ---------------------------------------------------------------------------
+
+const STATIC_ASSET = /\.(?:js|mjs|css|png|jpe?g|svg|webp|avif|gif|ico|woff2?|ttf|otf|eot|map|mp4|webm|mp3|html?)(?:[?#]|$)/i;
+
+/**
+ * home chunk-ийн кодоос нийтийн өгөгдлийн URL-уудыг (бүтэн URL, `.json`, `fetch(`, `upcoming_v3`,
+ * `files/`, `media/`) түүж бүтэн хаяг болгоно. Зөвхөн ticket.mn / germedia.uk хост, хувийн замгүй,
+ * ID шаарддаг (`${…}`) загваргүй.
+ */
+export function extractDataUrls(js: string, chunkUrl: string, allJs = js, cap = 8): string[] {
+  const out: string[] = [];
+  const cut = chunkUrl.lastIndexOf('/assets/');
+  const cdnRoot = cut >= 0 ? chunkUrl.slice(0, cut + 1) : null;
+  const add = (u: string) => {
+    const url = unescapeJs(u).replace(/[),;]+$/, '');
+    if (!isAssetHost(url) || STATIC_ASSET.test(url) || PRIVATE.test(new URL(url).pathname)) return;
+    if (!out.includes(url)) out.push(url);
+  };
+  const resolve = (raw: string) => {
+    let ok = true;
+    const value = raw.replace(/\$\{([A-Za-z_$][\w$]*)\}/g, (_, v: string) => {
+      const r = resolveVar(allJs, v);
+      if (r === null) ok = false;
+      return r ?? '';
+    });
+    if (!ok || value.includes('${')) return;
+    if (/^https?:\/\//.test(value)) add(value);
+    else if (value.startsWith('/')) add(`${SITE}${value}`);
+    else {
+      add(`${SITE}/${value}`);
+      if (cdnRoot && /\.json(?:[?#]|$)|^(?:files|media|data|static)\//i.test(value)) add(`${cdnRoot}${value}`);
+    }
+  };
+
+  let m: RegExpExecArray | null;
+  // fetch("…") / fetch(`${X}…`)
+  const fetchRe = /\bfetch\(\s*["'`]([^"'`]{2,200})["'`]/g;
+  while ((m = fetchRe.exec(js))) resolve(m[1]);
+  // .json, upcoming_v3, files/, media/ агуулсан string literal-ууд
+  const strRe = /["'`]([^"'`\s]{3,200})["'`]/g;
+  while ((m = strRe.exec(js))) {
+    const v = m[1];
+    if (/\.json(?:[?#]|$)|upcoming|(?:^|\/)(?:files|media)\//i.test(v) || /^https?:\/\/[^/]*(?:ticket\.mn|germedia\.uk)\//i.test(v)) resolve(v);
+  }
+  return out.slice(0, cap);
+}
+
+/** `palace:E==null…` / `palace:b?.palace`-ийн ӨМНӨХ кодыг авна — `E`, `b` хаанаас ирж буйг харахын тулд. */
+export function palaceContextSnippets(js: string, before = 600, max = 2): string[] {
+  const out: string[] = [];
+  const seenVars = new Set<string>();
+  const re = /palace\s*:\s*([A-Za-z_$][\w$]*)\s*(?:==\s*null|\?\.)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(js)) && out.length < max) {
+    if (seenVars.has(m[1])) continue;
+    seenVars.add(m[1]);
+    out.push(js.slice(Math.max(0, m.index - before), m.index + 40).replace(/\s+/g, ' '));
+  }
+  return out;
+}
+
+/** home chunk доторх өгөгдлийн эх сурвалжтай холбоотой бүх string: `.json`, `upcoming_v3`, `files/`, `fetch(`, API зам. */
+export function homeDataStrings(js: string, cap = 40): string[] {
+  const out: string[] = [];
+  const push = (v: string) => {
+    if (!out.includes(v) && out.length < cap) out.push(v);
+  };
+  let m: RegExpExecArray | null;
+  const fetchRe = /\bfetch\(\s*([^)]{1,120})\)/g;
+  while ((m = fetchRe.exec(js))) push(`fetch(${m[1].replace(/\s+/g, ' ')})`);
+  const strRe = /["'`]([^"'`\s]{3,160})["'`]/g;
+  while ((m = strRe.exec(js))) {
+    const v = m[1];
+    if (STATIC_ASSET.test(v) && !/\.json/i.test(v)) continue;
+    if (/\.json(?:[?#]|$)|upcoming|(?:^|\/)(?:files|media)\/|^https?:\/\/[^/]*(?:ticket\.mn|germedia\.uk)/i.test(v)) push(v);
+  }
+  for (const p of extractApiPaths(js)) push(`${p.path}${p.dynamic ? '${…}' : ''}`);
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -846,17 +989,15 @@ export function formatVenueSourceDiagnostic(d: { header: string; probes: Probe[]
 export const HIGH_SIGNAL_HOSTS = ['https://ticket.mn', 'https://tapi0.ticket.mn'];
 
 /**
- * Bundle-ийн `paths`-д байсан ч урьд нь `/v1`-гүйгээр, сайтын origin дээр туршигдаагүй замууд.
- * (Өмнө туршсан `/v1/ub_event`, `/v1/event/date|datx`, `/meta/*` бүгд 404, `/v1/edtd`, `/v1/event/ula`
- *  401 буцаасан тул дахин асуухгүй.)
+ * ticket.mn-ийн index-*.js дэх `getMaplessDrf: query: t => \`upcoming_v3/d/${t}/\`` тодорхойлолтоос.
+ * (Өмнө туршсан `api/show`, `event/date|datx`, `api/halls`, `/v1/ub_event`, `/meta/*` бүгд 404/401 —
+ *  дахин асуухгүй.)
  */
-const HIGH_SIGNAL_LIST_URLS = ['https://ticket.mn/api/show/', 'https://ticket.mn/api/halls/'];
+const HIGH_SIGNAL_LIST_URLS = ['https://ticket.mn/v1/upcoming_v3/'];
 
-/** Загвар бүрийг аль ID-аар (эвент / үзвэрийн өдөр) туршихыг дарааллаар нь. */
+/** Загвар бүрийг аль ID-аар (үзвэрийн өдөр / эвент) туршихыг дарааллаар нь. */
 const HIGH_SIGNAL_DETAIL: { tpl: string; by: ('date' | 'event')[] }[] = [
-  { tpl: 'https://ticket.mn/api/show/', by: ['event', 'date'] },
-  { tpl: 'https://ticket.mn/event/date/', by: ['event', 'date'] },
-  { tpl: 'https://ticket.mn/event/datx/', by: ['event', 'date'] },
+  { tpl: 'https://ticket.mn/v1/upcoming_v3/d/', by: ['date', 'event'] },
 ];
 
 export function buildHighSignalList(): string[] {

@@ -134,3 +134,15 @@
   - `event-*`, `eventdate-*`, `home-*`: «Хаана», «Байршил» (мөн `Х…` escape хэлбэр), `what3words`, `w3w`, `google.com/maps`, `…Query(` орчмын ~220 тэмдэгт.
   - Хэсэг бүрээс ээлжлэн нэмж хязгаарыг дүүргэнэ.
 - Тест 109/109, build алдаагүй.
+
+## Ticket.mn — `palace` / `map_url` ба `upcoming_v3`
+- Эх кодын оношилгооноос (хэрэглэгч): home chunk эвентийг `{...iE(g), eds: w, prices: P, palace: b?.palace, palace_en: b?.palace_en, w3w: b?.w3w, map_url: b?.map_url}` гэж угсардаг; `index-*.js`-д `getMaplessDrf: query: t => \`upcoming_v3/d/${t}/\``.
+- Хассан (404 байсан): `api/show/`, `api/halls/` жагсаалт, `event/date/`, `event/datx/`. Мөн ID шаарддаг загварыг ID-гүйгээр «жагсаалт» болгон асуудаг байсныг зогсоов; эвентийн өөрийнх нь дэлгэрэнгүй замыг байршлын эх сурвалж гэж дахин асуухгүй.
+- Эх сурвалжийн дараалал:
+  1. `https://ticket.mn/v1/upcoming_v3/` + тайлагдсан baseUrl бүр дээрх `upcoming_v3/`.
+  2. home-shared / home-route chunk-ийн кодоос уншсан өгөгдлийн URL-ууд (`fetch(…)`, `.json`, `upcoming`, `files/`, `media/`; `${Var}`-г хувьсагчийн утгаар орлуулна) — зөвхөн `*.ticket.mn` / `*.germedia.uk`, хувийн замгүй, ≤8.
+  3. Эдгээр нь ≥20 огноотой эвент өгвөл sitemap + эвент тус бүрийн дуудлага хийхгүй (анхдагч эх сурвалж). Үгүй бол өмнөх шиг sitemap-ийн шинэ ID-уудаар нөхнө.
+  4. Байршилгүй үлдсэн эвентэд `upcoming_v3/d/{eventdate_id}/`, дараа нь `{event_id}`.
+- Mapper: `palace`, `palace_en` → лавлахтай тулгана; `map_url` (Google Maps / My Maps `ll=`, `q=`, `@`, `!3d!4d`) → координат; `eds` → үзвэрийн өдрүүд. Тусдаа `{ "14052": {palace…} }` маягийн ID-аар түлхүүрлэсэн map-ийг эвент / үзвэрийн өдрийн ID-аар нэгтгэнэ. `w3w`-г координат болгохгүй (what3words API шаардана).
+- Оношилгоо `[Байршлын схем — palace эх сурвалж]` (зөвхөн байршилгүй эвент үлдвэл): `palace:b==null…`-ийн ӨМНӨХ 600 тэмдэгт (хувьсагч бүрээр), home chunk-ийн өгөгдлийн бүх string, зөвхөн шинэ URL + `upcoming_v3` оролдлогуудын мөр.
+- Тест 117/117, build алдаагүй. `upcoming_v3` болон home dataset-ийн бодит хариуг хараагүй хэвээр.

@@ -7,6 +7,11 @@ import {
   extractRtkStrings,
   cyrillicEither,
   extractCodeSnippets,
+  extractDataUrls,
+  findEventItems,
+  homeDataStrings,
+  objectEntries,
+  palaceContextSnippets,
   findVenueRef,
   formatVenueSourceDiagnostic,
   indexSourceSections,
@@ -80,8 +85,8 @@ describe('bundle → base URLs and endpoints', () => {
     const paths = extractApiPaths(`${INDEX_JS}\n${HOME_JS}`);
     const list = buildListCandidates(bases, paths, 6);
     expect(list).toHaveLength(6);
-    expect(list.every((u) => /event/.test(u))).toBe(true);
-    expect(list[0]).toMatch(/tapi\d\.ticket\.mn/);
+    expect(list[0]).toMatch(/tapi\d\.ticket\.mn\/(?:v1\/)?event\/$/);
+    expect(list.join(' ')).not.toMatch(/login|order/);
     expect(buildDetailTemplates(bases, paths)).toContain('https://tapi0.ticket.mn/event/');
   });
 });
@@ -446,24 +451,23 @@ describe('joinUrl never duplicates a version or shared segment', () => {
 });
 
 describe('high-signal endpoints', () => {
-  it('probes only the root api/show and api/halls lists (earlier guesses returned 404/401)', () => {
-    const list = buildHighSignalList();
-    expect(list).toEqual(['https://ticket.mn/api/show/', 'https://ticket.mn/api/halls/']);
+  it('probes only upcoming_v3 (every earlier guess returned 404/401)', () => {
+    expect(buildHighSignalList()).toEqual(['https://ticket.mn/v1/upcoming_v3/']);
   });
 
-  it('builds per-event and per-date attempts on the site origin without /v1', () => {
+  it('builds upcoming_v3/d attempts by eventdate id first, then event id', () => {
     const urls = buildVenueAttempts('3367', '14052').map((a) => `${a.url} ${a.by}`);
-    expect(urls).toEqual([
-      'https://ticket.mn/api/show/3367/ event',
-      'https://ticket.mn/api/show/14052/ date',
-      'https://ticket.mn/event/date/3367/ event',
-      'https://ticket.mn/event/date/14052/ date',
-      'https://ticket.mn/event/datx/3367/ event',
-      'https://ticket.mn/event/datx/14052/ date',
-    ]);
-    const all = buildVenueAttempts('3367', '14052', ['https://ticket.mn/v1/other/']).map((a) => a.url);
-    expect(all.join(' ')).not.toMatch(/ub_event|meta\/|edtd|\/ula\//);
-    expect(buildVenueAttempts('3367', null).every((a) => a.by === 'event')).toBe(true);
+    expect(urls).toEqual(['https://ticket.mn/v1/upcoming_v3/d/14052/ date', 'https://ticket.mn/v1/upcoming_v3/d/3367/ event']);
+    const all = buildVenueAttempts('3367', '14052', ['https://tapi0.ticket.mn/upcoming_v3/d/']).map((a) => a.url);
+    expect(all).toContain('https://tapi0.ticket.mn/upcoming_v3/d/14052/');
+    expect(all.join(' ')).not.toMatch(/api\/show|event\/date|event\/datx|ub_event|meta\/|edtd|\/ula\//);
+    expect(buildVenueAttempts('3367', null)).toHaveLength(1);
+  });
+
+  it('extracts the upcoming_v3 RTK path as a dynamic template', () => {
+    const paths = extractApiPaths('getMaplessDrf:e.query({query:t=>`upcoming_v3/d/${t}/`}),list:e.query({query:()=>"upcoming_v3/"})');
+    expect(paths).toEqual(expect.arrayContaining([{ path: 'upcoming_v3/d/', dynamic: true }]));
+    expect(buildSecondaryTemplates(['https://ticket.mn/v1'], paths, null)[0]).toBe('https://ticket.mn/v1/upcoming_v3/d/');
   });
 
   it('skips staff/report/client/giftcard/ticketpdf paths', () => {
@@ -568,5 +572,93 @@ describe('source snippets', () => {
     const big = formatVenueSourceDiagnostic({ header: 'h', probes: [], sections: [{ title: 't', snippets: Array.from({ length: 40 }, () => 'z'.repeat(250)) }] });
     expect(big.length).toBeLessThanOrEqual(3800);
     expect(big.length).toBeGreaterThan(3300);
+  });
+});
+
+describe('homepage dataset: palace / palace_en / w3w / map_url', () => {
+  const NOW = Date.parse('2026-11-27T12:00:00+08:00');
+
+  it('maps palace and reads coordinates from map_url', () => {
+    const { rows } = mapJsonEvent(
+      {
+        id: 3367,
+        name: 'МУБИС-ийн тоглолт',
+        palace: 'МУБИС 9 БАЙР',
+        palace_en: 'MNUE Building 9',
+        w3w: 'apple.banana.cherry',
+        map_url: 'https://www.google.com/maps/d/embed?mid=1abc&ll=47.9215,106.9255&z=17',
+        duration: 2,
+        duration_by: 'цаг',
+        eds: [{ id: 14052, date: '2026-11-28T19:00:00+08:00' }],
+      },
+      NOW,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ venue: 'МУБИС', lat: 47.9212, lng: 106.9261, crowd_estimate: 300, needs_review: false, duration_minutes: 120 });
+  });
+
+  it('keeps an unknown palace name but places it with map_url coordinates', () => {
+    const { rows } = mapJsonEvent(
+      { id: 1, name: 'x', palace: 'Шинэ соёлын ордон', map_url: 'https://www.google.com/maps?q=47.9050,106.9301', eventdates: [{ id: 2, date: '2026-12-01 19:00' }] },
+      NOW,
+    );
+    expect(rows[0]).toMatchObject({ venue: 'Шинэ соёлын ордон', lat: 47.905, lng: 106.9301, needs_review: false });
+  });
+
+  it('matches palace_en when the Mongolian name is not in the directory', () => {
+    expect(resolveVenue({ id: 1, name: 'x', palace: 'Төв талбайн тайз', palace_en: 'UB Palace' }).known?.name).toBe('UB Palace');
+  });
+
+  it('joins a separate id-keyed palace map onto events by eventdate or event id', () => {
+    const hints = new Map();
+    collectVenueHints({ eds: { '14052': { palace: 'Монгол бөхийн өргөө', w3w: 'a.b.c' }, '14060': { palace: 'UB Palace' } }, meta: { '3369': { palace: 'УДЭТ', map_url: null } } }, hints);
+    expect(hints.get('d:14052')?.name).toBe('Монгол бөхийн өргөө');
+    expect(hints.get('x:14060')?.name).toBe('UB Palace');
+    expect(hints.get('x:3369')?.name).toBe('УДЭТ');
+    const item: Record<string, unknown> = { id: 3353, name: 'Барилдаан', eventdates: [{ id: 14052, date: '2026-11-28T13:00:00+08:00' }] };
+    applyVenueHint(item, hints.get('d:14052'));
+    expect(mapJsonEvent(item, NOW).rows[0]).toMatchObject({ venue: 'Монгол бөхийн өргөө', needs_review: false });
+  });
+
+  it('finds events spread over several arrays and id-keyed maps', () => {
+    const items = findEventItems({
+      featured: [{ id: 1, name: 'A' }],
+      categories: [{ title_x: 'Концерт', events: [{ id: 2, name: 'B' }, { id: 1, name: 'A' }] }],
+      byId: { '7': { name: 'C', palace: 'UB Palace' } },
+    });
+    expect(items.map((i) => String(i.id)).sort()).toEqual(['1', '2', '7']);
+    expect(objectEntries({ a: [{ id: 1 }], b: { '5': { x: 1 } } }).map((e) => e.key ?? String(e.obj.id))).toEqual(['1', '5']);
+  });
+});
+
+describe('home chunk data sources', () => {
+  const CHUNK = 'https://cdna.germedia.uk/front_v3/abc/assets/home-shared-X1.js';
+  const js = `const Dt="https://cdna.germedia.uk/front_v3/data/",u=await fetch(\`\${Dt}upcoming.json\`),v=await fetch("/v1/upcoming_v3/");
+    const p="files/home/palaces.json",i="https://cdna.germedia.uk/front_v3/img/logo.png",o=fetch(\`/v1/order/\${id}/\`),q=t=>\`upcoming_v3/d/\${t}/\`;
+    return{...iE(g),eds:w,prices:P,palace:b==null?void 0:b.palace,palace_en:b==null?void 0:b.palace_en,w3w:b==null?void 0:b.w3w,map_url:b==null?void 0:b.map_url}`;
+
+  it('extracts fetchable data URLs on ticket.mn / germedia.uk only', () => {
+    const urls = extractDataUrls(js, CHUNK);
+    expect(urls).toEqual(
+      expect.arrayContaining([
+        'https://cdna.germedia.uk/front_v3/data/upcoming.json',
+        'https://ticket.mn/v1/upcoming_v3/',
+        'https://ticket.mn/files/home/palaces.json',
+        'https://cdna.germedia.uk/front_v3/abc/files/home/palaces.json',
+      ]),
+    );
+    const joined = urls.join(' ');
+    expect(joined).not.toMatch(/logo\.png|order|\$\{/);
+    expect(extractDataUrls('fetch("https://evil.example.com/data.json")', CHUNK)).toEqual([]);
+  });
+
+  it('shows the code before the palace assignment and lists data strings', () => {
+    const [ctx] = palaceContextSnippets(js);
+    expect(ctx).toContain('fetch(`${Dt}upcoming.json`)');
+    expect(ctx.endsWith('palace:b==null?void 0:b.palace,palace_en:b==null') || ctx.includes('palace:b==null')).toBe(true);
+    expect(palaceContextSnippets('x={palace:E?.palace};y={palace:b?.palace};z={palace:E?.palace}')).toHaveLength(2);
+    const strings = homeDataStrings(js);
+    expect(strings).toEqual(expect.arrayContaining(['fetch(`${Dt}upcoming.json`)', 'files/home/palaces.json', 'upcoming_v3/d/${…}']));
+    expect(strings.join(' ')).not.toContain('logo.png');
   });
 });

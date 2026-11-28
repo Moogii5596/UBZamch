@@ -27,16 +27,17 @@ import {
   extractApiPaths,
   extractBaseUrls,
   extractChunkRefs,
+  extractDataUrls,
   extractSitemapEventIds,
-  findEventArray,
+  findEventItems,
   findEventObject,
-  findObjectArray,
   findVenueRef,
   firstVenueHint,
   formatApiDiagnostic,
   formatVenueSourceDiagnostic,
-  indexSourceSections,
-  venueSourceSections,
+  homeDataStrings,
+  joinUrl,
+  palaceContextSnippets,
   hasVenue,
   isAssetHost,
   isTicketHost,
@@ -322,9 +323,13 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   const refCache = new Map<string, VenueHint | null>();
 
   // 4) Жагсаалтын endpoint-ууд: эвент + (байвал) байршлыг нэг дор авна.
-  //    Оношилгоогоор илэрсэн high-signal endpoint-ууд түрүүнд, дараа нь bundle-аас олдсон бусад нь.
-  const highList = buildHighSignalList();
-  const candidates = [...new Set([...highList, ...buildListCandidates(bases, paths, MAX_LIST_PROBES)])].slice(0, highList.length + 10);
+  //    Эхлээд ticket.mn-ийн өөрийн кодоос уншсан эх сурвалжууд: `upcoming_v3` (index-ийн RTK
+  //    тодорхойлолт) болон home-shared / home-route chunk-ийн татдаг өгөгдлийн URL-ууд
+  //    (`palace`, `w3w`, `map_url` тэндээс ирдэг). Дараа нь bundle-аас олдсон цөөн жагсаалтын зам.
+  const homeChunks = [...bundles, ...lazy].filter((b) => /\/home[-.]/i.test(b.url) && b.text);
+  const dataUrls = [...new Set(homeChunks.flatMap((b) => extractDataUrls(b.text, b.url, allJs)))].slice(0, 8);
+  const highList = [...new Set([...buildHighSignalList(), ...bases.map((b) => joinUrl(b, 'upcoming_v3/')), ...dataUrls])];
+  const candidates = [...new Set([...highList, ...buildListCandidates(bases, paths, MAX_LIST_PROBES)])].slice(0, highList.length + 6);
   await pool(candidates, CONCURRENCY + 1, async (url) => {
     if (timeLeft() < 22_000) return;
     const r = await fetchJson(url, 6500);
@@ -334,19 +339,8 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     out.fetched++;
     probe.keys = Array.isArray(r.json) ? ['(array)'] : typeof r.json === 'object' && r.json ? Object.keys(r.json) : [typeof r.json];
     probe.venues = collectVenueHints(r.json, venueHints);
-    if (/\/halls\/?$/i.test(url)) {
-      // Танхимын жагсаалт: ID-аар нь урьдчилан санаж, дараа нь `hall: 12` маягийн лавлагааг шууд тайлна.
-      const halls = findObjectArray(r.json) ?? [];
-      for (const h of halls) {
-        const id = typeof h.id === 'number' || typeof h.id === 'string' ? String(h.id) : null;
-        const hint = id ? venueObjectHint(h) : null;
-        if (id && hint) refCache.set(id, hint);
-      }
-      probe.items = halls.length;
-      probe.sample = compactSample(halls[0] ?? r.json, 300);
-      return;
-    }
-    const items = findEventArray(r.json);
+    const found = findEventItems(r.json);
+    const items = found.length > 0 ? found : null;
     if (!items) {
       probe.sample = compactSample(Array.isArray(r.json) ? r.json[0] : r.json, 300);
       return;
@@ -369,7 +363,10 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   const lacking = [...raw.entries()].filter(([, item]) => collectStarts(item).length === 0).map(([id]) => id);
   // Жагсаалт олон жилийн эвент агуулж болох тул шинэ (том ID) эвентүүдийг түрүүлнэ.
   const newestFirst = (a: string, b: string) => (Number(b) || 0) - (Number(a) || 0);
-  const detailIds = [...new Set([...lacking.sort(newestFirst), ...(raw.size === 0 ? sitemapIds : [])])].slice(0, MAX_EVENTS);
+  // Жагсаалт хангалттай (≥20 огноотой эвент) бол sitemap-аар нэмж хайхгүй — хүсэлт хэмнэнэ.
+  const dated = [...raw.values()].filter((item) => collectStarts(item).length > 0).length;
+  const extraIds = dated >= 20 ? [] : sitemapIds.filter((id) => !raw.has(id));
+  const detailIds = [...new Set([...lacking.sort(newestFirst), ...extraIds])].slice(0, MAX_EVENTS);
   let mainTemplate: string | null = null;
   if (detailIds.length > 0 && timeLeft() > 18_000) {
     for (const tpl of buildDetailTemplates(bases, paths)) {
@@ -413,7 +410,11 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   const applyHints = () => {
     for (const [id, item] of raw) {
       if (hasVenue(item)) continue;
-      const hint = venueHints.get(`e:${id}`) ?? sessionIds(item).map((d) => venueHints.get(`d:${d}`)).find(Boolean);
+      const hint =
+        venueHints.get(`e:${id}`) ??
+        sessionIds(item).map((d) => venueHints.get(`d:${d}`)).find(Boolean) ??
+        venueHints.get(`x:${id}`) ??
+        sessionIds(item).map((d) => venueHints.get(`x:${d}`)).find(Boolean);
       if (hint) applyVenueHint(item, hint);
     }
   };
@@ -522,19 +523,19 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     const review = out.rows.filter((r) => r.needs_review);
     if (review.length) {
       out.notes.push(`Байршил шалгах (${review.length}/${out.rows.length}): ${[...new Set(review.map((r) => r.venue))].slice(0, 8).join(', ')}`);
-      // Байршил олдоогүй: таамаглахын оронд шинэ оролдлогуудын үр дүн + ticket.mn-ийн өөрийн
-      // bundle-ийн яг эх кодыг (baseUrl, RTK endpoint-ууд, «Хаана»-г зурдаг хэсэг) харуулна.
+      // Байршил бүрэн тайлагдаагүй: home chunk нь `palace: b?.palace, w3w: b?.w3w, map_url: b?.map_url`
+      // гэж угсардаг тул (a) тэр мөрийн ӨМНӨХ 600 тэмдэгт (b нь хаанаас ирдгийг харах), (b) home chunk
+      // доторх өгөгдлийн бүх string, (c) зөвхөн шинээр олдсон URL + upcoming_v3 оролдлогуудыг харуулна.
       const highSet = new Set(highList);
-      const all = [...bundles, ...lazy];
-      const textOf = (re: RegExp) => all.filter((b) => re.test(b.url)).map((b) => b.text).join('\n');
+      const homeJs = homeChunks.map((b) => b.text).join('\n');
       const sampleNote = unresolvedSample ? `жишээ эвент id=${String(unresolvedSample.id ?? '?')}, eventdate id=${sessionIds(unresolvedSample)[0] ?? '?'}` : '';
+      const strings = homeDataStrings(homeJs);
       out.diagnostic = formatVenueSourceDiagnostic({
-        header: `[Байршлын схем — эх код] ${sampleNote} | baseUrl: ${foundBases.map((b) => b.replace(/^https?:\/\//, '')).join(', ') || 'тайлагдсангүй'}`,
-        probes: [...probes.filter((p) => highSet.has(p.url)), ...venueProbes.filter((p) => !/\/v\d+\//.test(p.url) || p.status === 200)],
+        header: `[Байршлын схем — palace эх сурвалж] ${sampleNote} | baseUrl: ${foundBases.map((b) => b.replace(/^https?:\/\//, '')).join(', ') || 'тайлагдсангүй'} | home chunks: ${homeChunks.map((b) => b.url.split('/').pop()).join(', ') || 'олдсонгүй'}`,
+        probes: [...probes.filter((p) => highSet.has(p.url)), ...venueProbes],
         sections: [
-          ...indexSourceSections(textOf(/\/index[-.]/i)),
-          ...venueSourceSections('event/eventdate', textOf(/\/(?:event|eventdate)[-.]/i)),
-          ...venueSourceSections('home', textOf(/\/home[-.]/i)),
+          { title: 'home: palace-ийн өмнөх 600 тэмдэгт', snippets: palaceContextSnippets(homeJs) },
+          { title: 'home: .json / upcoming / files / fetch( / API зам', snippets: strings.length ? [strings.join(' ; ').slice(0, 750)] : [] },
         ],
       });
     }
