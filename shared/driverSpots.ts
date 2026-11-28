@@ -13,6 +13,15 @@ export const SPOT_CATEGORY_META: Record<SpotCategory, { emoji: string; label: st
   food_coffee: { emoji: '🍲', label: 'Хоол / Кофе', chip: '🍲 Хоол/Кофе', defaultName: '24ц Хоол, кофе', color: '#FBBF24' },
 };
 
+/** Өөрийн логотой сүлжээ: нэрийн эхлэл → `public/brands/`-ийн зураг. */
+const BRAND_LOGOS: { prefix: string; logo: string }[] = [{ prefix: 'шөлөндө', logo: '/brands/shulundu.png' }];
+
+/** Цэгийн брэндийн логоны зам (байвал) — газрын зургийн цэг, картад emoji-гийн оронд харагдана. */
+export function spotLogo(name: string): string | null {
+  const n = name.trim().toLowerCase();
+  return BRAND_LOGOS.find((b) => n.startsWith(b.prefix))?.logo ?? null;
+}
+
 export interface DriverSpot {
   id: string;
   category: SpotCategory;

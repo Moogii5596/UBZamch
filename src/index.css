@@ -364,3 +364,20 @@ button {
 .ubz-util-warning i {
   background: #ef4444;
 }
+/* Брэндийн логотой цэг (Шөлөндө): дугуй зураг, emoji-гүй. */
+.ubz-util-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: #fff;
+  border-color: #fff;
+}
+.leaflet-container .ubz-util-logo img {
+  /* Leaflet marker-pane доторх зурагт `width: auto` тулгадаг тул хэмжээг тодорхой заана. */
+  width: 36px !important;
+  height: 36px !important;
+  max-width: 36px !important;
+  border-radius: 9999px;
+  display: block;
+  pointer-events: none;
+}

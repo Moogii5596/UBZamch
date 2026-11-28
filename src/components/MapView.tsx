@@ -147,20 +147,22 @@ export interface UtilityMarker {
   lat: number;
   lng: number;
   emoji: string;
+  /** Брэндийн логоны зам — байвал emoji-гийн оронд харагдана. */
+  logo: string | null;
   color: string;
   /** ok = ногоон цэг · warning = хаалттай байж магадгүй · provisional = тэмдэггүй */
   status: 'ok' | 'warning' | 'provisional';
 }
 
 function utilityIcon(u: UtilityMarker, selected: boolean): L.DivIcon {
-  const key = `util|${u.emoji}|${u.status}|${selected}`;
+  const key = `util|${u.logo ?? u.emoji}|${u.status}|${selected}`;
   let icon = iconCache.get(key);
   if (!icon) {
     icon = L.divIcon({
       className: '',
-      html: `<div class="ubz-util ubz-util-${u.status}${selected ? ' ubz-sel' : ''}" style="--c:${u.color}"><span>${u.emoji}</span><i></i></div>`,
-      iconSize: [36, 36],
-      iconAnchor: [18, 18],
+      html: `<div class="ubz-util ubz-util-${u.status}${u.logo ? ' ubz-util-logo' : ''}${selected ? ' ubz-sel' : ''}" style="--c:${u.color}">${u.logo ? `<img src="${u.logo}" alt="" draggable="false" />` : `<span>${u.emoji}</span>`}<i></i></div>`,
+      iconSize: u.logo ? [40, 40] : [36, 36],
+      iconAnchor: u.logo ? [20, 20] : [18, 18],
     });
     iconCache.set(key, icon);
   }

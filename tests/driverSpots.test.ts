@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_DRIVER_SPOTS,
   SPOT_CATEGORY_META,
+  spotLogo,
   SPOT_CATEGORIES,
   confirmedAgoText,
   driverSpotsForFilter,
@@ -236,5 +237,22 @@ describe('real 24-hour spots and migration 0015', () => {
     expect(rowToSpot(row)).toMatchObject({ category: 'food_coffee', isVerified: true, openConfirmations: 4, closedReports: 1, lastConfirmedAt: NOW - HOUR });
     expect(rowToSpot({ ...row, category: 'hotel' })).toBeNull();
     expect(rowToSpot({ ...row, last_confirmed_at: null })?.lastConfirmedAt).toBeNull();
+  });
+});
+
+describe('brand logos', () => {
+  it('all ten Шөлөндө branches use the Шөлөндө logo, nothing else does', () => {
+    const withLogo = DEFAULT_DRIVER_SPOTS.filter((s) => spotLogo(s.name) !== null);
+    expect(withLogo).toHaveLength(10);
+    expect(withLogo.every((s) => s.name.startsWith('Шөлөндө') && spotLogo(s.name) === '/brands/shulundu.png')).toBe(true);
+    expect(spotLogo('шөлөндө 12 — шинэ салбар')).toBe('/brands/shulundu.png');
+    expect(spotLogo('CU — Вокзал орчим (БГД 1)')).toBeNull();
+    expect(spotLogo('24 цагийн дугуй засвар — Нарны зам (СБД 1)')).toBeNull();
+  });
+
+  it('the logo file is shipped with the app', () => {
+    const png = readFileSync(new URL('../public/brands/shulundu.png', import.meta.url));
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect(png.length).toBeLessThan(30_000);
   });
 });

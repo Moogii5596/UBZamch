@@ -1,5 +1,5 @@
 import { Navigation, X } from 'lucide-react';
-import { SPOT_CATEGORY_META, confirmedAgoText, isMaybeClosed, spotDistanceText, type DriverSpot } from '../../shared/driverSpots';
+import { SPOT_CATEGORY_META, confirmedAgoText, isMaybeClosed, spotDistanceText, spotLogo, type DriverSpot } from '../../shared/driverSpots';
 import { openDirections } from '../lib/util';
 
 interface Props {
@@ -18,6 +18,7 @@ export function UtilitySheet({ spot, now, gps, vote, onVote, onClose }: Props) {
   const distance = spotDistanceText(spot, gps ? { lat: gps[0], lng: gps[1] } : null);
   const confirmed = confirmedAgoText(spot.lastConfirmedAt, now);
   const warning = isMaybeClosed(spot);
+  const logo = spotLogo(spot.name);
 
   return (
     <section
@@ -27,6 +28,7 @@ export function UtilitySheet({ spot, now, gps, vote, onVote, onClose }: Props) {
     >
       <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-slate-600" aria-hidden />
       <div className="flex items-start gap-3">
+        {logo && <img src={logo} alt="" className="mt-0.5 h-12 w-12 shrink-0 rounded-full" />}
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold leading-snug text-white">{spot.name}</h2>
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-semibold">

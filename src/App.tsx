@@ -34,7 +34,7 @@ import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal
 import { bannerParts, pickTopBanner, type BannerCandidate } from '../shared/topBanner';
 import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
 import { hubById } from '../shared/transportHubs';
-import { SPOT_CATEGORIES, SPOT_CATEGORY_META, driverSpotsForFilter, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
+import { SPOT_CATEGORIES, SPOT_CATEGORY_META, driverSpotsForFilter, spotLogo, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
 import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
 import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
@@ -262,6 +262,7 @@ export default function App() {
         lat: s.lat,
         lng: s.lng,
         emoji: SPOT_CATEGORY_META[s.category].emoji,
+        logo: spotLogo(s.name),
         color: SPOT_CATEGORY_META[s.category].color,
         status: spotStatus(s, now),
       })),
