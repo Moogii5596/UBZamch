@@ -87,4 +87,4 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 4. Радар: газрын цэгүүд (оргил / радар асах / тайван), «Эвент» ба «Бүгд» шүүлтүүрийн ялгаа
 - [x] 5. Газрын bottom sheet (тарах цаг, хуваарь, чиглэл, «Үнэн байна»)
 - [x] 6. Тест, build, push
-- [ ] 7. Production deploy шалгах
+- [x] 7. Production deploy шалгах (READY; синк function-ийг бодит синкээр батлах үлдсэн)
