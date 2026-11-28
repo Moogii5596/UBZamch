@@ -115,7 +115,7 @@ describe('buildWaves: evening and multi-hall filtering', () => {
   });
 
   it('maps to the Tengis venue with a capped crowd estimate', () => {
-    expect(result.rows[0]).toMatchObject({ venue: 'Тэнгис кино театр', lat: 47.9244, lng: 106.906, category: 'Кино', crowd_estimate: 160, needs_review: false, ticket_url: 'https://tengis.mn/' });
+    expect(result.rows[0]).toMatchObject({ venue: 'Тэнгис кино театр', lat: 47.9228, lng: 106.9048, category: 'Кино', crowd_estimate: 160, needs_review: false, ticket_url: 'https://tengis.mn/' });
     expect(result.rows[1].crowd_estimate).toBe(80);
     expect(result.rows[2].crowd_estimate).toBe(240);
     const six = buildWaves(Array.from({ length: 7 }, (_, i) => show(`K${i}`, '20:00', 120, `Танхим ${i}`)), NOW);
@@ -250,10 +250,10 @@ describe('tengis.mn film page (confirmed token stream)', () => {
   });
 
   it('maps branch labels to their own radar venues', () => {
-    expect(branchVenue('Тэнгис 1')).toMatchObject({ name: 'Тэнгис кино театр', lat: 47.9244, lng: 106.906, crowd: 400 });
+    expect(branchVenue('Тэнгис 1')).toMatchObject({ name: 'Тэнгис кино театр', lat: 47.9228, lng: 106.9048, crowd: 400 });
     expect(branchVenue('Tengis 1')?.name).toBe('Тэнгис кино театр');
     expect(branchVenue(null)?.name).toBe('Тэнгис кино театр');
-    expect(branchVenue('Тэнгис Гэгээнтэн')).toMatchObject({ name: 'Тэнгис Гэгээнтэн', lat: 47.9016, lng: 106.9228, crowd: 300, category: 'cinema' });
+    expect(branchVenue('Тэнгис Гэгээнтэн')).toMatchObject({ name: 'Тэнгис Гэгээнтэн', lat: 47.8977, lng: 106.9089, crowd: 300, category: 'cinema' });
     expect(branchVenue('Tengis Gegeenten')?.name).toBe('Тэнгис Гэгээнтэн');
     expect(branchVenue('Гэгээнтэн кино театр')?.name).toBe('Тэнгис Гэгээнтэн');
     expect(branchVenue('Тэнгис 2')).toBeNull();
@@ -274,7 +274,7 @@ describe('tengis.mn film page (confirmed token stream)', () => {
       ['tengis:gegeenten:2026-11-29T18:30+08:00', 'Тэнгис Гэгээнтэн', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
       ['tengis:main:2026-11-29T21:50+08:00', 'Тэнгис кино театр', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
     ]);
-    expect(result.rows.filter((r) => r.venue === 'Тэнгис Гэгээнтэн').every((r) => r.lat === 47.9016 && r.lng === 106.9228)).toBe(true);
+    expect(result.rows.filter((r) => r.venue === 'Тэнгис Гэгээнтэн').every((r) => r.lat === 47.8977 && r.lng === 106.9089)).toBe(true);
     expect(result.stats.perVenue).toEqual({ 'Тэнгис кино театр': 2, 'Тэнгис Гэгээнтэн': 3 });
     expect(result.unmappedBranches).toEqual([]);
     // Багтаамжийн дээд хязгаар салбар тус бүрийнх: Гэгээнтэн 300.

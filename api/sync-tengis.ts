@@ -3,7 +3,7 @@
  * `ubzamch_events`-д (source = 'tengis.mn') бичнэ.
  *
  * Дараалал: robots.txt → нүүр хуудас (`__NEXT_DATA__`-д хуваарь бүрэн байвал энд дуусна) →
- * үгүй бол нүүр хуудаснаас олдсон /film/{slug} хуудсууд (дээд тал нь 15, зэрэг 4-өөс илүүгүй).
+ * үгүй бол нүүр хуудаснаас олдсон /film/{slug} хуудсууд (дээд тал нь 25, зэрэг 5-аас илүүгүй).
  * Ёс зүй: robots.txt-ийг дагана; зөвхөн GET; нэвтрэлт, захиалга, суудал, төлбөрийн замд хэзээ ч хүрэхгүй.
  * Эрх ба бичилт: api/_sync.ts (cron secret эсвэл админ PIN; зөвхөн tengis.mn-ийн хуучирсан мөр нуугдана).
  */
@@ -23,8 +23,8 @@ import {
 } from './_tengis.js';
 
 const BASE = 'https://tengis.mn';
-export const MAX_FILM_PAGES = 15;
-const CONCURRENCY = 4;
+export const MAX_FILM_PAGES = 25;
+const CONCURRENCY = 5;
 const MAX_BODY = 1_500_000;
 
 interface Page {

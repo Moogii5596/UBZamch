@@ -253,6 +253,6 @@ describe('overseas venues and newly added UB venues', () => {
     const asa = result.rows.find((r) => r.external_id.startsWith('ticketmn:4:'))!;
     expect(asa).toMatchObject({ venue: 'Улсын цирк', lat: 47.9125, lng: 106.9114, crowd_estimate: 1500, needs_review: false });
     const tengis = result.rows.find((r) => r.external_id.startsWith('ticketmn:5:'))!;
-    expect(tengis).toMatchObject({ venue: 'Тэнгис кино театр', lat: 47.9244, lng: 106.906, crowd_estimate: 400, needs_review: false });
+    expect(tengis).toMatchObject({ venue: 'Тэнгис кино театр', lat: 47.9228, lng: 106.9048, crowd_estimate: 400, needs_review: false });
   });
 });

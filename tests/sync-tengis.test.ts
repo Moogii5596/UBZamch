@@ -106,8 +106,8 @@ describe('/api/sync-tengis', () => {
       // Гэгээнтэн маргааш: 16:30 + 120 = 18:30
       ['tengis:gegeenten:2026-11-29T18:30+08:00', 'Тэнгис Гэгээнтэн', 'Zogsool', 80],
     ]);
-    expect(rows.filter((r) => r.venue === 'Тэнгис кино театр').every((r) => r.lat === 47.9244 && r.lng === 106.906)).toBe(true);
-    expect(rows.filter((r) => r.venue === 'Тэнгис Гэгээнтэн').every((r) => r.lat === 47.9016 && r.lng === 106.9228)).toBe(true);
+    expect(rows.filter((r) => r.venue === 'Тэнгис кино театр').every((r) => r.lat === 47.9228 && r.lng === 106.9048)).toBe(true);
+    expect(rows.filter((r) => r.venue === 'Тэнгис Гэгээнтэн').every((r) => r.lat === 47.8977 && r.lng === 106.9089)).toBe(true);
     expect(rows.every((r) => r.category === 'Кино' && String(r.external_id).startsWith('tengis:'))).toBe(true);
   });
 
@@ -128,10 +128,10 @@ describe('/api/sync-tengis', () => {
     expect(outbound.some((o) => /login|order|seat/.test(o.url))).toBe(false);
   });
 
-  it('reads at most 15 film pages, at most 4 at a time', async () => {
+  it('reads at most 25 film pages, at most 5 at a time', async () => {
     let active = 0;
     let peak = 0;
-    site['/'] = () => html(Array.from({ length: 20 }, (_, i) => `<a href="/film/k${i}">Кино ${i}</a>`).join(''));
+    site['/'] = () => html(Array.from({ length: 30 }, (_, i) => `<a href="/film/k${i}">Кино ${i}</a>`).join(''));
     const real = globalThis.fetch;
     vi.stubGlobal('fetch', async (input: string, init?: object) => {
       if (!String(input).includes('/film/')) return real(input, init);
@@ -142,12 +142,12 @@ describe('/api/sync-tengis', () => {
       return html(film(`Кино ${String(input).split('/film/k')[1]}`, { 'Тэнгис 1': { '2026-11-28': ['20:00'] } }, ['100', 'минут']));
     });
     const out = await run({ method: 'GET', headers: CRON });
-    expect(outbound.filter((o) => o.url.includes('/film/'))).toHaveLength(15);
-    expect(out.body.requests).toBe(17);
-    expect(peak).toBeLessThanOrEqual(4);
+    expect(outbound.filter((o) => o.url.includes('/film/'))).toHaveLength(25);
+    expect(out.body.requests).toBe(27);
+    expect(peak).toBeLessThanOrEqual(5);
     expect(peak).toBeGreaterThan(1);
     expect(out.body.ok).toBe(true);
-    expect(String(out.body.error)).toContain('20 киноны хуудаснаас эхний 15-г уншлаа');
+    expect(String(out.body.error)).toContain('30 киноны хуудаснаас эхний 25-г уншлаа');
   });
 
   it('keeps old rows when a film page fails to load', async () => {
