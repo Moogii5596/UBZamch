@@ -1,7 +1,7 @@
 # TaxiUrtuu — Явцын тэмдэглэл
 
 > **Migration-ы дүрэм (энэ репо дээр ажиллах бүх session):**
-> 1. Шинэ migration үүсгэхээс өмнө хамгийн сүүлийн дугаарыг **main салбар дээр** (`git fetch origin main && git ls-tree --name-only origin/main supabase/migrations/`) БА **production-д** (`select version, name from supabase_migrations.schema_migrations order by version desc limit 5;`, төсөл `s-project-prod`) хоёуланд нь шалгана. Дараагийн дугаарыг аль ихээс нь авна.
+> 1. Шинэ migration үүсгэхээс өмнө хамгийн сүүлийн дугаарыг **main салбар дээр** (`git fetch origin main && git ls-tree --name-only origin/main supabase/migrations/`) БА **production-д** (`select version, name from supabase_migrations.schema_migrations order by version desc limit 5;`, төсөл `s-project-prod`) хоёуланд нь шалгана. Production-ийн `version` нь цаг тул `name`-ээр нь файлтай тулгана; дараагийн дугаар = хоёр талын хамгийн их файлын дугаар + 1. Өөр session зэрэг ажиллаж болзошгүй тул push хийхийн өмнө main-ийг дахин шалгана.
 > 2. Migration-д **DELETE хэзээ ч бичихгүй** (DROP, TRUNCATE ч мөн). Зөвхөн CREATE / ALTER / INSERT / UPDATE; хуучин мөрийг `is_active = false` гэх мэтээр идэвхгүй болгоно.
 > 3. Production-д хэрэгжүүлсэн migration бүрийг **түүхэнд бүртгэнэ** (`apply_migration`-аар ажиллуулбал автоматаар; SQL editor-аар гараар ажиллуулсан бол `supabase_migrations.schema_migrations`-д файлын агуулгатайгаар нэмнэ).
 
