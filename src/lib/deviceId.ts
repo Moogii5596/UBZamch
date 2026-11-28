@@ -110,7 +110,9 @@ export function getOrCreateDeviceHash(): string {
 export function isAutomatedBrowser(): boolean {
   try {
     if (typeof navigator === 'undefined') return false;
-    return navigator.webdriver === true || /(?:^|[^a-z])bot(?:[^a-z]|$)|crawl|spider|headless|lighthouse/i.test(navigator.userAgent ?? '');
+    const ua = navigator.userAgent ?? '';
+    // «Googlebot», «bingbot», «Slackbot» … — харин том үсгээр бичсэн «CUBOT» брэндийн утас бот биш.
+    return navigator.webdriver === true || /[Bb]ot\b/.test(ua) || /crawl|spider|headless|lighthouse/i.test(ua);
   } catch {
     return false;
   }
