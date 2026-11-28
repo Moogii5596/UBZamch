@@ -1,0 +1,196 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_DRIVER_SPOTS,
+  PROVISIONAL_NOTE,
+  SPOT_CATEGORIES,
+  confirmedAgoText,
+  driverSpotsForFilter,
+  inUbSpotBounds,
+  isMaybeClosed,
+  rowToSpot,
+  sortSpotsByDistance,
+  spotDistanceText,
+  spotStatus,
+  validateNewSpot,
+  type DriverSpot,
+} from '../shared/driverSpots';
+import { buildZonePins, zonePinsForFilter, type RadarFilter } from '../shared/demandZones';
+import { FILTERS } from '../src/lib/util';
+
+const NOW = Date.parse('2026-11-28T23:00:00+08:00');
+const HOUR = 3_600_000;
+const SQUARE = { lat: 47.9188, lng: 106.9176 };
+const spot = (patch: Partial<DriverSpot>): DriverSpot => ({
+  id: 's', category: 'tire', name: '24ц Дугуй засвар', note: null, lat: SQUARE.lat, lng: SQUARE.lng, is24h: true,
+  isVerified: false, isActive: true, openConfirmations: 0, closedReports: 0, lastConfirmedAt: null, ...patch,
+});
+/** Талбайгаас яг хойш `km` километрт. */
+const north = (km: number) => ({ lat: SQUARE.lat + km / 111.195, lng: SQUARE.lng });
+const sql = readFileSync(new URL('../supabase/migrations/0014_ubzamch_driver_spots.sql', import.meta.url), 'utf8');
+
+describe('clutter isolation', () => {
+  const DEMAND_FILTERS = ['all', 'hot', 'event', 'hub', 'night_market', 'medical', 'traffic'];
+
+  it('driver spots never appear on "Бүгд" or any demand filter', () => {
+    for (const filter of DEMAND_FILTERS) {
+      expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, filter), filter).toEqual([]);
+      for (const sub of SPOT_CATEGORIES) expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, filter, sub), filter).toEqual([]);
+    }
+    expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, '')).toEqual([]);
+  });
+
+  it('they are visible only on "24ц / 00"', () => {
+    expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility')).toHaveLength(8);
+    expect(driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility', 'all')).toHaveLength(8);
+  });
+
+  it('sub-filter chips narrow by category', () => {
+    for (const c of SPOT_CATEGORIES) {
+      const shown = driverSpotsForFilter(DEFAULT_DRIVER_SPOTS, 'utility', c);
+      expect(shown).toHaveLength(2);
+      expect(shown.every((s) => s.category === c)).toBe(true);
+    }
+  });
+
+  it('hidden (is_active = false) spots are not shown even on the utility filter', () => {
+    const list = [spot({ id: 'a' }), spot({ id: 'b', isActive: false })];
+    expect(driverSpotsForFilter(list, 'utility').map((s) => s.id)).toEqual(['a']);
+  });
+
+  it('the demand radar shows nothing on the utility filter, and the pill list covers every filter exactly once', () => {
+    expect(zonePinsForFilter(buildZonePins(Date.parse('2026-12-18T23:00:00+08:00'), null), 'utility')).toEqual([]);
+    const keys = FILTERS.map((f) => f.key);
+    const expected: RadarFilter[] = ['all', 'hot', 'event', 'hub', 'night_market', 'medical', 'traffic', 'utility'];
+    expect(keys).toEqual(expected);
+    expect(expected.slice(0, -1)).toEqual(DEMAND_FILTERS);
+    expect(FILTERS.find((f) => f.key === 'utility')?.label).toBe('🛠️ 24ц / 00');
+  });
+});
+
+describe('Ulaanbaatar coordinate bounds', () => {
+  it('accepts 47.60..48.10 / 106.50..107.30 inclusive', () => {
+    expect(inUbSpotBounds(47.9188, 106.9176)).toBe(true);
+    expect(inUbSpotBounds(47.6, 106.5)).toBe(true);
+    expect(inUbSpotBounds(48.1, 107.3)).toBe(true);
+    expect(inUbSpotBounds(47.6469, 106.8198)).toBe(true); // Хөшигийн хөндий
+  });
+
+  it('rejects anything outside, and non-numbers', () => {
+    expect(inUbSpotBounds(47.59, 106.9)).toBe(false);
+    expect(inUbSpotBounds(48.11, 106.9)).toBe(false);
+    expect(inUbSpotBounds(47.9, 106.49)).toBe(false);
+    expect(inUbSpotBounds(47.9, 107.31)).toBe(false);
+    expect(inUbSpotBounds(49.4868, 105.9228)).toBe(false); // Дархан
+    expect(inUbSpotBounds(106.9176, 47.9188)).toBe(false); // lat / lng солигдсон
+    expect(inUbSpotBounds(NaN, 106.9)).toBe(false);
+  });
+
+  it('validates a new spot', () => {
+    const ok = { category: 'fuel_gas', name: '24ц АЗС', note: '24 цаг, газтай', lat: 47.92, lng: 106.88 };
+    expect(validateNewSpot(ok)).toBeNull();
+    expect(validateNewSpot({ ...ok, lat: 49.49, lng: 105.92 })).toBe('Байршил Улаанбаатарын хүрээнээс гадуур байна');
+    expect(validateNewSpot({ ...ok, category: 'hotel' })).toBe('Төрлийг сонгоно уу');
+    expect(validateNewSpot({ ...ok, name: ' a ' })).toBe('Нэр 2–80 тэмдэгт байх ёстой');
+    expect(validateNewSpot({ ...ok, note: 'x'.repeat(141) })).toBe('Тайлбар 140 тэмдэгтээс хэтрэхгүй');
+    expect(validateNewSpot({ ...ok, note: 'x'.repeat(140) })).toBeNull();
+  });
+
+  it('the migration enforces the same bounds', () => {
+    expect(sql).toContain('check (lat between 47.60 and 48.10)');
+    expect(sql).toContain('check (lng between 106.50 and 107.30)');
+    expect(sql).toContain('p_lat not between 47.60 and 48.10 or p_lng not between 106.50 and 107.30');
+  });
+});
+
+describe('closed-warning threshold', () => {
+  it('warns at 3 or more closed reports that outnumber the open confirmations', () => {
+    expect(isMaybeClosed({ closedReports: 2, openConfirmations: 0 })).toBe(false);
+    expect(isMaybeClosed({ closedReports: 3, openConfirmations: 0 })).toBe(true);
+    expect(isMaybeClosed({ closedReports: 3, openConfirmations: 2 })).toBe(true);
+    expect(isMaybeClosed({ closedReports: 3, openConfirmations: 3 })).toBe(false);
+    expect(isMaybeClosed({ closedReports: 5, openConfirmations: 9 })).toBe(false);
+    expect(isMaybeClosed({ closedReports: 10, openConfirmations: 9 })).toBe(true);
+  });
+
+  it('a warned spot stays on the map (muted), it is never removed', () => {
+    const closed = spot({ closedReports: 4, openConfirmations: 1, isVerified: true });
+    expect(spotStatus(closed, NOW)).toBe('warning');
+    expect(driverSpotsForFilter([closed], 'utility')).toEqual([closed]);
+  });
+
+  it('green dot when verified or recently confirmed open; otherwise provisional', () => {
+    expect(spotStatus(spot({ isVerified: true }), NOW)).toBe('ok');
+    expect(spotStatus(spot({ lastConfirmedAt: NOW - 2 * HOUR }), NOW)).toBe('ok');
+    expect(spotStatus(spot({ lastConfirmedAt: NOW - 30 * HOUR }), NOW)).toBe('provisional');
+    expect(spotStatus(spot({}), NOW)).toBe('provisional');
+  });
+
+  it('describes the last confirmation', () => {
+    expect(confirmedAgoText(null, NOW)).toBeNull();
+    expect(confirmedAgoText(NOW - 5 * 60_000, NOW)).toBe('Саяхан баталгаажсан');
+    expect(confirmedAgoText(NOW - 3 * HOUR, NOW)).toBe('3 цагийн өмнө баталгаажсан');
+    expect(confirmedAgoText(NOW - 50 * HOUR, NOW)).toBe('2 өдрийн өмнө баталгаажсан');
+  });
+});
+
+describe('distance sorting and formatting for utility cards', () => {
+  const far = spot({ id: 'far', name: 'А', ...north(6) });
+  const near = spot({ id: 'near', name: 'Я', ...north(0.3) });
+  const mid = spot({ id: 'mid', name: 'Б', isVerified: true, ...north(1.94) });
+
+  it('sorts nearest first when GPS is available', () => {
+    const sorted = sortSpotsByDistance([far, near, mid], SQUARE);
+    expect(sorted.map((x) => x.spot.id)).toEqual(['near', 'mid', 'far']);
+    expect(sorted[0].distanceKm).toBeCloseTo(0.3, 3);
+    expect(sorted[2].distanceKm).toBeCloseTo(6, 3);
+  });
+
+  it('without GPS: verified first, then by name, with no distance', () => {
+    const sorted = sortSpotsByDistance([far, near, mid], null);
+    expect(sorted.map((x) => x.spot.id)).toEqual(['mid', 'far', 'near']);
+    expect(sorted.every((x) => x.distanceKm === null)).toBe(true);
+  });
+
+  it('formats metres under 1 km and kilometres above', () => {
+    expect(spotDistanceText(north(0.3), SQUARE)).toBe('300 м');
+    expect(spotDistanceText(north(0.854), SQUARE)).toBe('850 м');
+    expect(spotDistanceText(SQUARE, SQUARE)).toBe('10 м');
+    expect(spotDistanceText(north(1.94), SQUARE)).toBe('1.9 км');
+    expect(spotDistanceText(north(12.3), SQUARE)).toBe('12 км');
+    expect(spotDistanceText(north(1), null)).toBeNull();
+  });
+});
+
+describe('starter spots and migration 0014', () => {
+  it('eight provisional spots, two per category, all unverified and inside the bounds', () => {
+    expect(DEFAULT_DRIVER_SPOTS).toHaveLength(8);
+    for (const c of SPOT_CATEGORIES) expect(DEFAULT_DRIVER_SPOTS.filter((s) => s.category === c)).toHaveLength(2);
+    for (const s of DEFAULT_DRIVER_SPOTS) {
+      expect(s.isVerified).toBe(false);
+      expect(s.note).toContain(PROVISIONAL_NOTE);
+      expect(s.note!.length).toBeLessThanOrEqual(140);
+      expect(inUbSpotBounds(s.lat, s.lng)).toBe(true);
+    }
+    expect(new Set(DEFAULT_DRIVER_SPOTS.map((s) => s.id)).size).toBe(8);
+  });
+
+  it('the migration seeds the same spots as provisional', () => {
+    for (const s of DEFAULT_DRIVER_SPOTS) {
+      expect(sql).toContain(`('${s.category}', '${s.name}', '${s.note}', ${s.lat.toFixed(4)}, ${s.lng.toFixed(4)}, true, false)`);
+    }
+    expect(sql).toContain('where not exists (select 1 from public.ubzamch_driver_spots)');
+  });
+
+  it('the migration has no DELETE / DROP / TRUNCATE statements', () => {
+    const code = sql.replace(/--.*$/gm, '');
+    expect(code).not.toMatch(/\b(delete\s+from|drop\s+|truncate)\b/i);
+  });
+
+  it('maps database rows', () => {
+    const row = { id: 'x', category: 'restroom', name: '00', note: null, lat: 47.9, lng: 106.9, is_24h: true, is_verified: true, is_active: true, open_confirmations: 4, closed_reports: 1, last_confirmed_at: '2026-11-28T14:00:00Z' };
+    expect(rowToSpot(row)).toMatchObject({ category: 'restroom', isVerified: true, openConfirmations: 4, closedReports: 1, lastConfirmedAt: NOW - HOUR });
+    expect(rowToSpot({ ...row, category: 'hotel' })).toBeNull();
+    expect(rowToSpot({ ...row, last_confirmed_at: null })?.lastConfirmedAt).toBeNull();
+  });
+});

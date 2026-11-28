@@ -295,7 +295,7 @@ export function buildZonePins(now: number, weather?: UbWeather | null): ZonePin[
 // Газрын зургийг цэгцтэй байлгах дүрэм
 // ---------------------------------------------------------------------------
 
-export type RadarFilter = 'all' | 'hot' | 'event' | 'hub' | 'night_market' | 'medical' | 'traffic';
+export type RadarFilter = 'all' | 'hot' | 'event' | 'hub' | 'night_market' | 'medical' | 'traffic' | 'utility';
 
 const FILTER_CATEGORIES: Partial<Record<RadarFilter, ZoneCategory[]>> = {
   night_market: ['night', 'market'],

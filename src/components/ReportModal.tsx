@@ -23,10 +23,12 @@ interface Props {
   hasGps: boolean;
   onClose: () => void;
   onSubmit: (type: ReportSignalType, note: string) => Promise<void>;
+  /** «24ц цэг нэмэх» хуудас руу шилжинэ. */
+  onAddSpot: () => void;
 }
 
 /** «+ Мэдээлэл оруулах» — нэг товшилтоор илгээдэг, жолоочид зориулсан хуудас. */
-export function ReportModal({ hasGps, onClose, onSubmit }: Props) {
+export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<ReportSignalType | null>(null);
 
@@ -90,6 +92,14 @@ export function ReportModal({ hasGps, onClose, onSubmit }: Props) {
               </button>
             );
           })}
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={onAddSpot}
+            className="mt-1 flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-line bg-ink/50 px-4 text-[15px] font-bold text-slate-100 active:bg-ink disabled:opacity-60"
+          >
+            🛠️ 24ц цэг нэмэх <span className="font-normal text-slate-400">(дугуй, АЗС, хоол, 00)</span>
+          </button>
         </div>
       </div>
     </div>

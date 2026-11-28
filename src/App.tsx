@@ -15,7 +15,7 @@ import {
 import { FILTERS, UB_CENTER, demandInsight, getPosition, openDirections, useNow } from './lib/util';
 import { Brand } from './components/Brand';
 import { BottomNav } from './components/BottomNav';
-import { MapView, type MapSpot } from './components/MapView';
+import { MapView, type MapSpot, type UtilityMarker } from './components/MapView';
 import { PinSheet } from './components/PinSheet';
 import { ReportModal } from './components/ReportModal';
 import { ShiftTab } from './components/ShiftTab';
@@ -34,6 +34,10 @@ import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal
 import { bannerParts, pickTopBanner, type BannerCandidate } from '../shared/topBanner';
 import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
 import { hubById } from '../shared/transportHubs';
+import { SPOT_CATEGORIES, SPOT_CATEGORY_META, driverSpotsForFilter, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
+import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
+import { UtilitySheet } from './components/UtilitySheet';
+import { AddSpotModal } from './components/AddSpotModal';
 
 const airport = hubById('airport');
 
@@ -60,6 +64,11 @@ export default function App() {
   const [weather, setWeather] = useState<UbWeather | null>(null);
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const [signals, setSignals] = useState<LiveSignal[]>([]);
+  // 24ц жолоочийн үйлчилгээ — эрэлтийн радараас тусдаа давхарга (зөвхөн «🛠️ 24ц / 00» шүүлтүүрт).
+  const [driverSpots, setDriverSpots] = useState<DriverSpot[]>([]);
+  const [utilSub, setUtilSub] = useState<SpotSubFilter>('all');
+  const [selectedUtilityId, setSelectedUtilityId] = useState<string | null>(null);
+  const [addSpotOpen, setAddSpotOpen] = useState(false);
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
@@ -87,10 +96,11 @@ export default function App() {
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      const [nextSchedules, nextWeather] = await Promise.all([getTransportSchedules(), getWeather()]);
+      const [nextSchedules, nextWeather, nextSpots] = await Promise.all([getTransportSchedules(), getWeather(), getDriverSpots()]);
       if (!alive) return;
       setSchedules(nextSchedules);
       setWeather(nextWeather);
+      setDriverSpots(nextSpots);
     };
     void load();
     const id = window.setInterval(load, 15 * 60_000);
@@ -244,6 +254,58 @@ export default function App() {
     return pickTopBanner(candidates, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
   }, [venuePins, hubPins, zonePins, liveSignals, userPos]);
 
+  const utilityMarkers = useMemo<UtilityMarker[]>(
+    () =>
+      driverSpotsForFilter(driverSpots, filter, utilSub).map((s) => ({
+        id: s.id,
+        name: s.name,
+        lat: s.lat,
+        lng: s.lng,
+        emoji: SPOT_CATEGORY_META[s.category].emoji,
+        color: SPOT_CATEGORY_META[s.category].color,
+        status: spotStatus(s, now),
+      })),
+    [driverSpots, filter, utilSub, now],
+  );
+  const selectedUtility = driverSpots.find((s) => s.id === selectedUtilityId) ?? null;
+
+  function selectUtility(id: string) {
+    setSelectedId(null);
+    setSelectedPickupId(null);
+    setSelectedVenueId(null);
+    setSelectedSpotId(null);
+    setSelectedUtilityId(id);
+    const u = driverSpots.find((x) => x.id === id);
+    if (u) mapRef.current?.panTo([u.lat, u.lng]);
+  }
+
+  async function handleUtilityVote(id: string, status: 'open' | 'closed') {
+    try {
+      const res = await verifyDriverSpot(id, status);
+      setDriverSpots(await getDriverSpots());
+      setToast(res.added ? 'Баярлалаа! Тэмдэглэлээ 👍' : 'Та энэ цэгт саяхан санал өгсөн байна.');
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
+    }
+  }
+
+  /** «+ 24ц цэг нэмэх»: GPS (байвал), үгүй бол газрын зургийн төв цэг дээр шинэ үйлчилгээний цэг. */
+  async function handleAddSpot(input: { category: SpotCategory; name: string; note: string; is24h: boolean }) {
+    try {
+      const [lat, lng] = userPos ?? (await getPosition(4000)) ?? getMapCenter();
+      const spot = await addDriverSpot({ ...input, lat, lng });
+      setDriverSpots(await getDriverSpots());
+      setAddSpotOpen(false);
+      setFilter('utility');
+      setUtilSub('all');
+      selectUtility(spot.id);
+      mapRef.current?.flyTo([spot.lat, spot.lng], 15);
+      setToast('Цэг нэмэгдлээ. Админ баталгаажуулна. Баярлалаа!');
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
+    }
+  }
+
   function openBanner() {
     if (!banner) return;
     const c = banner.candidate;
@@ -252,6 +314,7 @@ export default function App() {
     setSelectedPickupId(null);
     setSelectedVenueId(c.kind === 'venue' ? c.id : null);
     setSelectedSpotId(c.kind === 'venue' ? null : c.id);
+    setSelectedUtilityId(null);
     mapRef.current?.flyTo([c.lat, c.lng], 15);
   }
 
@@ -268,6 +331,7 @@ export default function App() {
   const badge = weatherBadge(weather);
 
   function selectSpot(id: string) {
+    setSelectedUtilityId(null);
     setSelectedId(null);
     setSelectedPickupId(null);
     setSelectedVenueId(null);
@@ -277,6 +341,7 @@ export default function App() {
   }
 
   function selectVenue(id: string) {
+    setSelectedUtilityId(null);
     setSelectedSpotId(null);
     setSelectedId(null);
     setSelectedPickupId(null);
@@ -287,6 +352,7 @@ export default function App() {
   const insight = demandInsight(new Date(now));
 
   function selectPickup(id: string) {
+    setSelectedUtilityId(null);
     setSelectedSpotId(null);
     setSelectedId(null);
     setSelectedVenueId(null);
@@ -296,6 +362,7 @@ export default function App() {
   }
 
   function selectPin(id: string) {
+    setSelectedUtilityId(null);
     setSelectedSpotId(null);
     setSelectedPickupId(null);
     setSelectedVenueId(null);
@@ -379,6 +446,9 @@ export default function App() {
             selectedSpotId={selectedSpotId}
             onSelectSpot={selectSpot}
             signals={shownSignals}
+            utilities={utilityMarkers}
+            selectedUtilityId={selectedUtilityId}
+            onSelectUtility={selectUtility}
             venueMode={venueMode}
             selectedVenueId={selectedVenueId}
             onSelectVenue={selectVenue}
@@ -474,6 +544,11 @@ export default function App() {
                         setSelectedPickupId(null);
                         setSelectedVenueId(null);
                         setSelectedSpotId(null);
+                        setSelectedUtilityId(null);
+                        if (f.key === 'utility') {
+                          const pts = driverSpotsForFilter(driverSpots, 'utility', utilSub).map((u) => [u.lat, u.lng] as [number, number]);
+                          if (pts.length > 1) mapRef.current?.fitBounds(pts, { paddingTopLeft: [30, 230], paddingBottomRight: [30, 110], maxZoom: 15 });
+                        }
                         // «Буудал»: зөвхөн хотын зангилаанууд (нисэх буудал 30 км өмнө — тусдаа chip-ээр очно).
                         if (f.key === 'hub') {
                           const city: [number, number][] = [
@@ -494,6 +569,30 @@ export default function App() {
                   );
                 })}
               </div>
+              {filter === 'utility' && (
+                <div className="no-scrollbar pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto px-4" role="tablist" aria-label="Үйлчилгээний төрөл">
+                  {(['all', ...SPOT_CATEGORIES] as const).map((c) => {
+                    const active = utilSub === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => {
+                          setUtilSub(c);
+                          setSelectedUtilityId(null);
+                        }}
+                        className={`h-10 shrink-0 whitespace-nowrap rounded-full border px-3 text-xs font-bold ${
+                          active ? 'border-white bg-white text-ink' : 'border-line bg-card/95 text-slate-200 active:bg-card'
+                        }`}
+                      >
+                        {c === 'all' ? 'Бүгд' : SPOT_CATEGORY_META[c].chip}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {filter === 'hub' && airport && (
                 <div className="mt-2 flex justify-end px-4">
                   <button
@@ -510,7 +609,19 @@ export default function App() {
               )}
             </div>
 
-            {selectedSpot ? (
+            {selectedUtility ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+                <UtilitySheet
+                  key={selectedUtility.id}
+                  spot={selectedUtility}
+                  now={now}
+                  gps={userPos}
+                  vote={myVote(selectedUtility.id, now)}
+                  onVote={(status) => handleUtilityVote(selectedUtility.id, status)}
+                  onClose={() => setSelectedUtilityId(null)}
+                />
+              </div>
+            ) : selectedSpot ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
                 <SpotSheet
                   key={selectedSpot.id}
@@ -573,11 +684,11 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReportOpen(true)}
+                  onClick={() => (filter === 'utility' ? setAddSpotOpen(true) : setReportOpen(true))}
                   className="pointer-events-auto flex h-16 items-center gap-2 rounded-full bg-taxi pl-4 pr-5 text-base font-extrabold text-ink shadow-[0_6px_24px_rgba(245,158,11,0.45)] active:brightness-90"
                 >
                   <Plus size={26} strokeWidth={3} aria-hidden />
-                  Мэдээлэл оруулах
+                  {filter === 'utility' ? '24ц цэг нэмэх' : 'Мэдээлэл оруулах'}
                 </button>
               </div>
             )}
@@ -614,10 +725,15 @@ export default function App() {
       {reportOpen && (
         <ReportModal
           hasGps={userPos !== null}
+          onAddSpot={() => {
+            setReportOpen(false);
+            setAddSpotOpen(true);
+          }}
           onClose={() => setReportOpen(false)}
           onSubmit={handleReport}
         />
       )}
+      {addSpotOpen && <AddSpotModal hasGps={userPos !== null} onClose={() => setAddSpotOpen(false)} onSubmit={handleAddSpot} />}
     </div>
   );
 }

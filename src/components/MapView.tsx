@@ -140,6 +140,33 @@ function signalIcon(s: LiveSignal, selected: boolean): L.DivIcon {
   return icon;
 }
 
+/** 24ц үйлчилгээний цэг — зөвхөн «🛠️ 24ц / 00» шүүлтүүрт (App шүүж дамжуулна). */
+export interface UtilityMarker {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  emoji: string;
+  color: string;
+  /** ok = ногоон цэг · warning = хаалттай байж магадгүй · provisional = тэмдэггүй */
+  status: 'ok' | 'warning' | 'provisional';
+}
+
+function utilityIcon(u: UtilityMarker, selected: boolean): L.DivIcon {
+  const key = `util|${u.emoji}|${u.status}|${selected}`;
+  let icon = iconCache.get(key);
+  if (!icon) {
+    icon = L.divIcon({
+      className: '',
+      html: `<div class="ubz-util ubz-util-${u.status}${selected ? ' ubz-sel' : ''}" style="--c:${u.color}"><span>${u.emoji}</span><i></i></div>`,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+    });
+    iconCache.set(key, icon);
+  }
+  return icon;
+}
+
 const VENUE_Z: Record<VenuePin['state'], number> = { peak: 1400, surge: 1300, idle: -400 };
 const VENUE_RING: Record<VenuePin['state'], { color: string; radius: number } | null> = {
   peak: { color: '#10B981', radius: 380 },
@@ -176,6 +203,9 @@ interface Props {
   onSelectSpot: (id: string) => void;
   /** Жолооч нарын амьд дохио; сонгоход `sig:<id>`-аар onSelectSpot дуудагдана. */
   signals: LiveSignal[];
+  utilities: UtilityMarker[];
+  selectedUtilityId: string | null;
+  onSelectUtility: (id: string) => void;
   pickups: Pickup[];
   selectedId: string | null;
   selectedPickupId: string | null;
@@ -195,6 +225,9 @@ export function MapView({
   selectedSpotId,
   onSelectSpot,
   signals,
+  utilities,
+  selectedUtilityId,
+  onSelectUtility,
   pickups,
   selectedId,
   selectedPickupId,
@@ -302,6 +335,16 @@ export function MapView({
           </Fragment>
         );
       })}
+      {utilities.map((u) => (
+        <Marker
+          key={u.id}
+          position={[u.lat, u.lng]}
+          icon={utilityIcon(u, u.id === selectedUtilityId)}
+          zIndexOffset={u.id === selectedUtilityId ? 1600 : u.status === 'warning' ? 0 : 300}
+          title={u.name}
+          eventHandlers={{ click: () => onSelectUtility(u.id) }}
+        />
+      ))}
       {pickups.map((p) => (
         <Marker
           key={p.id}

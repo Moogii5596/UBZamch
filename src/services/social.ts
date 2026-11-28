@@ -6,6 +6,7 @@
  * хэрэгждэг. Энд зөвхөн дуудах, session хадгалах логик бий.
  */
 import type { TransportRow } from '../../shared/transportHubs';
+import type { DriverSpotRow } from '../../shared/driverSpots';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, supabaseConfigError } from '../lib/supabase';
 
@@ -515,5 +516,51 @@ export async function adminToggleTransport(pin: string, id: string, isActive: bo
 
 export async function adminDeleteTransport(pin: string, id: string): Promise<void> {
   const r = await rpc<{ ok: boolean; error?: string }>('ubzamch_admin_delete_transport', { p_admin_pin: pin, p_id: id });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+}
+
+// ---------- Админ: 24ц жолоочийн үйлчилгээний цэгүүд (/admin → 24ц) ----------
+
+export interface DriverSpotInput {
+  id: string | null;
+  category: string;
+  name: string;
+  note: string | null;
+  lat: number;
+  lng: number;
+  is24h: boolean;
+  isVerified: boolean;
+}
+
+/** Бүх цэг (нуусан нь ч орно), DB-ийн snake_case хэлбэрээр. */
+export async function adminListDriverSpots(pin: string): Promise<DriverSpotRow[]> {
+  const r = await rpc<{ ok: boolean; error?: string; spots?: DriverSpotRow[] }>('ubzamch_admin_list_driver_spots', { p_admin_pin: pin });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+  return r.spots ?? [];
+}
+
+export async function adminUpsertDriverSpot(pin: string, s: DriverSpotInput): Promise<void> {
+  const r = await rpc<{ ok: boolean; error?: string }>('ubzamch_admin_upsert_driver_spot', {
+    p_admin_pin: pin,
+    p_id: s.id,
+    p_category: s.category,
+    p_name: s.name,
+    p_note: s.note,
+    p_lat: s.lat,
+    p_lng: s.lng,
+    p_is_24h: s.is24h,
+    p_is_verified: s.isVerified,
+  });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+}
+
+/** Нэг товшилтоор баталгаажуулах / нуух. `null` талбар өөрчлөгдөхгүй. */
+export async function adminSetDriverSpot(pin: string, id: string, flags: { isVerified?: boolean; isActive?: boolean }): Promise<void> {
+  const r = await rpc<{ ok: boolean; error?: string }>('ubzamch_admin_set_driver_spot', {
+    p_admin_pin: pin,
+    p_id: id,
+    p_is_verified: flags.isVerified ?? null,
+    p_is_active: flags.isActive ?? null,
+  });
   if (!r.ok) throw new Error(r.error ?? OFFLINE);
 }

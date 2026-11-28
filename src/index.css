@@ -315,3 +315,52 @@ button {
   font-weight: 800;
   line-height: 14px;
 }
+
+/* ---------- 24ц жолоочийн үйлчилгээний цэг (эрэлтийн радараас тусдаа давхарга) ---------- */
+.ubz-util {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: #f8fafc;
+  border: 2px solid var(--c);
+  font-size: 18px;
+  line-height: 1;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  transition: transform 0.15s ease;
+}
+.ubz-util::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+.ubz-util.ubz-sel {
+  transform: scale(1.25);
+  border-color: #f59e0b;
+}
+.ubz-util i {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 2px solid #0b1120;
+}
+.ubz-util-ok i {
+  background: #10b981;
+}
+.ubz-util-provisional i {
+  display: none;
+}
+.ubz-util-warning {
+  background: #cbd5e1;
+  border-style: dashed;
+  border-color: #ef4444;
+  opacity: 0.85;
+}
+.ubz-util-warning i {
+  background: #ef4444;
+}
