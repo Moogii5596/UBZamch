@@ -18,6 +18,9 @@ import { TopPicksCard } from './components/TopPicksCard';
 import { fetchIntentCounts, getMyIntent, recordIntent } from './services/intents';
 import { headingFor, intentTargetFor } from '../shared/driverIntents';
 import { CrowdPrompt, type CrowdPromptData } from './components/CrowdPrompt';
+import { Welcome } from './components/Welcome';
+import { WELCOME_KEY, detectPlatform, shouldShowWelcome } from '../shared/welcome';
+import { isAutomatedBrowser } from './lib/deviceId';
 import { addSample, type GpsSample } from '../shared/stationary';
 import { answeredAt, fetchReportSummary, markPrompted, promptedKeys, submitReport } from './services/crowdReports';
 import { EMPTY_SUMMARY, confirmationText, confirmedYesCounts, delayFlightFor, noReportsFor, promptKey, shouldPromptNow, type CrowdAnswer, type ReportKind, type ReportSummary } from '../shared/crowdReports';
@@ -115,6 +118,24 @@ export default function App() {
   const [live, setLive] = useState(false);
 
   // Хаалттай туршилт: анхны удаа ил тод зөвшөөрөл асууна; зөвшөөрсөн бол л үйлдлийн бүртгэл ажиллана.
+  // Туршилтын жолоочийн анхны нээлтийн дэлгэц (нэг л удаа).
+  const [showWelcome, setShowWelcome] = useState(() => {
+    let seen = false;
+    try {
+      seen = localStorage.getItem(WELCOME_KEY) === '1';
+    } catch {
+      /* хадгалах боломжгүй — нэг удаа харуулна */
+    }
+    return shouldShowWelcome({ seen, pathname: window.location.pathname, automated: isAutomatedBrowser() });
+  });
+  const closeWelcome = () => {
+    try {
+      localStorage.setItem(WELCOME_KEY, '1');
+    } catch {
+      /* хадгалах боломжгүй */
+    }
+    setShowWelcome(false);
+  };
   const [askConsent, setAskConsent] = useState(() => SHOW_BETA_CONSENT && shouldAskConsent(getConsent(), window.location.pathname));
   useEffect(() => {
     startTelemetry();
@@ -1020,6 +1041,13 @@ export default function App() {
           }}
           onClose={() => setReportOpen(false)}
           onSubmit={handleReport}
+        />
+      )}
+      {showWelcome && !askConsent && (
+        <Welcome
+          platform={detectPlatform(navigator.userAgent, navigator.platform ?? '', navigator.maxTouchPoints ?? 0)}
+          installed={window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true}
+          onStart={closeWelcome}
         />
       )}
       {askConsent && (
