@@ -8,6 +8,8 @@
  * Бүтэц өөрчлөгдвөл алдаа (`ok: false`) буцаана — хагас буруу өгөгдөл импортлохгүй.
  */
 
+import { estimateFlightCrowd } from './crowdEstimates.js';
+
 export interface SeasonalArrival {
   /** Эх сурвалжид бичигдсэнээр: «MGL138», «KAL197». */
   flightNo: string;
@@ -156,16 +158,9 @@ export interface SeasonalScheduleRow {
   crowd: number;
 }
 
-/** Тооцоолсон зорчигч (хүснэгтэд суудлын тоо байхгүй): дотоод ~60, олон улсын ~150, МИАТ-ын холын ~230. */
-export const CROWD_DOMESTIC = 60;
-export const CROWD_INTERNATIONAL = 150;
-export const CROWD_LONG_HAUL = 230;
-const LONG_HAUL_ORIGINS = ['Франкфурт', 'Истанбул', 'Токио'];
-
+/** Хүний тооны тохиргоо: shared/crowdEstimates.ts (нэг газар). */
 export function estimateCrowd(f: Pick<SeasonalArrival, 'domestic' | 'flightNo' | 'origin'>): number {
-  if (f.domestic) return CROWD_DOMESTIC;
-  if (f.flightNo.startsWith('MGL') && LONG_HAUL_ORIGINS.some((o) => f.origin.startsWith(o))) return CROWD_LONG_HAUL;
-  return CROWD_INTERNATIONAL;
+  return estimateFlightCrowd(f);
 }
 
 /** Гараг бүрийн цагийг нэг цагтай гарагуудаар бүлэглэнэ. Эрэмбэ: цаг, дугаар. */

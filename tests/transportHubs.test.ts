@@ -264,3 +264,12 @@ describe('Драгон авто вокзал', () => {
     expect(pin?.hub).toMatchObject({ lat: 47.9112, lng: 106.8217 });
   });
 });
+
+describe('flight crowd comes from the single config', () => {
+  it('rowToSchedule uses shared/crowdEstimates.ts for flight rows, the DB value otherwise', () => {
+    const base = { id: 'x', hub_id: 'airport', transport_type: 'flight', label: 'L', start_time: '10:25', end_time: null, days_of_week: [1], crowd_estimate: 999, demand_level: 'high', is_estimated: false, is_active: true, notes: null };
+    expect(rowToSchedule({ ...base, flight_no: 'MGL032', origin: 'Ховд', is_domestic: true })?.crowd).toBe(60);
+    expect(rowToSchedule({ ...base, flight_no: 'MGL502', origin: 'Токио/Нарита', is_domestic: false })?.crowd).toBe(230);
+    expect(rowToSchedule(base)?.crowd).toBe(999);
+  });
+});

@@ -3,7 +3,7 @@
  * Сүлжээнд хандахгүй — урьдчилан татаж хадгалсан HTML-ээс уншина (tests/fixtures/ubn/).
  *
  * Ажиллуулах:
- *   node --experimental-strip-types scripts/import-ubn-timetable.ts \
+ *   node --experimental-strip-types --import ./scripts/ts-resolve.mjs scripts/import-ubn-timetable.ts \
  *     tests/fixtures/ubn/seasonal-arr-intl-2026-11-28.html tests/fixtures/ubn/seasonal-arr-dom-2026-11-28.html
  *
  * Гаралт (хоёуланг нь commit хийнэ):

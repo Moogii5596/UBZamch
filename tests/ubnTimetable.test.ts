@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { airlineName, cellText, parseSeasonalArrivals, toScheduleRows, CROWD_DOMESTIC, CROWD_LONG_HAUL } from '../shared/ubnTimetable';
+import { airlineName, cellText, parseSeasonalArrivals, toScheduleRows } from '../shared/ubnTimetable';
+import { FLIGHT_CROWD } from '../shared/crowdEstimates';
+
+const CROWD_DOMESTIC = FLIGHT_CROWD.domestic;
+const CROWD_LONG_HAUL = FLIGHT_CROWD.longHaul;
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/ubn/${name}`, import.meta.url), 'utf8');
 const INTL = fixture('seasonal-arr-intl-2026-11-28.html');

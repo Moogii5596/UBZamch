@@ -5,6 +5,7 @@
  */
 import { DAY_MS, MIN_MS, SURGE_ORDER, fmtHHMM, parseHHMM, ubDateOfDay, ubDayNumber, type SurgeState, type UbDate } from './ubTime.js';
 import { UBN_SEASONAL_ARRIVALS } from './data/ubnSeasonalArrivals.js';
+import { estimateFlightCrowd } from './crowdEstimates.js';
 
 export type HubId = 'vokzal' | 'dragon_bus' | 'tenger_bus' | 'airport';
 export type TransportType = 'train' | 'bus' | 'flight';
@@ -303,7 +304,8 @@ export function rowToSchedule(row: TransportRow): TransportSchedule | null {
     startTime: row.start_time,
     endTime: parseHHMM(row.end_time) === null ? null : row.end_time,
     daysOfWeek: days.length > 0 ? days : [1, 2, 3, 4, 5, 6, 7],
-    crowd: row.crowd_estimate ?? 300,
+    // Нислэгийн хүний тоо нэг тохиргооноос (shared/crowdEstimates.ts); бусад нь сангийн утга.
+    crowd: row.flight_no ? estimateFlightCrowd({ flightNo: row.flight_no, origin: row.origin ?? '', domestic: row.is_domestic ?? false }) : (row.crowd_estimate ?? 300),
     demand: row.demand_level === 'medium' ? 'medium' : 'high',
     isEstimated: row.is_estimated ?? true,
     isActive: row.is_active ?? true,
@@ -334,7 +336,7 @@ export const DEFAULT_AIRPORT_FLIGHTS: TransportSchedule[] = UBN_SEASONAL_ARRIVAL
   startTime: r.startTime,
   endTime: null,
   daysOfWeek: r.daysOfWeek,
-  crowd: r.crowd,
+  crowd: estimateFlightCrowd(r),
   demand: r.domestic ? 'medium' : 'high',
   isEstimated: false,
   isActive: true,
