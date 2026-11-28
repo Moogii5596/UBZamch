@@ -110,15 +110,13 @@ interface SyncCardProps {
   endpoint: SyncEndpoint;
   /** Энэ эх сурвалжийн сүүлийн синкийн лог (байвал). */
   last: SyncLog | undefined;
-  /** Өгөгдлийн санд бичдэггүй шалгалт — синкийн лог харуулахгүй. */
-  probeOnly?: boolean;
   pin: string;
   note: string;
   onDone: () => Promise<void>;
 }
 
 /** Нэг эх сурвалжийн синкийн карт: товч, үр дүн, хуулж болох оношилгоо, сүүлийн лог. */
-function SyncCard({ title, buttonLabel, endpoint, last, probeOnly, pin, note, onDone }: SyncCardProps) {
+function SyncCard({ title, buttonLabel, endpoint, last, pin, note, onDone }: SyncCardProps) {
   const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState<SyncResult | null>(null);
 
@@ -127,7 +125,7 @@ function SyncCard({ title, buttonLabel, endpoint, last, probeOnly, pin, note, on
     setSyncing(true);
     setResult(null);
     setResult(await triggerSync(endpoint, pin));
-    if (!probeOnly) await onDone();
+    await onDone();
     setSyncing(false);
   }
 
@@ -136,7 +134,7 @@ function SyncCard({ title, buttonLabel, endpoint, last, probeOnly, pin, note, on
       <h2 className="text-base font-bold text-white">{title}</h2>
       <button type="button" className={`${btnPrimary} w-full`} disabled={syncing} onClick={sync}>
         <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} aria-hidden />
-        {syncing ? (probeOnly ? 'Шалгаж байна…' : 'Татаж байна…') : buttonLabel}
+        {syncing ? 'Татаж байна…' : buttonLabel}
       </button>
       {result && (
         <div>
@@ -155,7 +153,7 @@ function SyncCard({ title, buttonLabel, endpoint, last, probeOnly, pin, note, on
           <p className="text-slate-400">Хадгалсан мөр: {last.upserted_count}</p>
           {last.error_message && last.error_message !== result?.error && <DiagBlock text={last.error_message} />}
         </div>
-      ) : probeOnly ? null : (
+      ) : (
         <p className="text-sm text-slate-400">Одоогоор синк хийгээгүй байна.</p>
       )}
       <p className="text-xs text-slate-500">{note}</p>
@@ -302,17 +300,7 @@ export function AdminEvents({ pin }: { pin: string }) {
         endpoint="/api/sync-primecineplex"
         last={lastOf('primecineplex.mn')}
         pin={pin}
-        note="Prime Cineplex-ийн салбаруудын өнөөдөр, маргаашийн тарах давалгаа. Одоогоор зөвхөн гараар татна (автомат синкгүй)."
-        onDone={load}
-      />
-      <SyncCard
-        title="Хот хоорондын автобус (туршилт)"
-        buttonLabel="🚌 Автобусны сайт шалгах"
-        endpoint="/api/probe-transport"
-        last={undefined}
-        probeOnly
-        pin={pin}
-        note="АТҮТ-ийн тасалбарын сайтыг (eticket.transdep.mn) зөвхөн уншиж танилцана. Өгөгдлийн санд юу ч бичихгүй."
+        note="Prime Cineplex-ийн салбаруудын өнөөдөр, маргаашийн тарах давалгаа. Автомат синк өдөр бүр 09:00 цагт (УБ)."
         onDone={load}
       />
 

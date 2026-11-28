@@ -102,6 +102,12 @@ const PRIME_CODE_ONLY = new RegExp(`^(?:${PRIME_CODES})$`);
 /** Тайлбар: «G: General», «AT: Atmos» … — цагийн жагсаалт энд дуусна. */
 const PRIME_LEGEND = /^(?:[A-Z]{1,3}|4DX)\s*:\s*[A-Za-zА-Яа-я]/;
 
+/** Идэвхтэй (сонгогдсон) өдрийн табын бичвэр, жижиг үсгээр: class-д active / selected / current эсвэл aria-selected. */
+export function primeActiveTab(html: string): string | null {
+  const m = /<[a-z0-9]+\b[^>]*(?:class\s*=\s*["'][^"']*\b(?:active|selected|current)\b[^"']*["']|aria-selected\s*=\s*["']true["'])[^>]*>(?:\s*<[^>]+>)*\s*((?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s*\d{1,2}\s*-\s*[a-z]{3,9})/i.exec(html);
+  return m ? m[1].replace(/\s+/g, ' ').trim().toLowerCase() : null;
+}
+
 /** «28 - Nov» → YYYY-MM-DD: одоогийн (УБ) огноонд хамгийн ойр жил. */
 function primeDate(day: number, month: number, nowMs: number): string {
   const y = +ubDateStr(nowMs).slice(0, 4);
@@ -117,9 +123,9 @@ function primeDate(day: number, month: number, nowMs: number): string {
 
 /**
  * Prime Cineplex-ийн нүүр хуудасны баталгаажсан бүтэц (тагуудыг мөр болгон задалсны дараа):
- *   «Sat, 28 - Nov» · киноны нэр · «2D / G 0+ / 1H 56mins» · «Zaisan - ЗАЙСАН» · 11:20 · G · 13:40 · VIP …
- *   · «Encanto - ЭНКАНТО» · … · «G: General» (тайлбар — цаг унших зогсоно)
- * Хуудсанд байгаа бүх өдрийн табыг уншина. Огнооны гарчиггүй бол өнөөдрийнх.
+ *   «Өдөр сонгох | Choose a day:» · «Sat, 28 - Nov» · «Sun, 29 - Nov» (өдрийн табууд) · киноны нэр ·
+ *   «2D / G 0+ / 1H 56mins» · «Zaisan - ЗАЙСАН» · 11:20 · G · 13:40 · VIP … · «G: General» (тайлбар)
+ * Киноны жагсаалт нь идэвхтэй табын өдрийнх (таниагүй бол эхний таб). Огноогүй бол өнөөдрийнх.
  */
 export function primeShowtimes(html: string, nowMs: number): Showtime[] {
   const lines = textOf(html).split('\n').map((l) => l.trim()).filter(Boolean);
@@ -129,10 +135,21 @@ export function primeShowtimes(html: string, nowMs: number): Showtime[] {
   let branch: string | null = null;
   let prev: string | null = null;
 
-  for (const line of lines) {
-    const d = PRIME_DATE.exec(line);
-    if (d) {
-      date = primeDate(+d[1], MONTHS.indexOf(d[2].toLowerCase()), nowMs);
+  const toDate = (line: string) => {
+    const d = PRIME_DATE.exec(line)!;
+    return primeDate(+d[1], MONTHS.indexOf(d[2].toLowerCase()), nowMs);
+  };
+  const active = primeActiveTab(html);
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (PRIME_DATE.test(line)) {
+      // Дараалсан огнооны мөрүүд = «Өдөр сонгох» табууд (киноны жагсаалтын ӨМНӨ). Жагсаалт нь идэвхтэй
+      // табынх; идэвхтэйг нь таниагүй бол эхний таб (өнөөдөр). Ганц огноо бол тухайн өдрийн хэсгийн гарчиг.
+      const tabs = [line];
+      while (i + 1 < lines.length && PRIME_DATE.test(lines[i + 1])) tabs.push(lines[++i]);
+      const chosen = tabs.find((t) => active !== null && t.toLowerCase() === active) ?? tabs[0];
+      date = toDate(chosen);
       branch = null;
       continue;
     }

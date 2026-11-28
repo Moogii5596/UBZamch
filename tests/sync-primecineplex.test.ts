@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import handler from '../api/sync-primecineplex';
-import { PRIME, primeShowtimes, primeTomorrowUrl, siteVenue } from '../api/_cinemaSite';
+import { PRIME, primeActiveTab, primeShowtimes, primeTomorrowUrl, siteVenue } from '../api/_cinemaSite';
 import { CRON, NOW, html, run, stubWorld, unstubWorld, type World } from './helpers';
 
 // www.primecineplex.mn нүүр хуудасны бодит текстийн бүтэц (оношилгооноос), тагуудыг мөр болгосны дараа.
@@ -73,6 +73,28 @@ describe('prime cineplex homepage parser', () => {
   it('stops at the "G: General" legend: later times are ignored until the next branch', () => {
     expect(shows.some((s) => s.startIso.includes('T10:00') || s.startIso.includes('T09:00'))).toBe(false);
     expect(shows.every((s) => !/General|Atmos|VIP/.test(s.title))).toBe(true);
+  });
+
+  it('treats consecutive date headers as day-picker tabs: today\'s list stays on 2026-11-28', () => {
+    // Бодит нүүр хуудас: «Өдөр сонгох» табууд киноны жагсаалтын ӨМНӨ дараалан байрладаг.
+    const page = asPage('Өдөр сонгох | Choose a day:\nSat, 28 - Nov\nSun, 29 - Nov\nMon, 30 - Nov\nZootopia 2\n2D / G 0+ / 1H 56mins\nZaisan - ЗАЙСАН\n11:20\nG\n19:30\nVIP\nG: General\nAvatar: Fire and Ash\n2D / PG13 13+ / 2H 38mins\nDragon - ДРАГОН\n22:15\nR');
+    expect(primeShowtimes(page, NOW).map(fmt)).toEqual([
+      'Zootopia 2|Zaisan - ЗАЙСАН|2026-11-28T11:20|116',
+      'Zootopia 2|Zaisan - ЗАЙСАН|2026-11-28T19:30|116',
+      'Avatar: Fire and Ash|Dragon - ДРАГОН|2026-11-28T22:15|158',
+    ]);
+  });
+
+  it('uses the active tab when the page marks one, and still honours a real per-day section header', () => {
+    const tabs = '<div>Өдөр сонгох | Choose a day:</div><button class="day">Sat, 28 - Nov</button><button class="day active"><span>Sun, 29 - Nov</span></button>';
+    const list = 'Zootopia 2\n2D / G 0+ / 1H 56mins\nZaisan - ЗАЙСАН\n19:30\nG';
+    expect(primeActiveTab(tabs)).toBe('sun, 29 - nov');
+    expect(primeShowtimes(`${tabs}${asPage(list)}`, NOW).map(fmt)).toEqual(['Zootopia 2|Zaisan - ЗАЙСАН|2026-11-29T19:30|116']);
+    expect(primeActiveTab('<li aria-selected="true">Sat, 28 - Nov</li><li>Sun, 29 - Nov</li>')).toBe('sat, 28 - nov');
+    expect(primeActiveTab('<button>Sat, 28 - Nov</button>')).toBeNull();
+    // Табуудын дараа өдөр бүр өөрийн жагсаалттай (ганц огнооны гарчиг) бол тус тусдаа уншина.
+    const sections = asPage(`Sat, 28 - Nov\nSun, 29 - Nov\n${list}\nG: General\nSun, 29 - Nov\n${list.replace('19:30', '20:00')}`);
+    expect(primeShowtimes(sections, NOW).map((s) => s.startIso.slice(0, 16))).toEqual(['2026-11-28T19:30', '2026-11-29T20:00']);
   });
 
   it('infers the year around New Year in Ulaanbaatar time', () => {

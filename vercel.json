@@ -20,9 +20,6 @@
     },
     "api/sync-primecineplex.ts": {
       "maxDuration": 60
-    },
-    "api/probe-transport.ts": {
-      "maxDuration": 60
     }
   },
   "crons": [
@@ -36,6 +33,10 @@
     },
     {
       "path": "/api/sync-urgoo",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/sync-primecineplex",
       "schedule": "0 1 * * *"
     }
   ],
