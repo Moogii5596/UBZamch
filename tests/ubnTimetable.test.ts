@@ -106,3 +106,25 @@ describe('helpers', () => {
     expect(airlineName('FOM123', 'fom')).toBe('FOM');
   });
 });
+
+describe('flight numbers match the airport tables exactly', () => {
+  const rawFlightCells = (html: string) => {
+    const body = html.slice(html.indexOf('</thead>'), html.indexOf('</table>'));
+    return (body.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? []).map((r) => cellText((r.match(/<td[^>]*>[\s\S]*?<\/td>/) ?? [''])[0]));
+  };
+
+  it('every imported number is the source cell verbatim, in order', () => {
+    const intl = parseSeasonalArrivals(INTL, { domestic: false });
+    const dom = parseSeasonalArrivals(DOM, { domestic: true });
+    if (!intl.ok || !dom.ok) throw new Error('parse failed');
+    expect(intl.flights.map((f) => f.flightNo)).toEqual(rawFlightCells(INTL));
+    expect(dom.flights.map((f) => f.flightNo)).toEqual(rawFlightCells(DOM));
+  });
+
+  it('all numbers are a 3-letter ICAO prefix plus 3–4 digits', () => {
+    const intl = parseSeasonalArrivals(INTL, { domestic: false });
+    const dom = parseSeasonalArrivals(DOM, { domestic: true });
+    if (!intl.ok || !dom.ok) throw new Error('parse failed');
+    for (const f of [...intl.flights, ...dom.flights]) expect(f.flightNo, f.flightNo).toMatch(/^[A-Z]{3}\d{3,4}$/);
+  });
+});
