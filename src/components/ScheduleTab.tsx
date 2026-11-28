@@ -15,7 +15,7 @@ export function ScheduleTab({ onShowOnMap }: { onShowOnMap: (e: UBEvent) => void
   return (
     <div className="min-h-full">
       <PageHeader
-        demo={view === 'events' && !live}
+        demo={view === 'events' && !eventsLive}
         live={live}
         liveLabel="Шууд (Ticket.mn)"
         title="Хуваарь"

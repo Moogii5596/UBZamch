@@ -14,6 +14,16 @@ export const UBN_ARRIVALS_URL = 'https://ulaanbaatar-airport.mn/arrival-flights-
 /** Хэдэн цагийн өмнөх буултыг жагсаах. */
 const FLIGHTS_AHEAD_MIN = 12 * 60;
 
+/** Хэсэг бүрийн өгөгдлийн эх сурвалж: бодит (ногоон цэг) эсвэл жишээ (шар цэг). */
+function SourcePill({ live, label }: { live: boolean; label: string }) {
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-pill px-2 py-0.5 text-[11px] font-semibold text-slate-200">
+      <span className={`h-1.5 w-1.5 rounded-full ${live ? 'bg-hot' : 'bg-taxi'}`} aria-hidden />
+      {label}
+    </span>
+  );
+}
+
 function NavButton({ label, pos }: { label: string; pos: [number, number] }) {
   return (
     <button
@@ -78,13 +88,15 @@ export function ArrivalsTab() {
       window.clearInterval(id);
     };
   }, []);
+  const [trainsLive, setTrainsLive] = useState(false);
 
   useEffect(() => {
     let alive = true;
     Promise.all([getTransportSchedules(), getTrains()]).then(([s, t]) => {
       if (!alive) return;
       setSchedules(s);
-      setTrains(t);
+      setTrains(t.trains);
+      setTrainsLive(t.live);
     });
     return () => {
       alive = false;
@@ -98,7 +110,8 @@ export function ArrivalsTab() {
       <div className="space-y-6 p-4">
         <section aria-labelledby="flights-h">
           <h2 id="flights-h" className="flex items-center gap-2 text-base font-bold text-white">
-            <Plane size={20} className="text-taxi" aria-hidden /> Чингис хаан ОУНБ (UBN) — ирэх нислэг
+            <Plane size={20} className="shrink-0 text-taxi" aria-hidden /> Чингис хаан ОУНБ (UBN) — ирэх нислэг
+            <SourcePill live label="ОУНБ хуваарь" />
           </h2>
           <p className="mt-1 text-sm text-slate-400">
             Хуваарийн дагуу · Зорчигчид буусны дараа 30–45 минутад гарч ирнэ.
@@ -134,8 +147,10 @@ export function ArrivalsTab() {
 
         <section aria-labelledby="trains-h">
           <h2 id="trains-h" className="flex items-center gap-2 text-base font-bold text-white">
-            <TrainFront size={20} className="text-taxi" aria-hidden /> Улаанбаатар өртөө (Вокзал) — ирэх галт тэрэг
+            <TrainFront size={20} className="shrink-0 text-taxi" aria-hidden /> Улаанбаатар өртөө (Вокзал) — ирэх галт тэрэг
+            <SourcePill live label={trainsLive ? 'УБТЗ' : 'УБТЗ · офлайн'} />
           </h2>
+          <p className="mt-1 text-sm text-slate-400">Бүгд өдөр бүр явдаг. Хоцролтыг харуулахгүй.</p>
           <ul className="mt-3 space-y-2">
             {trains.map((t) => (
               <li key={t.id} className="rounded-2xl bg-card p-4">
@@ -158,7 +173,7 @@ export function ArrivalsTab() {
         </section>
 
         <p className="px-2 text-center text-xs text-slate-400">
-          Галт тэрэг: УБТЗ-ийн хуваарь (eticket, 2026-11-29). Саатлыг УБТЗ-ын самбараас шалгаарай.
+          Галт тэрэг УБТЗ-ын албан ёсны хуваариар — хоцролтыг өртөөний самбараас шалгаарай.
         </p>
       </div>
     </div>
