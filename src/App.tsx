@@ -74,8 +74,8 @@ export default function App() {
 
   const [live, setLive] = useState(false);
 
-  // Идэвхтэй хэрэглэгчийн heartbeat (/admin → Хэрэглэгчид). Координат илгээгдэхгүй — зөвхөн GPS байгаа эсэх.
-  usePresenceHeartbeat({ tab, profile, hasGps: userPos !== null });
+  // Идэвхтэй хэрэглэгчийн heartbeat (/admin → Хэрэглэгчид). Координат илгээгдэхгүй — зөвхөн бүдүүн бүсийн нэр.
+  usePresenceHeartbeat({ tab, profile, gps: userPos });
 
   const reload = useCallback(async () => {
     const [nextPins, nextEvents, nextSignals] = await Promise.all([getPins(), getEvents(), getSignals()]);

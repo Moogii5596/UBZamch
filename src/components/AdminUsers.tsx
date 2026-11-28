@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PRESENCE_TABS, PRESENCE_TAB_LABEL, isOnline, percent, seenAgo, type UserStats } from '../../shared/presence';
 import { adminUserStats } from '../services/social';
+import { AdminZoneHistory } from './AdminZoneHistory';
 import { Notice, cardCls } from './ui';
 
 const REFRESH_MS = 15_000;
@@ -113,6 +114,8 @@ export function AdminUsers({ pin }: { pin: string }) {
         </div>
       </section>
 
+      <AdminZoneHistory pin={pin} onlineByZone={stats.online_by_zone ?? []} />
+
       <section className="space-y-1.5" aria-label="Сүүлийн 24 цагийн төхөөрөмжүүд">
         <h3 className="text-sm font-bold text-white">Сүүлийн 24 цаг ({stats.recent_sessions.length})</h3>
         {stats.recent_sessions.length === 0 && <p className="text-sm text-slate-400">Одоогоор хэн ч ороогүй.</p>}
@@ -130,6 +133,7 @@ export function AdminUsers({ pin }: { pin: string }) {
                   {s.is_pwa ? ' · PWA' : ''}
                   {s.has_gps ? ' · GPS' : ''} · {s.session_pings} ping
                 </p>
+                {s.last_zone_label && <p className="mt-0.5 truncate text-xs font-semibold text-sky-300">📍 {s.last_zone_label}</p>}
               </div>
               <span className="shrink-0 text-xs tabular-nums text-slate-400">{seenAgo(s.last_seen_at, now)}</span>
             </article>

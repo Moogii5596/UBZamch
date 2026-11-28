@@ -8,6 +8,7 @@
 import type { TransportRow } from '../../shared/transportHubs';
 import type { DriverSpotRow } from '../../shared/driverSpots';
 import type { UserStats } from '../../shared/presence';
+import type { HistoryDays, HistoryPeriod, ZoneHistory } from '../../shared/zoneHistory';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, supabaseConfigError } from '../lib/supabase';
 
@@ -572,4 +573,15 @@ export async function adminUserStats(pin: string): Promise<UserStats> {
   const r = await rpc<{ ok: boolean; error?: string } & Partial<UserStats>>('ubzamch_admin_user_stats', { p_pin: pin });
   if (!r.ok) throw new Error(r.error ?? OFFLINE);
   return r as UserStats;
+}
+
+export async function adminZoneHistory(pin: string, days: HistoryDays, period: HistoryPeriod, onlyLoggedIn: boolean): Promise<ZoneHistory> {
+  const r = await rpc<{ ok: boolean; error?: string } & Partial<ZoneHistory>>('ubzamch_admin_zone_history', {
+    p_pin: pin,
+    p_days: days,
+    p_period: period,
+    p_only_logged_in: onlyLoggedIn,
+  });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+  return r as ZoneHistory;
 }

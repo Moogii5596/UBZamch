@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { deviceHash } from '../services/signals';
+import { classifyUbZone } from '../../shared/ubZones';
 import { HEARTBEAT_DEBOUNCE_MS, HEARTBEAT_INTERVAL_MS, buildHeartbeat, shouldPingOnResume, shouldSendHeartbeat } from '../../shared/presence';
 
 interface Args {
@@ -8,8 +9,8 @@ interface Args {
   tab: string;
   /** Утас + PIN-ээр нэвтэрсэн профайл, эсвэл зочин бол null. */
   profile: { id: string; full_name: string; phone: string } | null;
-  /** Амьд GPS координат одоо байгаа эсэх (координат өөрөө илгээгдэхгүй). */
-  hasGps: boolean;
+  /** Амьд GPS. Зөвхөн browser дотор бүдүүн бүс тодорхойлоход хэрэглэгдэнэ — координат серверт очихгүй. */
+  gps: [number, number] | null;
 }
 
 function isStandalone(): boolean {
@@ -24,9 +25,9 @@ function isStandalone(): boolean {
  * байх үед 60 секунд тутам, мөн 30 секундээс удаан нуугдаад буцаж ирэхэд илгээнэ. /admin дээр хэзээ ч биш.
  * Сүлжээний алдааг чимээгүй өнгөрөөнө — аппын ажиллагаанд огт нөлөөлөхгүй.
  */
-export function usePresenceHeartbeat({ tab, profile, hasGps }: Args): void {
-  const latest = useRef({ tab, profile, hasGps });
-  latest.current = { tab, profile, hasGps };
+export function usePresenceHeartbeat({ tab, profile, gps }: Args): void {
+  const latest = useRef({ tab, profile, gps });
+  latest.current = { tab, profile, gps };
   const sendRef = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -41,7 +42,7 @@ export function usePresenceHeartbeat({ tab, profile, hasGps }: Args): void {
           deviceHash: deviceHash(),
           profile: s.profile,
           appTab: s.tab,
-          hasGps: s.hasGps,
+          gps: s.gps ? { lat: s.gps[0], lng: s.gps[1] } : null,
           isPwa: isStandalone(),
           userAgent: navigator.userAgent,
           viewportWidth: window.innerWidth,
@@ -72,8 +73,10 @@ export function usePresenceHeartbeat({ tab, profile, hasGps }: Args): void {
     };
   }, []);
 
-  // Таб, нэвтрэлт, GPS-ийн төлөв өөрчлөгдөхөд — хурдан сэлгэлтийг нэгтгэхийн тулд ~2 с хүлээнэ.
+  // Таб, нэвтрэлт, бүс өөрчлөгдөхөд — хурдан сэлгэлтийг нэгтгэхийн тулд ~2 с хүлээнэ.
   const profileId = profile?.id ?? null;
+  // Бүс солигдоход (эсвэл GPS асах / унтрахад) л дахин илгээнэ — координат бүрийн өөрчлөлтөд биш.
+  const zoneId = gps ? (classifyUbZone(gps[0], gps[1])?.id ?? 'outside') : null;
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -82,5 +85,5 @@ export function usePresenceHeartbeat({ tab, profile, hasGps }: Args): void {
     }
     const t = window.setTimeout(() => sendRef.current(), HEARTBEAT_DEBOUNCE_MS);
     return () => window.clearTimeout(t);
-  }, [tab, profileId, hasGps]);
+  }, [tab, profileId, zoneId]);
 }

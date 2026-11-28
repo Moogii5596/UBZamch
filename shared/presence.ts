@@ -1,7 +1,10 @@
 /**
  * Идэвхтэй хэрэглэгчийн heartbeat (ubzamch_active_sessions) ба /admin → Хэрэглэгчид самбарын цэвэр логик.
- * Нууцлал: төхөөрөмжийн нэргүй дугаар, таб, GPS байгаа эсэх л илгээгдэнэ — координат, бүтэн утасны дугаар хэзээ ч биш.
+ * Нууцлал: төхөөрөмжийн нэргүй дугаар, таб, GPS байгаа эсэх, бүдүүн бүсийн нэр л илгээгдэнэ — яг координат,
+ * бүтэн утасны дугаар хэзээ ч биш.
  */
+import { classifyUbZone } from './ubZones.js';
+import type { OnlineZone } from './zoneHistory.js';
 export type PresenceTab = 'radar' | 'delivery' | 'chat' | 'schedule' | 'shift' | 'other';
 export const PRESENCE_TABS: PresenceTab[] = ['radar', 'delivery', 'chat', 'schedule', 'shift'];
 export const PRESENCE_TAB_LABEL: Record<PresenceTab, string> = {
@@ -66,6 +69,9 @@ export interface HeartbeatPayload {
   p_has_gps: boolean;
   p_is_pwa: boolean;
   p_device_type: 'mobile' | 'desktop';
+  /** Бүдүүн бүс (shared/ubZones.ts) — координат биш. GPS-гүй эсвэл УБ-аас гадуур бол null. */
+  p_zone_id: string | null;
+  p_zone_label: string | null;
 }
 
 export interface PresenceState {
@@ -73,22 +79,26 @@ export interface PresenceState {
   /** Нэвтэрсэн профайл (утас + PIN), эсвэл зочин бол null. */
   profile: { id: string; full_name: string; phone: string } | null;
   appTab: string;
-  hasGps: boolean;
+  /** Амьд GPS — ЗӨВХӨН энд, төхөөрөмж дээр бүс тодорхойлоход хэрэглэгдэнэ; payload-д орохгүй. */
+  gps: { lat: number; lng: number } | null;
   isPwa: boolean;
   userAgent: string;
   viewportWidth: number;
 }
 
 export function buildHeartbeat(s: PresenceState): HeartbeatPayload {
+  const zone = s.gps ? classifyUbZone(s.gps.lat, s.gps.lng) : null;
   return {
     p_device_hash: s.deviceHash,
     p_is_logged_in: s.profile !== null,
     p_user_id: s.profile?.id ?? null,
     p_user_label: s.profile ? userLabel(s.profile.full_name, s.profile.phone) : null,
     p_current_tab: presenceTab(s.appTab),
-    p_has_gps: s.hasGps,
+    p_has_gps: s.gps !== null,
     p_is_pwa: s.isPwa,
     p_device_type: deviceType(s.userAgent, s.viewportWidth),
+    p_zone_id: zone?.id ?? null,
+    p_zone_label: zone?.label ?? null,
   };
 }
 
@@ -107,6 +117,8 @@ export interface RecentSession {
   device_type: 'mobile' | 'desktop';
   last_seen_at: string;
   session_pings: number;
+  last_zone_id?: string | null;
+  last_zone_label?: string | null;
 }
 
 export interface UserStats {
@@ -128,6 +140,8 @@ export interface UserStats {
   online_pwa: number;
   online_mobile: number;
   online_desktop: number;
+  /** Одоо онлайн (≤ 3 мин) хэрэглэгчид бүсээр, олноос цөөн рүү. */
+  online_by_zone?: OnlineZone[];
   recent_sessions: RecentSession[];
 }
 

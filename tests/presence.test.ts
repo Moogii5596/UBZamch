@@ -29,7 +29,7 @@ describe('heartbeat is never sent from /admin', () => {
 });
 
 describe('heartbeat payload', () => {
-  const base = { deviceHash: 'a'.repeat(32), appTab: 'map', hasGps: false, isPwa: false, userAgent: PHONE_UA, viewportWidth: 390 };
+  const base = { deviceHash: 'a'.repeat(32), appTab: 'map', gps: null as { lat: number; lng: number } | null, isPwa: false, userAgent: PHONE_UA, viewportWidth: 390 };
 
   it('maps app tabs to dashboard tabs', () => {
     expect(['map', 'pickup', 'chat', 'schedule', 'shift', 'settings'].map(presenceTab)).toEqual(['radar', 'delivery', 'chat', 'schedule', 'shift', 'other']);
@@ -38,12 +38,12 @@ describe('heartbeat payload', () => {
   it('reports an anonymous visitor as a guest with no identity', () => {
     expect(buildHeartbeat({ ...base, profile: null })).toEqual({
       p_device_hash: 'a'.repeat(32), p_is_logged_in: false, p_user_id: null, p_user_label: null,
-      p_current_tab: 'radar', p_has_gps: false, p_is_pwa: false, p_device_type: 'mobile',
+      p_current_tab: 'radar', p_has_gps: false, p_is_pwa: false, p_device_type: 'mobile', p_zone_id: null, p_zone_label: null,
     });
   });
 
   it('reports a signed-in driver with a masked label — never the full phone number', () => {
-    const hb = buildHeartbeat({ ...base, appTab: 'pickup', hasGps: true, isPwa: true, profile: { id: 'p-1', full_name: 'Бат Дорж', phone: '99112233' } });
+    const hb = buildHeartbeat({ ...base, appTab: 'pickup', gps: { lat: 47.9188, lng: 106.9176 }, isPwa: true, profile: { id: 'p-1', full_name: 'Бат Дорж', phone: '99112233' } });
     expect(hb).toMatchObject({ p_is_logged_in: true, p_user_id: 'p-1', p_user_label: 'Бат · ••••2233', p_current_tab: 'delivery', p_has_gps: true, p_is_pwa: true });
     expect(JSON.stringify(hb)).not.toContain('99112233');
     expect(Object.keys(hb).some((k) => /lat|lng/.test(k))).toBe(false); // координат илгээгдэхгүй
