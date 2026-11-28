@@ -28,6 +28,8 @@ export interface PickCandidate extends LatLng {
   noReports?: number;
   /** Жолооч нар «Үнэн байна» гэж баталсан (сүүлийн 30 мин) — шалтгааны бичвэрт. */
   confirmed?: boolean;
+  /** Нислэг: дугаар (Үе шат 4-ийн «Нислэг саатсан»-д). */
+  flightNo?: string | null;
 }
 
 export const PICK_WEIGHTS = {

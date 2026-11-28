@@ -371,6 +371,21 @@ button:disabled {
 .toast-in {
   animation: ubz-toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* «Хүн байна уу?» — 20 секундын үлдсэн хугацааны зурвас. */
+.crowd-timer {
+  transform-origin: left;
+  animation-name: ubz-crowd-timer;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes ubz-crowd-timer {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
 @keyframes ubz-shimmer {
   0%,
   100% {

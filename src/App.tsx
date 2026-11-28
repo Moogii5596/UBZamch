@@ -18,6 +18,9 @@ import { DriverDock } from './components/DriverDock';
 import { TopPicksCard } from './components/TopPicksCard';
 import { fetchIntentCounts, getMyIntent, recordIntent } from './services/intents';
 import { headingFor, intentTargetFor } from '../shared/driverIntents';
+import { CrowdPrompt, type CrowdPromptData } from './components/CrowdPrompt';
+import { answeredAt, fetchReportSummary, markPrompted, promptedKeys, submitReport } from './services/crowdReports';
+import { EMPTY_SUMMARY, confirmationText, delayFlightFor, noReportsFor, promptKey, shouldPrompt, type CrowdAnswer, type ReportKind, type ReportSummary } from '../shared/crowdReports';
 import { SheetClose, SheetGrabber, sheetCls } from './components/ui';
 import { HUB_ICON, UTILITY_ICON, ZONE_ICON } from './lib/markerSvg';
 import { BottomNav } from './components/BottomNav';
@@ -137,9 +140,13 @@ export default function App() {
   // «Хэдэн жолооч явж байна»: зөвхөн нийлбэр тоо. Алдвал сүүлийн тоо хэвээр, `intentsStale` = true (жижиг тэмдэг).
   const [intentCounts, setIntentCounts] = useState<Map<string, number>>(() => new Map());
   const [intentsStale, setIntentsStale] = useState(false);
+  // «Хүн байна уу?» нийлбэр (Үе шат 4) — ижил хэмнэлээр татна; алдвал сүүлийнх хэвээр.
+  const [reportSummary, setReportSummary] = useState<ReportSummary>(EMPTY_SUMMARY);
   const loadIntents = useCallback(async () => {
-    const next = await fetchIntentCounts();
+    const [next, summary] = await Promise.all([fetchIntentCounts(), fetchReportSummary()]);
     if (next) setIntentCounts(next);
+    if (summary) setReportSummary(summary);
+    // Зөвхөн «явж буй жолооч»-ийн тоо хуучирсан эсэх; баталгааны нийлбэр алдвал сүүлийнх нь чимээгүй хэвээр.
     setIntentsStale(next === null);
   }, []);
   useEffect(() => {
@@ -348,6 +355,7 @@ export default function App() {
           lng: airport.lng,
           crowd: s.crowd,
           minutesToExit: (f.exitFrom - now) / 60_000,
+          flightNo: s.flightNo ?? null,
         });
       }
     }
@@ -363,9 +371,68 @@ export default function App() {
       if (sg.type !== 'surge') continue;
       list.push({ id: `sig:${sg.id}`, kind: 'signal', name: sg.note ?? 'Жолоочийн дохио', lat: sg.lat, lng: sg.lng, crowd: null, minutesToExit: 0 });
     }
-    const withDrivers = list.map((c) => ({ ...c, driversHeading: headingFor(intentCounts, c.id) }));
+    const withDrivers = list.map((c) => ({ ...c, driversHeading: headingFor(intentCounts, c.id), noReports: noReportsFor(reportSummary, intentTargetFor(c.id)) }));
     return pickTop(withDrivers, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
-  }, [venuePins, hubPins, zonePins, liveSignals, schedules, airport, now, userPos, intentCounts]);
+  }, [venuePins, hubPins, zonePins, liveSignals, schedules, airport, now, userPos, intentCounts, reportSummary]);
+
+  // «Хүн байна уу?»: идэвхтэй санаатай жолооч цэгээсээ ~300 м-т ойртоход нэг удаа асууна (Үе шат 4).
+  const [crowdPrompt, setCrowdPrompt] = useState<CrowdPromptData | null>(null);
+  useEffect(() => {
+    if (tab !== 'map' || crowdPrompt || !userPos) return;
+    const intent = getMyIntent(now);
+    if (!intent || intent.lat === undefined || intent.lng === undefined) return;
+    const check = { intent: { targetId: intent.targetId, expiresAt: intent.expiresAt, lat: intent.lat, lng: intent.lng }, pos: { lat: userPos[0], lng: userPos[1] }, now, answeredAt: answeredAt(now), promptedKeys: promptedKeys(now) };
+    if (!shouldPrompt(check)) return;
+    const key = promptKey(check.intent);
+    markPrompted(key, intent.expiresAt);
+    const nearFlights = intent.targetId === 'hub:airport'
+      ? upcomingFlights(schedules, now - 15 * 60_000, 105).map((f) => ({ flightNo: f.schedule.flightNo, scheduledAt: f.scheduledAt }))
+      : [];
+    setCrowdPrompt({
+      key,
+      targetId: intent.targetId,
+      name: intent.name ?? pinMeta(intent.targetId)?.name ?? 'Энэ газар',
+      delayFlightNo: intent.targetId === 'hub:airport' ? delayFlightFor(nearFlights, now, intent.flightNo ?? null) : null,
+    });
+    // pinMeta / schedules өөрчлөгдөхөд дахин шалгах шаардлагагүй — байршил ба цаг л шийднэ.
+  }, [userPos, now, tab, crowdPrompt]);
+
+  const dismissCrowdPrompt = useCallback(() => setCrowdPrompt(null), []);
+
+  /** Хариултын үеийн таамаг — админы «таамаг ↔ баталгаа» харьцуулалтад. */
+  function predictionFor(targetId: string): { crowd: number | null; state: 'peak' | 'surge' | 'idle' | null } {
+    const v = venuePins.find((x) => x.id === targetId);
+    if (v) return { crowd: v.crowd, state: v.state };
+    const h = hubPins.find((x) => x.id === targetId);
+    if (h) return { crowd: h.crowd, state: h.state };
+    const z = zonePins.find((x) => x.id === targetId);
+    if (z) return { crowd: z.zone.crowd, state: z.state };
+    return { crowd: null, state: targetId.startsWith('sig:') ? 'peak' : null };
+  }
+
+  function answerCrowd(answer: CrowdAnswer) {
+    const p = crowdPrompt;
+    if (!p) return;
+    setCrowdPrompt(null);
+    const kind: ReportKind = p.targetId.startsWith('hub:') ? 'hub' : p.targetId.startsWith('zone:') ? 'zone' : p.targetId.startsWith('sig:') ? 'signal' : 'venue';
+    const pred = predictionFor(p.targetId);
+    // Шууд тоонд нэмж харуулна; сервер (эсвэл дахин илгээлт) дараагийн татахад баталгаажуулна.
+    setReportSummary((s) => {
+      const next: ReportSummary = { targets: new Map(s.targets), delays: new Map(s.delays) };
+      if (answer === 'delayed' && p.delayFlightNo) {
+        const d = next.delays.get(p.delayFlightNo) ?? { n: 0, lastAt: 0 };
+        next.delays.set(p.delayFlightNo, { n: d.n + 1, lastAt: Date.now() });
+      } else if (answer !== 'delayed') {
+        const t = next.targets.get(p.targetId) ?? { yes: 0, no: 0, lastAt: 0 };
+        next.targets.set(p.targetId, { yes: t.yes + (answer === 'yes' ? 1 : 0), no: t.no + (answer === 'no' ? 1 : 0), lastAt: Date.now() });
+      }
+      return next;
+    });
+    setToast('Баярлалаа!');
+    void submitReport({ targetId: p.targetId, name: p.name, kind, answer, flightNo: answer === 'delayed' ? p.delayFlightNo : null, predictedCrowd: pred.crowd, predictedState: pred.state }).then((o) => {
+      if (o !== 'failed') void loadIntents();
+    });
+  }
 
   const heatAllowed = HEAT_FILTERS.includes(filter);
   // Загвар минутын нарийвчлалтай тул 10 секунд тутам дахин тооцохгүй.
@@ -404,7 +471,7 @@ export default function App() {
     track(event, m?.name ?? null, m?.category ?? null);
   }
   /** «Очих» / «Чиглэх»: Google Maps нээж, аль цэг рүү очсоныг бүртгэнэ. */
-  function navigateTo(id: string, lat: number, lng: number) {
+  function navigateTo(id: string, lat: number, lng: number, flightNo: string | null = null) {
     openDirections(lat, lng, pinMeta(id) ?? undefined);
     // Эрэлтийн цэг рүү «Очих» → санаа бүртгэнэ (өмнөхийг солино). Тоог шууд шинэчилж, дараа нь серверээс татна.
     const target = intentTargetFor(id);
@@ -420,7 +487,10 @@ export default function App() {
     }
     // Хязгаарт хүрвэл (нэг цагт 10 солилт) сервер өмнөхийг хэвээр үлдээнэ — бодит тоог дахин татаад
     // түр нэмсэн тоог буцаана; анхааруулга харуулахгүй.
-    void recordIntent(target).then((outcome) => (outcome === 'failed' ? setIntentsStale(true) : loadIntents()));
+    const name = pinMeta(target)?.name ?? pinMeta(id)?.name ?? (target === 'hub:airport' ? 'Нисэх буудал' : 'Цэг');
+    // Нислэгийг дарсан бол нисэх буудлын (засварласан) байршил руу — ойртолтын асуулт тэр цэгээр шалгагдана.
+    const at = target === 'hub:airport' && airport ? { lat: airport.lat, lng: airport.lng } : { lat, lng };
+    void recordIntent(target, { ...at, name, flightNo }).then((outcome) => (outcome === 'failed' ? setIntentsStale(true) : loadIntents()));
   }
 
   const utilityMarkers = useMemo<UtilityMarker[]>(
@@ -808,6 +878,7 @@ export default function App() {
                   voted={hasVoted(selectedSpot.id.startsWith('sig:') ? selectedSpot.id.slice(4) : selectedSpot.id, now)}
                   onConfirm={() => handleShared(selectedSpot)}
                   heading={intentTargetFor(selectedSpot.id) ? headingFor(intentCounts, selectedSpot.id) : null}
+                  confirmation={confirmationText(reportSummary.targets.get(intentTargetFor(selectedSpot.id) ?? ''))}
                   headingStale={intentsStale}
                   onNavigate={() => navigateTo(selectedSpot.id, selectedSpot.lat, selectedSpot.lng)}
                   onClose={() => setSelectedSpotId(null)}
@@ -823,6 +894,7 @@ export default function App() {
                   voted={hasVoted(selectedVenue.id, now)}
                   onConfirm={() => handleShared(selectedVenue)}
                   heading={headingFor(intentCounts, selectedVenue.id)}
+                  confirmation={confirmationText(reportSummary.targets.get(selectedVenue.id))}
                   headingStale={intentsStale}
                   onNavigate={() => navigateTo(selectedVenue.id, selectedVenue.lat, selectedVenue.lng)}
                   onClose={() => setSelectedVenueId(null)}
@@ -897,7 +969,7 @@ export default function App() {
                     picks={topPicks}
                     hasGps={userPos !== null}
                     onOpen={openTopPick}
-                    onGo={(p) => navigateTo(p.candidate.id, p.candidate.lat, p.candidate.lng)}
+                    onGo={(p) => navigateTo(p.candidate.id, p.candidate.lat, p.candidate.lng, p.candidate.flightNo ?? null)}
                   />
                 )}
                 <DriverDock
@@ -905,7 +977,7 @@ export default function App() {
                   calmTitle={filter === 'utility' ? '24ц үйлчилгээний цэгүүд' : insight.title}
                   heatCaption={heatCaption}
                   onOpen={() => topPicks[0] && openTopPick(topPicks[0])}
-                  onGo={() => topPicks[0] && navigateTo(topPicks[0].candidate.id, topPicks[0].candidate.lat, topPicks[0].candidate.lng)}
+                  onGo={() => topPicks[0] && navigateTo(topPicks[0].candidate.id, topPicks[0].candidate.lat, topPicks[0].candidate.lng, topPicks[0].candidate.flightNo ?? null)}
                   onCalm={() => setToast(filter === 'utility' ? 'Дугуй засвар, хоол / кофе — 24 цаг ажилладаг цэгүүд. Шинэ цэгийг + товчоор нэмнэ.' : `${insight.title}\n${insight.text}`)}
                 />
               </div>
@@ -919,6 +991,15 @@ export default function App() {
             {tab === 'chat' && <ChatTab onGoTab={setTab} />}
             {tab === 'schedule' && <ScheduleTab onShowOnMap={showEventOnMap} />}
             {tab === 'shift' && <ShiftTab />}
+          </div>
+        )}
+
+        {/* «Хүн байна уу?» — нээлттэй картын (z-20) дээр, шүүлтүүрийн мөрийн яг доор; газрын зургийг хаахгүй. */}
+        {tab === 'map' && crowdPrompt && (
+          <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-30">
+            <div className="mt-[104px]">
+              <CrowdPrompt prompt={crowdPrompt} onAnswer={answerCrowd} onDismiss={dismissCrowdPrompt} />
+            </div>
           </div>
         )}
 

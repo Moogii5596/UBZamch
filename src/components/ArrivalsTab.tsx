@@ -8,6 +8,8 @@ import { DemoBadge } from './Brand';
 import { upcomingFlights, type FlightArrival, type TransportSchedule } from '../../shared/transportHubs';
 import { ubClock } from '../../shared/venueRadar';
 import { UBN_SEASON } from '../../shared/data/ubnSeasonalArrivals';
+import { EMPTY_SUMMARY, delayText, type ReportSummary } from '../../shared/crowdReports';
+import { fetchReportSummary } from '../services/crowdReports';
 
 /** Нисэх буудлын олон нийтийн ирэх нислэгийн хуудас — эх сурвалжийн холбоос. */
 export const UBN_ARRIVALS_URL = 'https://ulaanbaatar-airport.mn/arrival-flights-today';
@@ -26,7 +28,7 @@ function NavButton({ label, pos }: { label: string; pos: [number, number] }) {
   );
 }
 
-function FlightRow({ a, now }: { a: FlightArrival; now: number }) {
+function FlightRow({ a, now, delay }: { a: FlightArrival; now: number; delay: string | null }) {
   const s = a.schedule;
   const exiting = now >= a.exitFrom && now < a.exitTo;
   const landed = now >= a.scheduledAt;
@@ -49,6 +51,7 @@ function FlightRow({ a, now }: { a: FlightArrival; now: number }) {
         <span className="rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-bold text-sky-300">Хуваарийн дагуу</span>
         {s.domestic && <span className="rounded-full bg-ink/60 px-2.5 py-1 text-xs font-semibold text-slate-300">Дотоод</span>}
       </div>
+      {delay && <p className="mt-2 text-sm font-semibold tabular-nums text-alert">{delay}</p>}
       <p className={`mt-2 text-sm font-semibold tabular-nums ${exiting ? 'text-hot' : 'text-slate-300'}`}>
         {exiting ? 'Зорчигчид одоо гарч байна' : 'Зорчигч гарах'} · {ubClock(a.exitFrom)}–{ubClock(a.exitTo)}
       </p>
@@ -60,6 +63,23 @@ export function ArrivalsTab() {
   const now = useNow(10_000);
   const [schedules, setSchedules] = useState<TransportSchedule[] | null>(null);
   const [trains, setTrains] = useState<Train[]>([]);
+  // Жолооч нарын «Нислэг саатсан» мэдээлэл (Үе шат 4, 60 мин). Алдвал сүүлийнх хэвээр.
+  const [reports, setReports] = useState<ReportSummary>(EMPTY_SUMMARY);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      fetchReportSummary().then((s) => {
+        if (alive && s) setReports(s);
+      });
+    void load();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -90,7 +110,12 @@ export function ArrivalsTab() {
           )}
           <ul className="mt-3 space-y-2">
             {(flights ?? []).map((a) => (
-              <FlightRow key={`${a.schedule.id}@${a.scheduledAt}`} a={a} now={now} />
+              <FlightRow
+                key={`${a.schedule.id}@${a.scheduledAt}`}
+                a={a}
+                now={now}
+                delay={a.schedule.flightNo ? delayText(reports.delays.get(a.schedule.flightNo), now) : null}
+              />
             ))}
           </ul>
           <p className="mt-2 text-xs leading-relaxed text-slate-400">

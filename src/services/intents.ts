@@ -52,9 +52,13 @@ async function send(targetId: string): Promise<SetIntentOutcome> {
  *            (дахин илгээхгүй, анхааруулга харуулахгүй).
  *  failed  — сүлжээ: хүлээлгэнд үлдээж, дараагийн `fetchIntentCounts`-д дахин илгээнэ.
  */
-export async function recordIntent(targetId: string, now = Date.now()): Promise<SetIntentOutcome> {
+export async function recordIntent(
+  targetId: string,
+  meta: { lat: number; lng: number; name?: string; flightNo?: string | null } | null = null,
+  now = Date.now(),
+): Promise<SetIntentOutcome> {
   const previous = getMyIntent(now);
-  write(KEY, { targetId, expiresAt: now + INTENT_TTL_MIN * MIN } satisfies LocalIntent);
+  write(KEY, { targetId, expiresAt: now + INTENT_TTL_MIN * MIN, ...(meta ?? {}) } satisfies LocalIntent);
   const outcome = await send(targetId);
   if (outcome === 'limited') write(KEY, previous);
   write(PENDING_KEY, outcome === 'failed' ? targetId : null);

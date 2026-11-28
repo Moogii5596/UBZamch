@@ -15,6 +15,8 @@ interface Props {
   heading?: number | null;
   /** Сүүлийн татах алдсан — тоо хуучин байж болно. */
   headingStale?: boolean;
+  /** «3 жолооч баталсан» / «Хүн байхгүй гэж 2 жолооч мэдээлсэн» (Үе шат 4, сүүлийн 30 мин). */
+  confirmation?: string | null;
   onConfirm: () => void;
   onClose: () => void;
   /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
@@ -22,7 +24,7 @@ interface Props {
 }
 
 /** Газрын цэгийн карт — зөвхөн таксины эрэлтэд хамаатай зүйлс: хэзээ тарах, хэдэн хүн, яаж очих. */
-export function VenueSheet({ venue, now, gps, voted, heading = null, headingStale = false, onConfirm, onClose, onNavigate }: Props) {
+export function VenueSheet({ venue, now, gps, voted, heading = null, headingStale = false, confirmation = null, onConfirm, onClose, onNavigate }: Props) {
   const schedule = venue.events.slice(0, 6);
   const more = venue.events.length - schedule.length;
   // Сүүлийн 30 минутын нийт жолооч нарын баталгаажуулалт (Supabase-ийн хамтын тоолуур).
@@ -51,7 +53,7 @@ export function VenueSheet({ venue, now, gps, voted, heading = null, headingStal
           { label: 'Хүмүүс', value: venue.crowd ? `~${venue.crowd.toLocaleString('en-US')}` : '—' },
         ]}
       />
-      {heading !== null && <DriversHeading n={heading} stale={headingStale} />}
+      {heading !== null && <DriversHeading n={heading} stale={headingStale} confirmation={confirmation} />}
 
       <p role="status" className={`mt-4 flex items-start gap-2.5 text-[15px] font-semibold leading-snug tabular-nums ${TONE_TEXT[venue.state]}`}>
         <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${TONE_DOT[venue.state]}`} aria-hidden />

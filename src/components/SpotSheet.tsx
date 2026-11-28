@@ -120,6 +120,8 @@ interface Props {
   heading?: number | null;
   /** Сүүлийн татах алдсан — тоо хуучин байж болно. */
   headingStale?: boolean;
+  /** «3 жолооч баталсан» / «Хүн байхгүй гэж 2 жолооч мэдээлсэн» (Үе шат 4, сүүлийн 30 мин). */
+  confirmation?: string | null;
   onConfirm: () => void;
   onClose: () => void;
   /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
@@ -127,7 +129,7 @@ interface Props {
 }
 
 /** Буудал / бүсийн карт — жолоочид хэрэгтэй зүйл л: юу болж байна, хэзээ, хэдэн хүн, яаж очих. */
-export function SpotSheet({ spot, gps, voted, heading = null, headingStale = false, onConfirm, onClose, onNavigate }: Props) {
+export function SpotSheet({ spot, gps, voted, heading = null, headingStale = false, confirmation = null, onConfirm, onClose, onNavigate }: Props) {
   const tone: Tone = spot.live ? 'live' : spot.state;
   return (
     <section role="dialog" aria-label={spot.name} className={sheetCls}>
@@ -153,7 +155,7 @@ export function SpotSheet({ spot, gps, voted, heading = null, headingStale = fal
           { label: 'Хүмүүс', value: spot.crowd ? `~${spot.crowd.toLocaleString('en-US')}` : '—' },
         ]}
       />
-      {heading !== null && <DriversHeading n={heading} stale={headingStale} />}
+      {heading !== null && <DriversHeading n={heading} stale={headingStale} confirmation={confirmation} />}
 
       <p role="status" className={`mt-4 flex items-start gap-2.5 text-[15px] font-semibold leading-snug tabular-nums ${TONE_TEXT[tone]}`}>
         <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${TONE_DOT[tone]}`} aria-hidden />

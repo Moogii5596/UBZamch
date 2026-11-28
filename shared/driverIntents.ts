@@ -45,6 +45,13 @@ export function headingText(n: number): string {
 export interface LocalIntent {
   targetId: string;
   expiresAt: number;
+  /** Цэгийн байршил — Үе шат 4-ийн «Хүн байна уу?» ойртолтын шалгалтад (зөвхөн энэ төхөөрөмжид хадгална). */
+  lat?: number;
+  lng?: number;
+  /** Нислэгийг дарж очсон бол түүний дугаар («Нислэг саатсан»-д). */
+  flightNo?: string | null;
+  /** Цэгийн нэр (цэг газрын зурагнаас алга болсон ч асуултад харуулна). */
+  name?: string;
 }
 
 /**
