@@ -24,6 +24,11 @@ function run(req: { method: string; headers?: Record<string, string>; body?: unk
 }
 
 const CRON = { authorization: 'Bearer cron-secret' };
+/** tengis.mn/film/{slug}-ийн бодит бүтэц: нэр · ангилал · салбар → огноо → цагууд · «Үргэлжлэх хугацаа:». */
+const film = (title: string, branches: Record<string, Record<string, string[]>>, duration: string[]) =>
+  `<html><head><title>${title} | Тэнгис</title></head><body><h1>${title}</h1><span>PG-13</span><span>Драм</span>${Object.entries(branches)
+    .map(([b, days]) => `<h3>${b}</h3>${Object.entries(days).map(([d, ts]) => `<p>${d}</p>${ts.map((t) => `<button>${t}</button>`).join('')}`).join('')}`)
+    .join('')}<div>Үргэлжлэх хугацаа:</div>${duration.map((x) => `<span>${x}</span>`).join('')}</body></html>`;
 const html = (body: string) => new Response(body, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
 
 describe('/api/sync-tengis', () => {
@@ -41,12 +46,11 @@ describe('/api/sync-tengis', () => {
     vi.setSystemTime(new Date('2026-11-28T10:00:00+08:00'));
     site = {
       '/robots.txt': () => new Response('User-agent: *\nDisallow: /admin\n', { status: 200 }),
-      '/': () => html('<a href="/schedule">Цагийн хуваарь</a><a href="/login">Нэвтрэх</a><a href="/order/seat/1">Суудал</a><script src="/static/app.js"></script><main>Тавтай морил</main>'),
-      '/schedule': () =>
-        html(`<h2>Цагийн хуваарь</h2>
-          <div><h3>Дуна 3</h3><span>155 мин</span><a>11:00</a><a>19:00</a></div>
-          <div><h3>Аватар</h3><span>160 мин</span><a>18:55</a><a>22:00</a></div>
-          <div><h3>Хүүхэлдэй</h3><span>90 мин</span><a>14:30</a></div>`),
+      '/': () =>
+        html(`<a href="/film/zogsool">Zogsool</a><a href="/film/avatar">Аватар</a><a href="/film/zogsool">Zogsool</a><a href="/login">Нэвтрэх</a><a href="/order/seat/1">Суудал</a>
+          <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"films":[{"title":"Zogsool","slug":"zogsool"},{"title":"Аватар","slug":"avatar"}]}}}</script>`),
+      '/film/zogsool': () => html(film('Zogsool', { 'Тэнгис 1': { '2026-11-28': ['11:00', '19:50'] }, 'Тэнгис Гэгээнтэн': { '2026-11-28': ['16:00'], '2026-11-29': ['16:30'] } }, ['1', 'цаг', '50', 'минут'])),
+      '/film/avatar': () => html(film('Аватар', { 'Тэнгис 1': { '2026-11-28': ['19:00'] }, 'Тэнгис Гэгээнтэн': { '2026-11-28': ['15:10', '21:00'] } }, ['2', 'цаг', '40', 'минут'])),
     };
 
     vi.stubGlobal('fetch', async (input: string, init?: { body?: string; method?: string }) => {
@@ -80,38 +84,78 @@ describe('/api/sync-tengis', () => {
     expect((await run({ method: 'POST', body: { adminPin: '221617' } })).body.ok).toBe(true);
   });
 
-  it('builds exit waves for the Tengis venue and syncs them under its own source', async () => {
+  it('builds exit waves per branch from the film pages and syncs them under its own source', async () => {
     const out = await run({ method: 'GET', headers: CRON });
-    expect(out.body).toMatchObject({ ok: true, upserted: 2, deactivated: 2, requests: 3, showtimes: 5, unmapped: [] });
-    expect(out.body.summary).toBe('Дууслаа: 5 үзвэрээс 2 тарах давалгаа хадгаллаа (өдрийн ганц танхимын 2-г хассан, 2 хуучирсан мөр нуусан)');
-    expect(String(out.body.error)).toContain('Кинонууд (3): Дуна 3, Аватар, Хүүхэлдэй');
+    expect(out.body).toMatchObject({ ok: true, upserted: 4, deactivated: 2, requests: 4, showtimes: 7, unmapped: [] });
+    expect(out.body.summary).toBe(
+      'Дууслаа: 7 үзвэрээс 4 тарах давалгаа хадгаллаа (Тэнгис кино театр: 1, Тэнгис Гэгээнтэн: 3; өдрийн ганц танхимын 1-г хассан, 2 хуучирсан мөр нуусан)',
+    );
+    expect(String(out.body.error)).toContain('Эх сурвалж: киноны хуудсууд');
+    expect(String(out.body.error)).toContain('Кинонууд (2): Zogsool, Аватар');
 
     // Зөвхөн tengis.mn эх сурвалжаар, зөвхөн өөрийн мөрүүдийг сольж бичнэ.
     expect(sync().args).toMatchObject({ p_source: 'tengis.mn', p_replace: true, p_secret: 'cron-secret' });
     const rows = sync().args.p_events as Record<string, unknown>[];
-    expect(rows.map((r) => [r.external_id, r.title, r.crowd_estimate])).toEqual([
-      // 19:00 + 155 + 10 = 21:45 ; 18:55 + 160 + 10 = 21:45 → 2 танхим зэрэг
-      ['tengis:main:2026-11-28T21:45+08:00', '2 танхим зэрэг тарна (Дуна 3, Аватар)', 160],
-      // 22:00 + 160 + 10 = 00:50
-      ['tengis:main:2026-11-29T00:50+08:00', 'Аватар', 80],
+    expect(rows.map((r) => [r.external_id, r.venue, r.title, r.crowd_estimate])).toEqual([
+      // Гэгээнтэн: 16:00 + 110 + 10 = 18:00 ; 15:10 + 160 + 10 = 18:00 → 2 танхим зэрэг
+      ['tengis:gegeenten:2026-11-28T18:00+08:00', 'Тэнгис Гэгээнтэн', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
+      // Тэнгис 1: 19:50 + 120 = 21:50 ; 19:00 + 170 = 21:50 → 2 танхим зэрэг
+      ['tengis:main:2026-11-28T21:50+08:00', 'Тэнгис кино театр', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
+      // Гэгээнтэн: 21:00 + 170 = 23:50
+      ['tengis:gegeenten:2026-11-28T23:50+08:00', 'Тэнгис Гэгээнтэн', 'Аватар', 80],
+      // Гэгээнтэн маргааш: 16:30 + 120 = 18:30
+      ['tengis:gegeenten:2026-11-29T18:30+08:00', 'Тэнгис Гэгээнтэн', 'Zogsool', 80],
     ]);
-    expect(rows.every((r) => r.venue === 'Тэнгис кино театр' && r.lat === 47.9244 && r.lng === 106.906 && r.category === 'Кино')).toBe(true);
-    expect(rows.every((r) => String(r.external_id).startsWith('tengis:'))).toBe(true);
+    expect(rows.filter((r) => r.venue === 'Тэнгис кино театр').every((r) => r.lat === 47.9244 && r.lng === 106.906)).toBe(true);
+    expect(rows.filter((r) => r.venue === 'Тэнгис Гэгээнтэн').every((r) => r.lat === 47.9016 && r.lng === 106.9228)).toBe(true);
+    expect(rows.every((r) => r.category === 'Кино' && String(r.external_id).startsWith('tengis:'))).toBe(true);
+  });
+
+  it('finishes in a single page request when the home __NEXT_DATA__ already carries the schedule', async () => {
+    const data = { props: { pageProps: { films: [{ title: 'Zogsool', duration: 110, slug: 'zogsool', schedules: [{ branch: 'Тэнгис 1', date: '2026-11-28', times: ['19:50'] }, { branch: 'Тэнгис Гэгээнтэн', date: '2026-11-28', times: ['20:00'] }] }] } } };
+    site['/'] = () => html(`<a href="/film/zogsool">Zogsool</a><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(data)}</script>`);
+    const out = await run({ method: 'GET', headers: CRON });
+    expect(out.body).toMatchObject({ ok: true, upserted: 2, requests: 2 });
+    expect(outbound.map((o) => o.url)).toEqual(['https://tengis.mn/robots.txt', 'https://tengis.mn/']);
+    expect(String(out.body.error)).toContain('Эх сурвалж: нүүр хуудасны __NEXT_DATA__');
+    expect((sync().args.p_events as { external_id: string }[]).map((r) => r.external_id)).toEqual(['tengis:main:2026-11-28T21:50+08:00', 'tengis:gegeenten:2026-11-28T22:00+08:00']);
   });
 
   it('only makes polite GETs to public tengis.mn pages, never private ones', async () => {
     await run({ method: 'GET', headers: CRON });
-    expect(outbound.map((o) => o.url)).toEqual(['https://tengis.mn/robots.txt', 'https://tengis.mn/', 'https://tengis.mn/schedule']);
+    expect(outbound.map((o) => o.url).sort()).toEqual(['https://tengis.mn/', 'https://tengis.mn/film/avatar', 'https://tengis.mn/film/zogsool', 'https://tengis.mn/robots.txt']);
     expect(outbound.every((o) => o.method === 'GET')).toBe(true);
     expect(outbound.some((o) => /login|order|seat/.test(o.url))).toBe(false);
   });
 
-  it('never exceeds six requests', async () => {
-    site['/'] = () => html(Array.from({ length: 20 }, (_, i) => `<a href="/movies/${i}">Кино ${i}</a>`).join(''));
+  it('reads at most 15 film pages, at most 4 at a time', async () => {
+    let active = 0;
+    let peak = 0;
+    site['/'] = () => html(Array.from({ length: 20 }, (_, i) => `<a href="/film/k${i}">Кино ${i}</a>`).join(''));
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: object) => {
+      if (!String(input).includes('/film/')) return real(input, init);
+      peak = Math.max(peak, ++active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      outbound.push({ url: String(input), method: 'GET' });
+      return html(film(`Кино ${String(input).split('/film/k')[1]}`, { 'Тэнгис 1': { '2026-11-28': ['20:00'] } }, ['100', 'минут']));
+    });
     const out = await run({ method: 'GET', headers: CRON });
-    expect(outbound).toHaveLength(6);
-    expect(out.body.requests).toBe(6);
-    expect(out.body.ok).toBe(false);
+    expect(outbound.filter((o) => o.url.includes('/film/'))).toHaveLength(15);
+    expect(out.body.requests).toBe(17);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(peak).toBeGreaterThan(1);
+    expect(out.body.ok).toBe(true);
+    expect(String(out.body.error)).toContain('20 киноны хуудаснаас эхний 15-г уншлаа');
+  });
+
+  it('keeps old rows when a film page fails to load', async () => {
+    site['/film/avatar'] = () => new Response('', { status: 503 });
+    const out = await run({ method: 'GET', headers: CRON });
+    expect(out.body.ok).toBe(true);
+    expect(sync().args.p_replace).toBe(false);
+    expect(String(out.body.error)).toContain('1 киноны хуудас нээгдсэнгүй');
   });
 
   it('respects robots.txt', async () => {
@@ -124,40 +168,34 @@ describe('/api/sync-tengis', () => {
 
     rpcCalls.length = 0;
     outbound.length = 0;
-    site['/robots.txt'] = () => new Response('User-agent: *\nDisallow: /schedule\n', { status: 200 });
+    site['/robots.txt'] = () => new Response('User-agent: *\nDisallow: /film/\n', { status: 200 });
     await run({ method: 'GET', headers: CRON });
-    expect(outbound.some((o) => o.url.endsWith('/schedule'))).toBe(false);
+    expect(outbound.some((o) => o.url.includes('/film/'))).toBe(false);
   });
 
   it('returns a one-shot diagnostic and hides nothing when no showtimes parse', async () => {
-    site['/'] = () => html('<div id="root"></div><script src="/static/js/main.abc.js"></script><script>window.cfg={api:"/api/v2/schedule/today"}</script>');
-    site['/api/v2/schedule/today'] = () => Response.json({ success: true, result: [{ kino: 'Дуна 3', tsag: '19:00' }] });
+    site['/film/zogsool'] = () => html('<h1>Zogsool</h1><p>Удахгүй дэлгэцнээ</p>');
+    site['/film/avatar'] = () => html('<h1>Аватар</h1><p>Удахгүй дэлгэцнээ</p>');
     const out = await run({ method: 'GET', headers: CRON });
     const error = String(out.body.error);
     expect(out.body.ok).toBe(false);
     expect(out.body.summary).toBe('Амжилтгүй: tengis.mn-ээс киноны цагийн хуваарь задалж чадсангүй');
     expect(error).toContain('[Tengis оношилгоо]');
-    expect(error).toContain('Сайтын төрөл: SPA');
+    expect(error).toContain('Сайтын төрөл: Next.js');
     expect(error).toContain('GET tengis.mn/ → 200 | text/html');
-    expect(error).toContain('GET tengis.mn/api/v2/schedule/today → 200 | application/json');
-    expect(error).toContain('Олдсон хуваарь / API URL: tengis.mn/api/v2/schedule/today');
-    expect(error).toContain("js/main.abc.js");
-    expect(error).toContain('{"success":true,"result":[{"kino":"Дуна 3","tsag":"19:00"}]}');
+    expect(error).toContain('GET tengis.mn/film/zogsool → 200 | text/html');
+    expect(error).toContain('Олдсон /film хуудас: tengis.mn/film/zogsool ; tengis.mn/film/avatar');
+    expect(error).toContain('Удахгүй дэлгэцнээ');
     expect(error.length).toBeLessThanOrEqual(3200);
     expect(sync().args).toMatchObject({ p_source: 'tengis.mn', p_replace: false, p_events: [] });
     expect(String(sync().args.p_error)).toContain('[Tengis оношилгоо]');
   });
 
-  it('reports extra branches under "Байршил шалгах" without pinning them', async () => {
-    site['/'] = () => html('<script>fetch("/api/schedule")</script>');
-    site['/api/schedule'] = () =>
-      Response.json([
-        { movie: { title: 'Дуна 3', duration: 155 }, start_time: '2026-11-28 19:00', hall: '1', cinema: 'Тэнгис кино театр' },
-        { movie: { title: 'Аватар', duration: 160 }, start_time: '2026-11-28 20:00', hall: '1', cinema: 'Tengis Hunnu Mall' },
-      ]);
+  it('reports unknown branches under "Байршил шалгах" without pinning them', async () => {
+    site['/film/avatar'] = () => html(film('Аватар', { 'Тэнгис Hunnu Mall': { '2026-11-28': ['20:00'] } }, ['2', 'цаг']));
     const out = await run({ method: 'GET', headers: CRON });
-    expect(out.body).toMatchObject({ ok: true, upserted: 1, unmapped: ['Tengis Hunnu Mall'] });
-    expect(String(out.body.error)).toContain('Байршил шалгах (1): Tengis Hunnu Mall');
-    expect((sync().args.p_events as { title: string }[]).map((r) => r.title)).toEqual(['Дуна 3']);
+    expect(out.body).toMatchObject({ ok: true, unmapped: ['Тэнгис Hunnu Mall'] });
+    expect(String(out.body.error)).toContain('Байршил шалгах (1): Тэнгис Hunnu Mall');
+    expect((sync().args.p_events as { venue: string }[]).every((r) => r.venue !== 'Тэнгис Hunnu Mall')).toBe(true);
   });
 });

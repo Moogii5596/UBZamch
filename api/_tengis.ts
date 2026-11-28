@@ -4,11 +4,13 @@
  * Радарт кино тус бүр биш, ХЭЗЭЭ ХЭДЭН ТАНХИМ ЗЭРЭГ ТАРАХ нь чухал. Тиймээс:
  *  - тарах цаг = эхлэх + үргэлжлэх (мэдэгдэхгүй бол 115 мин) + 10 мин (реклам, төгсгөлийн бичлэг);
  *  - 15 минутын дотор тарах үзвэрүүд нэг давалгаа;
- *  - оройн / шөнийн давалгаа бүгд, өдрийнхөөс зөвхөн 2+ танхим зэрэг тарах нь л радарт орно.
+ *  - оройн / шөнийн давалгаа бүгд, өдрийнхөөс зөвхөн 2+ танхим зэрэг тарах нь л радарт орно;
+ *  - салбар бүр (Тэнгис 1, Тэнгис Гэгээнтэн) тусдаа давалгаатай — радарт тус тусдаа лугшина.
+ * Хуваарийг /film/{slug} хуудасны баталгаажсан бүтцээс (салбар → огноо → цагууд) уншина.
  * Сүлжээний дуудлага энд байхгүй.
  */
 import { parseDuration, toUbIso, type SyncEventRow } from './_upcoming.js';
-import { matchVenue, normalizeVenueText } from './_venues.js';
+import { matchVenue, normalizeVenueText, type Venue } from './_venues.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -21,6 +23,8 @@ export const EXIT_BUFFER_MIN = 10;
 export const WAVE_WINDOW_MIN = 15;
 export const CROWD_PER_HALL = 80;
 export const TENGIS_VENUE = 'Тэнгис кино театр';
+/** Радарт цэгтэй салбарууд ба external_id-д орох тогтвортой түлхүүр. */
+const BRANCH_KEY: Record<string, string> = { [TENGIS_VENUE]: 'main', 'Тэнгис Гэгээнтэн': 'gegeenten' };
 /** Оройн давалгаа гэж үзэх тарах цагийн доод хязгаар (УБ-ын цагаар, минутаар). */
 const EVENING_FROM_MIN = 17 * 60 + 30;
 /** Шөнө дунд давсан (00:00–05:00) тарах цаг мөн «орой / шөнө». */
@@ -105,7 +109,8 @@ function dateOf(o: Json): string | null {
 
 function startFrom(value: unknown, date: string | null): string | null {
   const full = toUbIso(value);
-  if (full) return full;
+  // Зөвхөн огноо ("2026-11-28") бол үзвэрийн цаг биш (нээлтийн өдөр гэх мэт).
+  if (full) return typeof value === 'string' && DATE_ONLY.test(value.trim()) ? null : full;
   const v = str(value);
   const t = v ? TIME_ONLY.exec(v) : null;
   if (t && date && +t[1] <= 23 && +t[2] <= 59) return `${date}T${pad(t[1])}:${t[2]}:00+08:00`;
@@ -122,9 +127,10 @@ interface Ctx {
 
 /**
  * Дурын JSON-оос киноны үзвэрүүдийг уян хатнаар түүнэ: кино → sessions, хавтгай sessions жагсаалт,
- * огноо → кино → цагууд гэсэн түгээмэл хэлбэрүүд. Огноогүй, зөвхөн цагтай ("19:30") бол `fallbackDate`.
+ * огноо → кино → цагууд гэсэн түгээмэл хэлбэрүүд. Огноогүй, зөвхөн цагтай ("19:30") бол `fallbackDate`;
+ * `fallbackDate` нь null бол огноогүй цагийг алгасна (таамаглахгүй).
  */
-export function showtimesFromJson(json: unknown, fallbackDate: string): Showtime[] {
+export function showtimesFromJson(json: unknown, fallbackDate: string | null): Showtime[] {
   const out = new Map<string, Showtime>();
   let nodes = 0;
   const emit = (ctx: Ctx, startIso: string | null) => {
@@ -203,71 +209,114 @@ const textOf = (html: string) =>
     .trim();
 
 /**
- * SSR HTML-ийн болгоомжтой таамаглал: гарчиг (h1–h5) бүрийн дараах хэсэгт байгаа "HH:MM" цагуудыг
- * тухайн киноны үзвэр гэж үзнэ. Ажлын цаг ("09:00–22:00") мэт завсрыг тооцохгүй; дор хаяж 2 кино
- * цагтай олдоогүй бол хуваарийн хуудас биш гэж үзээд юу ч буцаахгүй.
+ * `__NEXT_DATA__` (эсвэл бусад суулгасан JSON)-оос ЗӨВХӨН цэвэр бүтэцтэй үзвэрүүд: огноо нь тодорхой,
+ * салбар нь радарт цэгтэй. Нэг ч ийм үзвэр байхгүй бол хоосон — дуудагч нь текстийн бүтэц рүү шилжинэ.
  */
-export function showtimesFromHtmlHeadings(html: string, date: string): Showtime[] {
-  const body = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
-  const parts = body.split(/<h[1-5]\b[^>]*>/i).slice(1);
-  const out: Showtime[] = [];
-  let movies = 0;
-  for (const part of parts) {
-    const end = part.search(/<\/h[1-5]>/i);
-    if (end < 0) continue;
-    const title = textOf(part.slice(0, end)).replace(/\n/g, ' ').trim();
-    if (title.length < 2 || title.length > 90 || /^\d|хуваарь|schedule|холбоо|contact|мэдээ|news|өнөөдөр|маргааш/i.test(title)) continue;
-    const text = textOf(part.slice(end)).slice(0, 1500);
-    const times: string[] = [];
-    const re = /(?<![\d:.])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d:])(\s*[-–—]\s*(?:[01]?\d|2[0-3])[:.][0-5]\d)?/g;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text))) {
-      if (m[3]) continue; // "09:00–22:00" — завсар, үзвэр биш
-      const hh = +m[1];
-      if (hh < 9 && hh > 2) continue; // 03:00–08:59-д үзвэр эхэлдэггүй
-      const t = `${pad(m[1])}:${m[2]}`;
-      if (!times.includes(t)) times.push(t);
-    }
-    if (times.length === 0 || times.length > 14) continue;
-    // «2 цаг 40 минут» хэлбэрийг эхэлж шалгана — эс бөгөөс «40 минут» гэж буруу уншина.
-    const hm = /(\d\s*(?:цаг|ц)\s*\d{1,2}\s*(?:минут|мин|м))/i.exec(text);
-    const mins = /(?<!\d)(\d{2,3})\s*(?:минут|мин|min)/i.exec(text);
-    const duration = hm ? parseDuration(hm[1]) : mins && +mins[1] >= 40 && +mins[1] <= 300 ? +mins[1] : null;
-    movies++;
-    for (const t of times) out.push({ title, startIso: `${date}T${t}:00+08:00`, durationMin: duration && duration >= 40 ? duration : null, hall: null, branch: null });
-  }
-  return movies >= 2 ? out : [];
+export function showtimesFromNextData(html: string): Showtime[] {
+  return embeddedJson(html)
+    .flatMap((j) => showtimesFromJson(j, null))
+    .filter((s) => s.branch !== null && branchVenue(s.branch) !== null);
 }
 
-/** Нэг хуудаснаас (JSON эсвэл HTML) үзвэрүүдийг гаргана. */
-export function showtimesFromPage(body: string, contentType: string, nowMs: number): Showtime[] {
-  const today = ubDateStr(nowMs);
-  const trimmed = body.trim();
-  if (/json/i.test(contentType) || /^[[{]/.test(trimmed)) {
-    try {
-      return showtimesFromJson(JSON.parse(trimmed), today);
-    } catch {
-      /* HTML гэж үзээд үргэлжлүүлнэ */
+const BRANCH_LINE = /^(?:тэнгис|tengis)(?=\s|$)/i;
+const DURATION_LABEL = /Үргэлжлэх\s+хугацаа/i;
+const DATE_OR_TIME = /(\d{4})-(\d{2})-(\d{2})|(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/g;
+
+/** «Үргэлжлэх хугацаа: 1 ⏎ цаг ⏎ 50 ⏎ минут» → 110. Олдохгүй бол null (дуудагч 115-ыг хэрэглэнэ). */
+export function filmDuration(text: string): number | null {
+  const m = /Үргэлжлэх\s+хугацаа\s*:?\s*(?:(\d{1,2})\s*цаг)?\s*(?:(\d{1,3})\s*минут)?/i.exec(text);
+  if (!m) return null;
+  const total = +(m[1] ?? 0) * 60 + +(m[2] ?? 0);
+  return total >= 30 && total <= 360 ? total : null;
+}
+
+/** Киноны нэр: <h1>, эс бөгөөс <title>-ийн эхний хэсэг, эс бөгөөс текстийн эхний мөр. */
+export function filmTitle(html: string, lines: string[]): string | null {
+  const h1 = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
+  const fromH1 = h1 ? textOf(h1[1]).replace(/\n/g, ' ').trim() : '';
+  if (fromH1.length >= 2) return fromH1.slice(0, 120);
+  const t = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  const fromTitle = t ? decode(t[1]).split(/\s[|–—-]\s/)[0].replace(/\s+/g, ' ').trim() : '';
+  if (fromTitle.length >= 2 && !BRANCH_LINE.test(fromTitle)) return fromTitle.slice(0, 120);
+  return lines.find((l) => l.length >= 2 && l.length <= 120) ?? null;
+}
+
+/**
+ * tengis.mn/film/{slug} хуудасны баталгаажсан бүтэц (тагуудыг мөр болгон задалсны дараа):
+ *   Киноны нэр · насны ангилал · төрөл · «Тэнгис 1» · 2026-11-28 · 19:50 · 2026-11-29 · 19:50 ·
+ *   «Тэнгис Гэгээнтэн» · 2026-11-28 · 16:00 … · «Үргэлжлэх хугацаа:» · 1 · цаг · 50 · минут
+ * Салбар → огноо → цаг гэсэн төлөвт машин. Салбар, огноо хоёулаа тодорхой болсон үед л цагийг авна.
+ */
+export function showtimesFromFilmPage(html: string): Showtime[] {
+  const text = textOf(html);
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const title = filmTitle(html, lines);
+  if (!title) return [];
+  const durationMin = filmDuration(text);
+
+  const out = new Map<string, Showtime>();
+  let branch: string | null = null;
+  let date: string | null = null;
+  for (const line of lines) {
+    if (DURATION_LABEL.test(line)) {
+      // Хуваарийн хэсэг дууслаа — дараагийн салбарын гарчиг хүртэл цаг авахгүй.
+      branch = null;
+      date = null;
+      continue;
+    }
+    if (line.length > 40) continue;
+    if (BRANCH_LINE.test(line) && !/\d{1,2}:\d{2}|\d{4}-\d{2}/.test(line)) {
+      branch = line;
+      date = null;
+      continue;
+    }
+    if (!branch) continue;
+    for (const m of line.matchAll(DATE_OR_TIME)) {
+      if (m[1]) date = `${m[1]}-${m[2]}-${m[3]}`;
+      else if (date) {
+        const startIso = `${date}T${pad(m[4])}:${m[5]}:00+08:00`;
+        out.set(`${branch}|${startIso}`, { title, startIso, durationMin, hall: null, branch });
+      }
     }
   }
-  const fromJson = embeddedJson(body).flatMap((j) => showtimesFromJson(j, today));
-  return fromJson.length > 0 ? fromJson : showtimesFromHtmlHeadings(body, today);
+  return [...out.values()];
+}
+
+/** Нүүр хуудаснаас (HTML болон суулгасан JSON доторх) давхардалгүй /film/{slug} URL-ууд, гарсан дарааллаар; өөр сайтын холбоосыг авахгүй. */
+export function filmUrlsFromHome(html: string, base: string): string[] {
+  const origin = new URL(base).origin;
+  const seen = new Set<string>();
+  for (const m of html.matchAll(/(?:(?<=tengis\.mn)|(?<![\w.-]))\/film\/([A-Za-z0-9][A-Za-z0-9_%.-]{0,120})/g)) {
+    const slug = m[1].replace(/[.]+$/, '');
+    if (slug && !PRIVATE_PATH.test(slug)) seen.add(`${origin}/film/${slug}`);
+  }
+  return [...seen];
 }
 
 // ---------------------------------------------------------------------------
 // Үзвэрүүд → тарах давалгаа
 // ---------------------------------------------------------------------------
 
-/** Салбарын нэр нь үндсэн Тэнгис кино театрыг заасан эсэх (хоосон бол үндсэн гэж үзнэ). */
+/** Салбарын нэр нь үндсэн Тэнгис кино театрыг (Тэнгис 1) заасан эсэх (хоосон бол үндсэн гэж үзнэ). */
 export function isMainBranch(branch: string | null): boolean {
   if (!branch) return true;
   const rest = normalizeVenueText(branch)
     .replace(new RegExp([ 'тэнгис', 'tengis', 'кино театр', 'кинотеатр', 'cinema', 'үндсэн', 'main', 'төв салбар', 'салбар', 'branch', 'улаанбаатар', 'ulaanbaatar' ].map(normalizeVenueText).join('|'), 'g'), ' ')
-    .replace(/[\s\-–—|/]+/g, '');
+    .replace(/[\s\-–—|/]+/g, '')
+    .replace(/^1$/, '');
   return rest.length === 0;
 }
 
+/** Салбарын нэр → радарын цэг. Танигдаагүй салбар (шинэ салбар г.м.) бол null — «Байршил шалгах». */
+export function branchVenue(branch: string | null): Venue | null {
+  const v = matchVenue(branch);
+  if (v && v.name !== TENGIS_VENUE && BRANCH_KEY[v.name]) return v;
+  return isMainBranch(branch) ? matchVenue(TENGIS_VENUE) : null;
+}
+
 export interface Wave {
+  /** Салбарын (радарын цэгийн) нэр. */
+  venue: string;
   endMs: number;
   startMs: number;
   titles: string[];
@@ -286,6 +335,8 @@ export interface WaveResult {
     waves: number;
     /** Өдрийн ганц танхимын давалгаа гэж хассан. */
     droppedDaytime: number;
+    /** Салбар тус бүрээс радарт орсон давалгааны тоо. */
+    perVenue: Record<string, number>;
   };
   /** Радарт орсон давалгаануудын товч (тайланд). */
   kept: Wave[];
@@ -300,8 +351,9 @@ export function isEveningExit(endMs: number): boolean {
 }
 
 /** Тарах цагаар эрэмбэлж, эхний тарах цагаас 15 минутын доторхийг нэг давалгаа болгоно. */
-export function groupWaves(showtimes: Showtime[]): Wave[] {
-  const sorted = [...showtimes].sort((a, b) => exitTimeMs(a) - exitTimeMs(b));
+export function groupWaves(showtimes: Showtime[], venue: string = TENGIS_VENUE): Wave[] {
+  // Ижил цагт тарах үзвэрүүдийг нэрээр эрэмбэлнэ — хуудас татсан дарааллаас гарчиг хамаарахгүй.
+  const sorted = [...showtimes].sort((a, b) => exitTimeMs(a) - exitTimeMs(b) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
   const waves: { endMs: number; items: Showtime[] }[] = [];
   for (const s of sorted) {
     const end = exitTimeMs(s);
@@ -314,6 +366,7 @@ export function groupWaves(showtimes: Showtime[]): Wave[] {
     // Танхимын нэр мэдэгдэхгүй бол үзвэр бүр өөр танхимд гэж үзнэ (нэг танхимд зэрэг хоёр кино гардаггүй).
     const hallCount = halls.size > 0 ? Math.max(halls.size, w.items.filter((s) => !s.hall).length + halls.size) : w.items.length;
     return {
+      venue,
       endMs: w.endMs,
       startMs: Math.min(...w.items.map((s) => Date.parse(s.startIso))),
       titles: [...new Set(w.items.map((s) => s.title))],
@@ -330,14 +383,13 @@ export function waveTitle(w: Wave): string {
 }
 
 /**
- * Үзвэрүүдээс радарын мөрүүд: өнөөдөр + маргаашийн, тарж дуусаагүй, үндсэн салбарын давалгаанууд.
+ * Үзвэрүүдээс радарын мөрүүд: өнөөдөр + маргаашийн, тарж дуусаагүй давалгаанууд — САЛБАР ТУС БҮРЭЭР.
  * Оройн / шөнийн давалгаа бүгд; өдрийнхөөс зөвхөн 2+ танхим зэрэг тарах нь.
  */
 export function buildWaves(showtimes: Showtime[], nowMs: number): WaveResult {
-  const venue = matchVenue(TENGIS_VENUE)!;
   const today = ubDay(nowMs);
   const unmapped = new Set<string>();
-  const main: Showtime[] = [];
+  const byVenue = new Map<Venue, Showtime[]>();
   let inWindow = 0;
   for (const s of showtimes) {
     const startMs = Date.parse(s.startIso);
@@ -345,35 +397,47 @@ export function buildWaves(showtimes: Showtime[], nowMs: number): WaveResult {
     const dayDiff = ubDay(startMs) - today;
     if (dayDiff < 0 || dayDiff > 1 || exitTimeMs(s) <= nowMs) continue;
     inWindow++;
-    if (isMainBranch(s.branch)) main.push(s);
-    else unmapped.add(s.branch!.trim());
+    const venue = branchVenue(s.branch);
+    if (!venue) unmapped.add(s.branch!.trim());
+    else byVenue.set(venue, [...(byVenue.get(venue) ?? []), s]);
   }
 
-  const waves = groupWaves(main);
-  const kept = waves.filter((w) => isEveningExit(w.endMs) || w.hallCount >= 2);
-  const rows: SyncEventRow[] = kept.map((w) => {
-    const duration = Math.min(1440, Math.max(15, Math.round((w.endMs - w.startMs) / MIN)));
-    // DB нь ends_at = starts_at + duration гэж тооцдог тул эхлэх цагийг тарах цагаас буцааж гаргана.
-    const startIso = fmtUb(w.endMs - duration * MIN);
-    return {
-      external_id: `tengis:main:${fmtUb(w.endMs).slice(0, 16)}+08:00`,
-      title: waveTitle(w).slice(0, 160),
-      venue: venue.name,
-      lat: venue.lat,
-      lng: venue.lng,
-      crowd_estimate: Math.min(venue.crowd, CROWD_PER_HALL * w.hallCount),
-      starts_at: startIso,
-      duration_minutes: duration,
-      category: 'Кино',
-      ticket_url: 'https://tengis.mn/',
-      needs_review: false,
-    };
-  });
+  let total = 0;
+  const kept: Wave[] = [];
+  const rows: SyncEventRow[] = [];
+  const perVenue: Record<string, number> = {};
+  for (const [venue, list] of byVenue) {
+    const waves = groupWaves(list, venue.name);
+    total += waves.length;
+    for (const w of waves) {
+      if (!isEveningExit(w.endMs) && w.hallCount < 2) continue;
+      kept.push(w);
+      perVenue[venue.name] = (perVenue[venue.name] ?? 0) + 1;
+      const duration = Math.min(1440, Math.max(15, Math.round((w.endMs - w.startMs) / MIN)));
+      rows.push({
+        external_id: `tengis:${BRANCH_KEY[venue.name]}:${fmtUb(w.endMs).slice(0, 16)}+08:00`,
+        title: waveTitle(w).slice(0, 160),
+        venue: venue.name,
+        lat: venue.lat,
+        lng: venue.lng,
+        crowd_estimate: Math.min(venue.crowd, CROWD_PER_HALL * w.hallCount),
+        // DB нь ends_at = starts_at + duration гэж тооцдог тул эхлэх цагийг тарах цагаас буцааж гаргана.
+        starts_at: fmtUb(w.endMs - duration * MIN),
+        duration_minutes: duration,
+        category: 'Кино',
+        ticket_url: 'https://tengis.mn/',
+        needs_review: false,
+      });
+    }
+  }
+  const endOf = (r: SyncEventRow) => Date.parse(r.starts_at) + r.duration_minutes * MIN;
+  rows.sort((a, b) => endOf(a) - endOf(b) || a.external_id.localeCompare(b.external_id));
+  kept.sort((a, b) => a.endMs - b.endMs);
 
   return {
     rows,
     unmappedBranches: [...unmapped],
-    stats: { showtimes: showtimes.length, inWindow, waves: waves.length, droppedDaytime: waves.length - kept.length },
+    stats: { showtimes: showtimes.length, inWindow, waves: total, droppedDaytime: total - kept.length, perVenue },
     kept,
   };
 }
@@ -403,39 +467,6 @@ export function robotsAllows(robots: string, path: string): boolean {
 
 /** Нэвтрэлт, захиалга, суудал, төлбөртэй холбоотой замд огт хүрэхгүй. */
 export const PRIVATE_PATH = /login|logout|auth|token|otp|password|register|signup|user|profile|account|order|payment|pay|cart|checkout|invoice|qpay|bank|wallet|seat|booking|book|purchase|refund|admin|upload|verify/i;
-const SCHEDULE_HINT = /schedule|showtime|session|timetable|now-?showing|nowshowing|movies?|films?|cinema|program|хуваарь|кино|үзвэр|цагийн/i;
-
-/** Нүүр хуудаснаас хуваарь / нийтийн API байж болох ижил хостын URL-уудыг (магадлалаар эрэмбэлж) олно. */
-export function discoverScheduleUrls(html: string, base: string, cap = 8): string[] {
-  const origin = new URL(base).origin;
-  const scored = new Map<string, number>();
-  const add = (raw: string, score: number) => {
-    try {
-      const u = new URL(decode(raw), base);
-      if (u.origin !== origin || PRIVATE_PATH.test(u.pathname) || /\.(?:js|css|png|jpe?g|svg|webp|gif|ico|woff2?|ttf|pdf|mp4)$/i.test(u.pathname)) return;
-      u.hash = '';
-      const key = u.toString();
-      if (key === `${origin}/`) return;
-      scored.set(key, Math.max(scored.get(key) ?? 0, score));
-    } catch {
-      /* буруу URL */
-    }
-  };
-  let m: RegExpExecArray | null;
-  const linkRe = /<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  while ((m = linkRe.exec(html))) {
-    const label = textOf(m[2]);
-    const hit = SCHEDULE_HINT.test(m[1]) ? 3 : 0;
-    const hit2 = SCHEDULE_HINT.test(label) ? 2 : 0;
-    if (hit + hit2 > 0) add(m[1], hit + hit2 + (/schedule|showtime|session|хуваарь/i.test(`${m[1]} ${label}`) ? 2 : 0));
-  }
-  const apiRe = /["'`]((?:https?:\/\/[^"'`\s]+)?\/(?:api|wp-json|graphql|v\d)\/[^"'`\s<>]{2,120})["'`]/g;
-  while ((m = apiRe.exec(html))) if (SCHEDULE_HINT.test(m[1])) add(m[1], 9);
-  const jsonRe = /["'`]([^"'`\s<>]{2,160}\.json)["'`]/g;
-  while ((m = jsonRe.exec(html))) if (SCHEDULE_HINT.test(m[1])) add(m[1], 8);
-  return [...scored.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).slice(0, cap).map(([u]) => u);
-}
-
 export function detectSiteType(html: string): string {
   if (/__NEXT_DATA__|\/_next\//.test(html)) return 'Next.js';
   if (/__NUXT__|\/_nuxt\//.test(html)) return 'Nuxt';
@@ -470,7 +501,7 @@ export function formatTengisDiagnostic(d: { siteType: string; probes: TengisProb
     '[Tengis оношилгоо]',
     `Сайтын төрөл: ${d.siteType}`,
     ...d.probes.map((p) => `GET ${short(p.url)} → ${p.status}${p.contentType ? ` | ${p.contentType.split(';')[0]}` : ''}${p.bytes !== undefined ? ` | ${p.bytes} тэмдэгт` : ''}${p.showtimes !== undefined ? ` | үзвэр: ${p.showtimes}` : ''}`),
-    `Олдсон хуваарь / API URL: ${d.discovered.map(short).join(' ; ') || 'олдсонгүй'}`,
+    `Олдсон /film хуудас: ${d.discovered.map(short).join(' ; ') || 'олдсонгүй'}`,
     `Script: ${d.scripts.slice(0, 8).map((s) => s.split('/').slice(-2).join('/')).join(', ') || 'олдсонгүй'}`,
     `Хэсэг (${short(d.snippetFrom)}):`,
     d.snippet,

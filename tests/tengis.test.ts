@@ -4,7 +4,6 @@ import {
   EXIT_BUFFER_MIN,
   buildWaves,
   detectSiteType,
-  discoverScheduleUrls,
   embeddedJson,
   exitTimeMs,
   formatTengisDiagnostic,
@@ -13,9 +12,12 @@ import {
   isMainBranch,
   robotsAllows,
   scheduleSnippet,
-  showtimesFromHtmlHeadings,
   showtimesFromJson,
-  showtimesFromPage,
+  showtimesFromFilmPage,
+  showtimesFromNextData,
+  filmDuration,
+  filmUrlsFromHome,
+  branchVenue,
   waveTitle,
   type Showtime,
 } from '../api/_tengis';
@@ -78,9 +80,9 @@ describe('15-minute exit waves', () => {
   });
 
   it('titles a single-hall wave with the film and a multi-hall wave with the count', () => {
-    expect(waveTitle({ endMs: 0, startMs: 0, titles: ['Дуна 3'], hallCount: 1, screenings: 1 })).toBe('Дуна 3');
-    expect(waveTitle({ endMs: 0, startMs: 0, titles: ['Кино 1', 'Кино 2', 'Кино 3'], hallCount: 3, screenings: 3 })).toBe('3 танхим зэрэг тарна (Кино 1, Кино 2, Кино 3)');
-    expect(waveTitle({ endMs: 0, startMs: 0, titles: ['A', 'B', 'C', 'D'], hallCount: 4, screenings: 4 })).toBe('4 танхим зэрэг тарна (A, B, C…)');
+    expect(waveTitle({ venue: 'Тэнгис кино театр', endMs: 0, startMs: 0, titles: ['Дуна 3'], hallCount: 1, screenings: 1 })).toBe('Дуна 3');
+    expect(waveTitle({ venue: 'Тэнгис кино театр', endMs: 0, startMs: 0, titles: ['Кино 1', 'Кино 2', 'Кино 3'], hallCount: 3, screenings: 3 })).toBe('3 танхим зэрэг тарна (Кино 1, Кино 2, Кино 3)');
+    expect(waveTitle({ venue: 'Тэнгис кино театр', endMs: 0, startMs: 0, titles: ['A', 'B', 'C', 'D'], hallCount: 4, screenings: 4 })).toBe('4 танхим зэрэг тарна (A, B, C…)');
   });
 });
 
@@ -109,7 +111,7 @@ describe('buildWaves: evening and multi-hall filtering', () => {
       '3 танхим зэрэг тарна (Шөнийн A, Шөнийн B, Шөнийн C) @23:55',
       'Маргаашийн орой @22:10',
     ]);
-    expect(result.stats).toEqual({ showtimes: 11, inWindow: 9, waves: 5, droppedDaytime: 1 });
+    expect(result.stats).toEqual({ showtimes: 11, inWindow: 9, waves: 5, droppedDaytime: 1, perVenue: { 'Тэнгис кино театр': 4 } });
   });
 
   it('maps to the Tengis venue with a capped crowd estimate', () => {
@@ -171,29 +173,119 @@ describe('reading showtimes', () => {
     expect(showtimesFromJson(dup, '2026-11-28')).toHaveLength(1);
   });
 
-  it('finds JSON embedded in HTML (Next.js)', () => {
-    const html = `<html><div id="__next"></div><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { movies: [{ title: 'Next кино', duration: 100, showtimes: ['19:45'] }] } } })}</script></html>`;
-    expect(embeddedJson(html)).toHaveLength(1);
-    expect(showtimesFromPage(html, 'text/html', NOW)).toEqual([{ title: 'Next кино', startIso: at('19:45'), durationMin: 100, hall: null, branch: null }]);
-    expect(showtimesFromPage('[{"title":"API кино","duration":90,"start_time":"2026-11-28 18:00"}]', 'application/json', NOW)[0].title).toBe('API кино');
+  it('takes __NEXT_DATA__ only when it cleanly carries branch + date + time', () => {
+    const wrap = (data: unknown) => `<html><div id="__next"></div><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(data)}</script></html>`;
+    const clean = wrap({ props: { pageProps: { films: [{ title: 'Zogsool', duration: 110, schedules: [{ branch: { name: 'Тэнгис Гэгээнтэн' }, date: '2026-11-28', times: ['16:00'] }, { branch: 'Тэнгис 1', date: '2026-11-28', time: '19:50' }] }] } } });
+    expect(embeddedJson(clean)).toHaveLength(1);
+    expect(showtimesFromNextData(clean).map((s) => `${s.branch} ${s.startIso.slice(0, 16)} ${s.durationMin}`)).toEqual(['Тэнгис Гэгээнтэн 2026-11-28T16:00 110', 'Тэнгис 1 2026-11-28T19:50 110']);
+    // Кинонуудын жагсаалт л байвал (салбар, огноогүй) юу ч авахгүй — киноны хуудас руу шилжинэ.
+    expect(showtimesFromNextData(wrap({ props: { pageProps: { films: [{ title: 'Zogsool', duration: 110, slug: 'zogsool', release_date: '2026-11-20', times: ['19:50'] }] } } }))).toEqual([]);
+    expect(showtimesFromNextData('<div id="root"></div>')).toEqual([]);
+  });
+});
+
+// tengis.mn/film/zogsool хуудасны бодит текстийн бүтэц (оношилгооноос).
+const ZOGSOOL = `Zogsool
+PG-13
+Драм
+Тэнгис 1
+2026-11-28
+19:50
+2026-11-29
+19:50
+2026-11-30
+19:50
+Тэнгис Гэгээнтэн
+2026-11-28
+16:00
+2026-11-29
+16:30
+2026-11-30
+16:30
+Үргэлжлэх хугацаа:
+1
+цаг
+50
+минут`;
+const asHtml = (text: string, title = 'Zogsool') =>
+  `<html><head><title>${title} | Тэнгис кино театр</title></head><body><nav><a href="/">Тэнгис кино театр</a><a href="/film/zogsool">Кино</a></nav><main>${text
+    .split('\n')
+    .map((l, i) => (i === 0 ? `<h1>${l}</h1>` : `<span>${l}</span>`))
+    .join('')}</main><footer><p>Ажиллах цаг: 10:00 - 24:00</p><p>© 2026 Тэнгис</p></footer></body></html>`;
+
+describe('tengis.mn film page (confirmed token stream)', () => {
+  it('reads the multiline duration "1 ⏎ цаг ⏎ 50 ⏎ минут" as 110 minutes', () => {
+    expect(filmDuration(ZOGSOOL)).toBe(110);
+    expect(filmDuration('Үргэлжлэх хугацаа:\n2\nцаг')).toBe(120);
+    expect(filmDuration('Үргэлжлэх хугацаа: 95 минут')).toBe(95);
+    expect(filmDuration('Үргэлжлэх хугацаа:')).toBeNull();
+    expect(filmDuration('Zogsool PG-13')).toBeNull();
   });
 
-  it('reads headings + times from server-rendered HTML, skipping opening hours and non-films', () => {
-    const html = `<h2>Цагийн хуваарь</h2><p>Өнөөдөр</p>
-      <div><h3>Дуна 3</h3><span>155 мин</span><a>13:20</a><a>19:00</a><a>22:10</a></div>
-      <div><h3>Аватар</h3><span>2 цаг 40 минут</span><b>20:30</b></div>
-      <footer><h4>Холбоо барих</h4><p>Ажиллах цаг: 09:00 - 23:00</p></footer>`;
-    expect(showtimesFromHtmlHeadings(html, '2026-11-28').map((s) => `${s.title} ${s.startIso.slice(11, 16)} ${s.durationMin}`)).toEqual([
-      'Дуна 3 13:20 155',
-      'Дуна 3 19:00 155',
-      'Дуна 3 22:10 155',
-      'Аватар 20:30 160',
+  it('attaches every time to its (branch, date) for both Тэнгис 1 and Тэнгис Гэгээнтэн', () => {
+    for (const page of [ZOGSOOL, asHtml(ZOGSOOL)]) {
+      const shows = showtimesFromFilmPage(page);
+      expect(shows.map((s) => `${s.branch} ${s.startIso.slice(0, 16)}`)).toEqual([
+        'Тэнгис 1 2026-11-28T19:50',
+        'Тэнгис 1 2026-11-29T19:50',
+        'Тэнгис 1 2026-11-30T19:50',
+        'Тэнгис Гэгээнтэн 2026-11-28T16:00',
+        'Тэнгис Гэгээнтэн 2026-11-29T16:30',
+        'Тэнгис Гэгээнтэн 2026-11-30T16:30',
+      ]);
+      expect(shows.every((s) => s.title === 'Zogsool' && s.durationMin === 110 && s.startIso.endsWith(':00+08:00'))).toBe(true);
+    }
+  });
+
+  it('handles several times per date, ignores times outside a branch/date and after the duration label', () => {
+    const page = `Кино\nАжиллах цаг 10:00\nТэнгис 1\n21:00\n2026-11-28\n13:10\n19:50 22:30\nҮргэлжлэх хугацаа:\n95\nминут\n2026-11-28\n23:59\nТэнгис Гэгээнтэн\n2026-11-29\n18:00`;
+    expect(showtimesFromFilmPage(page).map((s) => `${s.branch} ${s.startIso.slice(5, 16)} ${s.durationMin}`)).toEqual([
+      'Тэнгис 1 11-28T13:10 95',
+      'Тэнгис 1 11-28T19:50 95',
+      'Тэнгис 1 11-28T22:30 95',
+      'Тэнгис Гэгээнтэн 11-29T18:00 95',
     ]);
+    expect(showtimesFromFilmPage('<h1>Удахгүй</h1><p>Үргэлжлэх хугацаа: 2 цаг</p>')).toEqual([]);
+    expect(showtimesFromFilmPage(ZOGSOOL.replace(/Үргэлжлэх[\s\S]*$/, ''))[0].durationMin).toBeNull();
   });
 
-  it('returns nothing from HTML that is not a schedule', () => {
-    expect(showtimesFromHtmlHeadings('<h1>Тэнгис</h1><p>Бид 09:00–22:00 ажиллана</p><h2>Мэдээ</h2><p>Нээлт 19:00 цагт</p>', '2026-11-28')).toEqual([]);
-    expect(showtimesFromPage('<div id="root"></div>', 'text/html', NOW)).toEqual([]);
+  it('maps branch labels to their own radar venues', () => {
+    expect(branchVenue('Тэнгис 1')).toMatchObject({ name: 'Тэнгис кино театр', lat: 47.9244, lng: 106.906, crowd: 400 });
+    expect(branchVenue('Tengis 1')?.name).toBe('Тэнгис кино театр');
+    expect(branchVenue(null)?.name).toBe('Тэнгис кино театр');
+    expect(branchVenue('Тэнгис Гэгээнтэн')).toMatchObject({ name: 'Тэнгис Гэгээнтэн', lat: 47.9016, lng: 106.9228, crowd: 300, category: 'cinema' });
+    expect(branchVenue('Tengis Gegeenten')?.name).toBe('Тэнгис Гэгээнтэн');
+    expect(branchVenue('Гэгээнтэн кино театр')?.name).toBe('Тэнгис Гэгээнтэн');
+    expect(branchVenue('Тэнгис 2')).toBeNull();
+    expect(branchVenue('Tengis Hunnu Mall')).toBeNull();
+  });
+
+  it('builds exit waves separately per branch', () => {
+    // Хоёр салбарт ижил цагт тарах үзвэрүүд НЭГ давалгаа болж нийлэх ёсгүй.
+    const other = ZOGSOOL.replace('Zogsool', 'Аватар').replace('2026-11-28\n16:00', '2026-11-28\n16:05\n19:55');
+    const shows = [...showtimesFromFilmPage(ZOGSOOL), ...showtimesFromFilmPage(other)];
+    const result = buildWaves(shows, NOW);
+    expect(result.rows.map((r) => [r.external_id, r.venue, r.title, r.crowd_estimate])).toEqual([
+      // Гэгээнтэн 16:00 / 16:05 + 110 + 10 → 18:00 (2 танхим)
+      ['tengis:gegeenten:2026-11-28T18:00+08:00', 'Тэнгис Гэгээнтэн', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
+      // 19:50 + 120 = 21:50: Тэнгис 1-д 2 кино; Гэгээнтэнд 19:55 → 21:55 тусдаа
+      ['tengis:main:2026-11-28T21:50+08:00', 'Тэнгис кино театр', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
+      ['tengis:gegeenten:2026-11-28T21:55+08:00', 'Тэнгис Гэгээнтэн', 'Аватар', 80],
+      ['tengis:gegeenten:2026-11-29T18:30+08:00', 'Тэнгис Гэгээнтэн', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
+      ['tengis:main:2026-11-29T21:50+08:00', 'Тэнгис кино театр', '2 танхим зэрэг тарна (Zogsool, Аватар)', 160],
+    ]);
+    expect(result.rows.filter((r) => r.venue === 'Тэнгис Гэгээнтэн').every((r) => r.lat === 47.9016 && r.lng === 106.9228)).toBe(true);
+    expect(result.stats.perVenue).toEqual({ 'Тэнгис кино театр': 2, 'Тэнгис Гэгээнтэн': 3 });
+    expect(result.unmappedBranches).toEqual([]);
+    // Багтаамжийн дээд хязгаар салбар тус бүрийнх: Гэгээнтэн 300.
+    const many = buildWaves(Array.from({ length: 6 }, (_, i) => show(`K${i}`, '20:00', 120, null, { branch: 'Тэнгис Гэгээнтэн' })), NOW);
+    expect(many.rows[0].crowd_estimate).toBe(300);
+  });
+
+  it('finds unique /film/{slug} URLs on the home page, in order', () => {
+    const home = `<a href="/film/zogsool">Zogsool</a><a href="https://tengis.mn/film/avatar-3?x=1">Аватар</a><a href="/film/zogsool">дахин</a><a href="/login">Нэвтрэх</a>
+      <script id="__NEXT_DATA__" type="application/json">{"films":[{"url":"/film/dune-3"}]}</script><a href="https://x.mn/film/other">x</a>`;
+    expect(filmUrlsFromHome(home, 'https://tengis.mn/')).toEqual(['https://tengis.mn/film/zogsool', 'https://tengis.mn/film/avatar-3', 'https://tengis.mn/film/dune-3']);
   });
 });
 
@@ -207,16 +299,6 @@ describe('politeness and diagnostics', () => {
     expect(robotsAllows(robots, '/api/schedule/today')).toBe(true);
     expect(robotsAllows('User-agent: *\nDisallow: /', '/schedule')).toBe(false);
     expect(robotsAllows('', '/anything')).toBe(true);
-  });
-
-  it('discovers same-site schedule and API URLs, never private or third-party ones', () => {
-    const html = `<a href="/schedule">Цагийн хуваарь</a><a href="/movies/now-showing">Кино</a><a href="/about">Бидний тухай</a>
-      <a href="/login">Нэвтрэх</a><a href="/order/seat/5">Суудал захиалах</a><a href="https://facebook.com/tengis">FB</a>
-      <script>fetch("/api/v1/showtimes?date=today");const u='/api/user/profile';const j="/data/schedule.json"</script>`;
-    const urls = discoverScheduleUrls(html, 'https://tengis.mn/');
-    expect(urls.slice(0, 3)).toEqual(['https://tengis.mn/api/v1/showtimes?date=today', 'https://tengis.mn/data/schedule.json', 'https://tengis.mn/schedule']);
-    expect(urls).toEqual(expect.arrayContaining(['https://tengis.mn/data/schedule.json', 'https://tengis.mn/movies/now-showing']));
-    expect(urls.join(' ')).not.toMatch(/login|order|seat|profile|facebook|about/);
   });
 
   it('detects the site type', () => {
@@ -238,6 +320,7 @@ describe('politeness and diagnostics', () => {
     });
     expect(text).toContain('[Tengis оношилгоо]');
     expect(text).toContain('Сайтын төрөл: SSR HTML');
+    expect(text).toContain('Олдсон /film хуудас: tengis.mn/schedule');
     expect(text).toContain('GET tengis.mn/ → 200 | text/html | 48211 тэмдэгт | үзвэр: 0');
     expect(text).toContain('GET tengis.mn/schedule → 403');
     expect(text).toContain('Дуна 19:30');

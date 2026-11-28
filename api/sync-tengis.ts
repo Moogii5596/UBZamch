@@ -1,9 +1,10 @@
 /**
- * /api/sync-tengis — tengis.mn-ийн НИЙТИЙН цагийн хуваариас Тэнгис кино театрын «тарах давалгаа»-г
+ * /api/sync-tengis — tengis.mn-ийн НИЙТИЙН киноны хуудаснаас салбар тус бүрийн «тарах давалгаа»-г
  * `ubzamch_events`-д (source = 'tengis.mn') бичнэ.
  *
- * Ёс зүй: robots.txt-ийг дагана; зөвхөн GET; нэг синкт дээд тал нь 6 хүсэлт; нэвтрэлт, захиалга,
- * суудал, төлбөртэй холбоотой замд хэзээ ч хүрэхгүй.
+ * Дараалал: robots.txt → нүүр хуудас (`__NEXT_DATA__`-д хуваарь бүрэн байвал энд дуусна) →
+ * үгүй бол нүүр хуудаснаас олдсон /film/{slug} хуудсууд (дээд тал нь 15, зэрэг 4-өөс илүүгүй).
+ * Ёс зүй: robots.txt-ийг дагана; зөвхөн GET; нэвтрэлт, захиалга, суудал, төлбөрийн замд хэзээ ч хүрэхгүй.
  * Эрх ба бичилт: api/_sync.ts (cron secret эсвэл админ PIN; зөвхөн tengis.mn-ийн хуучирсан мөр нуугдана).
  */
 import { UA, guard, saveSync, type Req, type Res } from './_sync.js';
@@ -11,17 +12,19 @@ import {
   PRIVATE_PATH,
   buildWaves,
   detectSiteType,
-  discoverScheduleUrls,
+  filmUrlsFromHome,
   formatTengisDiagnostic,
   robotsAllows,
   scheduleSnippet,
-  showtimesFromPage,
+  showtimesFromFilmPage,
+  showtimesFromNextData,
   type Showtime,
   type TengisProbe,
 } from './_tengis.js';
 
 const BASE = 'https://tengis.mn';
-const MAX_REQUESTS = 6;
+export const MAX_FILM_PAGES = 15;
+const CONCURRENCY = 4;
 const MAX_BODY = 1_500_000;
 
 interface Page {
@@ -41,32 +44,32 @@ export default async function handler(req: Req, res: Res): Promise<void> {
 
   const get = async (url: string): Promise<Page> => {
     requests++;
-    let page: Page;
     try {
       const r = await fetch(url, {
         headers: { 'User-Agent': UA, Accept: 'text/html,application/json;q=0.9,*/*;q=0.8', 'Accept-Language': 'mn-MN,mn;q=0.9,en;q=0.6' },
         redirect: 'follow',
-        signal: AbortSignal.timeout(9000),
+        signal: AbortSignal.timeout(8000),
       });
       const text = r.ok ? (await r.text()).slice(0, MAX_BODY) : '';
-      page = { url, status: r.status, text, contentType: r.headers.get('content-type') ?? '' };
+      return { url, status: r.status, text, contentType: r.headers.get('content-type') ?? '' };
     } catch (err) {
-      page = { url, status: err instanceof Error ? err.name : 'алдаа', text: '', contentType: '' };
+      return { url, status: err instanceof Error ? err.name : 'алдаа', text: '', contentType: '' };
     }
-    return page;
   };
 
   let fatal: string | null = null;
   const all = new Map<string, Showtime>();
-  const collect = (page: Page): number => {
-    const found = page.status === 200 ? showtimesFromPage(page.text, page.contentType, now) : [];
+  const collect = (page: Page, found: Showtime[]): number => {
     for (const s of found) all.set(`${s.title}|${s.startIso}|${s.hall ?? ''}|${s.branch ?? ''}`, s);
     probes.push({ url: page.url, status: page.status, contentType: page.contentType || undefined, bytes: page.text.length || undefined, showtimes: page.status === 200 ? found.length : undefined });
     pages.push(page);
     return found.length;
   };
 
-  let discovered: string[] = [];
+  let filmUrls: string[] = [];
+  let filmsTotal = 0;
+  let failedPages = 0;
+  let source = '';
   let home: Page | null = null;
   try {
     // 1) robots.txt
@@ -80,19 +83,29 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     if (!allowed(`${BASE}/`)) {
       fatal = 'tengis.mn-ийн robots.txt автомат уншилтыг хориглосон байна';
     } else {
-      // 2) Нүүр хуудас
+      // 2) Нүүр хуудас: __NEXT_DATA__-д салбар + огноо + цаг цэвэр байвал ганц хүсэлтээр дуусна.
       home = await get(`${BASE}/`);
       if (home.status !== 200) {
         probes.push({ url: home.url, status: home.status });
         fatal = `tengis.mn нүүр хуудас HTTP ${home.status} буцаалаа`;
+      } else if (collect(home, showtimesFromNextData(home.text)) > 0) {
+        source = 'нүүр хуудасны __NEXT_DATA__';
       } else {
-        let found = collect(home);
-        // 3) Хуваарь / нийтийн API байж болох хуудсууд — үзвэр олдтол, хүсэлтийн хязгаарт багтаан.
-        discovered = discoverScheduleUrls(home.text, `${BASE}/`).filter(allowed);
-        for (const url of discovered) {
-          if (found > 0 || requests >= MAX_REQUESTS) break;
-          found += collect(await get(url));
-        }
+        // 3) Киноны хуудсууд — цөөн зэрэгцээ хүсэлтээр.
+        const found = filmUrlsFromHome(home.text, `${BASE}/`).filter(allowed);
+        filmsTotal = found.length;
+        filmUrls = found.slice(0, MAX_FILM_PAGES);
+        source = 'киноны хуудсууд';
+        const queue = [...filmUrls];
+        const worker = async () => {
+          for (let url = queue.shift(); url; url = queue.shift()) {
+            const page = await get(url);
+            if (page.status !== 200) failedPages++;
+            const fromJson = page.status === 200 ? showtimesFromNextData(page.text) : [];
+            collect(page, fromJson.length > 0 || page.status !== 200 ? fromJson : showtimesFromFilmPage(page.text));
+          }
+        };
+        await Promise.all(Array.from({ length: CONCURRENCY }, worker));
       }
     }
   } catch (err) {
@@ -110,7 +123,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     diagnostic = formatTengisDiagnostic({
       siteType: home ? detectSiteType(home.text) : 'тодорхойгүй',
       probes,
-      discovered,
+      discovered: filmUrls,
       scripts: home ? [...home.text.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map((m) => m[1]) : [],
       snippetFrom: best?.url ?? `${BASE}/`,
       snippet: best ? scheduleSnippet(best.text, best.contentType) : '(хариу алга)',
@@ -122,14 +135,18 @@ export default async function handler(req: Req, res: Res): Promise<void> {
   if (!fatal) {
     if (rows.length === 0) notes.push(`Радарт орох давалгаа алга (өнөөдөр / маргаашийн ${waves.stats.inWindow} үзвэр — бүгд өдрийн ганц танхимынх)`);
     const titles = [...new Set(showtimes.map((s) => s.title))];
-    notes.push(`Кинонууд (${titles.length}): ${titles.slice(0, 8).join(', ')}${titles.length > 8 ? '…' : ''}`);
+    notes.push(`Эх сурвалж: ${source}`);
+    notes.push(`Кинонууд (${titles.length}): ${titles.slice(0, 12).join(', ')}${titles.length > 12 ? '…' : ''}`);
+    if (filmsTotal > filmUrls.length) notes.push(`${filmsTotal} киноны хуудаснаас эхний ${filmUrls.length}-г уншлаа`);
+    if (failedPages) notes.push(`${failedPages} киноны хуудас нээгдсэнгүй — хуучин мөрийг нуулгүй үлдээлээ`);
     if (waves.unmappedBranches.length) notes.push(`Байршил шалгах (${waves.unmappedBranches.length}): ${waves.unmappedBranches.slice(0, 10).join(', ')}`);
   }
   const logText = [[fatal, ...notes].filter(Boolean).join(' | '), diagnostic].filter(Boolean).join('\n') || null;
 
   try {
-    // Зөвхөн эрүүл, давалгаатай синкийн дараа tengis.mn-ийн хуучирсан мөрүүд нуугдана.
-    const saved = await saveSync('tengis.mn', rows, pages.filter((p) => p.status === 200).length, logText, !fatal && rows.length > 0);
+    // Зөвхөн бүрэн (бүх хуудас нээгдсэн), давалгаатай синкийн дараа tengis.mn-ийн хуучирсан мөрүүд нуугдана.
+    const saved = await saveSync('tengis.mn', rows, pages.filter((p) => p.status === 200).length, logText, !fatal && rows.length > 0 && failedPages === 0);
+    const perVenue = Object.entries(waves.stats.perVenue).map(([name, n]) => `${name}: ${n}`).join(', ');
     const ok = !fatal && saved.status !== 'error';
     res.status(200).json({
       ok,
@@ -140,7 +157,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       showtimes: showtimes.length,
       unmapped: waves.unmappedBranches,
       summary: ok
-        ? `Дууслаа: ${waves.stats.inWindow} үзвэрээс ${rows.length} тарах давалгаа хадгаллаа (өдрийн ганц танхимын ${waves.stats.droppedDaytime}-г хассан${saved.deactivated ? `, ${saved.deactivated} хуучирсан мөр нуусан` : ''})`
+        ? `Дууслаа: ${waves.stats.inWindow} үзвэрээс ${rows.length} тарах давалгаа хадгаллаа (${perVenue ? `${perVenue}; ` : ''}өдрийн ганц танхимын ${waves.stats.droppedDaytime}-г хассан${saved.deactivated ? `, ${saved.deactivated} хуучирсан мөр нуусан` : ''})`
         : `Амжилтгүй: ${fatal ?? 'хадгалах үед алдаа гарлаа'}`,
       error: ok ? notes.join('\n') || null : [fatal ?? 'Хадгалах үед алдаа гарлаа', diagnostic].filter(Boolean).join('\n'),
     });
