@@ -1,7 +1,7 @@
-import { Check, Clock, Navigation } from './Icons';
+import { Clock, Navigation } from './Icons';
 import type { Pin } from '../types';
 import { CATEGORY_META, DEMAND_LABEL, distanceText, eventCountdown, timeAgo } from '../lib/util';
-import { MetricRow, SheetClose, SheetGrabber, sheetChip, sheetCls, sheetCta, sheetSecondary, type Tone } from './ui';
+import { MetricRow, SheetClose, SheetGrabber, sheetChip, sheetCls, sheetCta, type Tone } from './ui';
 
 const DEMAND_TONE: Record<Pin['demand'], Tone> = { high: 'peak', medium: 'surge', low: 'idle' };
 
@@ -10,12 +10,11 @@ interface Props {
   now: number;
   gps: [number, number] | null;
   onClose: () => void;
-  onConfirm: (id: string) => void;
   /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
   onNavigate: () => void;
 }
 
-export function PinSheet({ pin, now, gps, onClose, onConfirm, onNavigate }: Props) {
+export function PinSheet({ pin, now, gps, onClose, onNavigate }: Props) {
   const meta = CATEGORY_META[pin.category];
   const countdown = pin.endsAt ? eventCountdown(pin.endsAt, now) : null;
 
@@ -47,11 +46,7 @@ export function PinSheet({ pin, now, gps, onClose, onConfirm, onNavigate }: Prop
         {countdown ? countdown.text : timeAgo(pin.createdAt, now)}
       </p>
 
-      <div className="mt-5 grid grid-cols-[auto_1fr] gap-2.5">
-        <button type="button" onClick={() => onConfirm(pin.id)} disabled={pin.confirmedByMe} className={sheetSecondary}>
-          <Check size={18} strokeWidth={2} aria-hidden />
-          {pin.confirmedByMe ? 'Баталсан' : 'Үнэн байна'} ({pin.confirmations})
-        </button>
+      <div className="mt-5">
         <button type="button" onClick={onNavigate} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
           <Navigation size={18} strokeWidth={2} aria-hidden />
           Чиглэх

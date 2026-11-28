@@ -3,7 +3,6 @@ import type L from 'leaflet';
 import { CloudSnow, Crosshair, Layers, Plane, Plus, Snowflake } from './components/Icons';
 import type { FilterKey, Pin, TabKey, UBEvent } from './types';
 import {
-  confirmPin,
   getEvents,
   getTransportSchedules,
   getWeather,
@@ -19,8 +18,9 @@ import { TopPicksCard } from './components/TopPicksCard';
 import { fetchIntentCounts, getMyIntent, recordIntent } from './services/intents';
 import { headingFor, intentTargetFor } from '../shared/driverIntents';
 import { CrowdPrompt, type CrowdPromptData } from './components/CrowdPrompt';
+import { addSample, type GpsSample } from '../shared/stationary';
 import { answeredAt, fetchReportSummary, markPrompted, promptedKeys, submitReport } from './services/crowdReports';
-import { EMPTY_SUMMARY, confirmationText, delayFlightFor, noReportsFor, promptKey, shouldPrompt, type CrowdAnswer, type ReportKind, type ReportSummary } from '../shared/crowdReports';
+import { EMPTY_SUMMARY, confirmationText, confirmedYesCounts, delayFlightFor, noReportsFor, promptKey, shouldPromptNow, type CrowdAnswer, type ReportKind, type ReportSummary } from '../shared/crowdReports';
 import { SheetClose, SheetGrabber, sheetCls } from './components/ui';
 import { HUB_ICON, UTILITY_ICON, ZONE_ICON } from './lib/markerSvg';
 import { BottomNav } from './components/BottomNav';
@@ -40,8 +40,8 @@ import { buildHubPins, hubById, upcomingFlights, FLIGHT_EXIT_TO_MIN, type Transp
 import { pickTop, PICK_WEIGHTS, type PickCandidate, type TopPick } from '../shared/topPicks';
 import { fmtTemp, isSevereCold, isSevereWeather, type UbWeather } from '../shared/weather';
 import { SpotSheet, hubSpot, signalSpot, zoneSpot } from './components/SpotSheet';
-import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
-import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
+import { elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
+import { getSignals, submitSignal, upvoteSignal } from './services/signals';
 import { SPOT_CATEGORIES, driverSpotsForFilter, spotLogo, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
 import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
 import { UtilitySheet } from './components/UtilitySheet';
@@ -190,10 +190,21 @@ export default function App() {
 
   // Амьд GPS: зөвхөн зөвшөөрөл аль хэдийн өгөгдсөн үед (эсвэл «Миний байршил» дарсны дараа) дагана — өөрөө асуухгүй.
   const watchRef = useRef<number | null>(null);
+  const gpsSamples = useRef<GpsSample[]>([]);
   const startWatch = useCallback(() => {
     if (watchRef.current !== null || !('geolocation' in navigator)) return;
     watchRef.current = navigator.geolocation.watchPosition(
-      (pos) => setUserPos([pos.coords.latitude, pos.coords.longitude]),
+      (pos) => {
+        // Зогссон эсэхийг тодорхойлох сүүлийн 60 секундийн дээж — зөвхөн энэ төхөөрөмжийн санах ойд.
+        gpsSamples.current = addSample(gpsSamples.current, {
+          t: pos.timestamp,
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          speed: typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) ? pos.coords.speed : null,
+          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+        });
+        setUserPos([pos.coords.latitude, pos.coords.longitude]);
+      },
       () => {},
       { enableHighAccuracy: true, maximumAge: 30_000, timeout: 20_000 },
     );
@@ -247,8 +258,9 @@ export default function App() {
   const selectedPickup = pickups.find((p) => p.id === selectedPickupId) ?? null;
 
   // Газарт суурилсан радар: эвентүүдийг газраар нь бүлэглэж, тарах цагаас төлвийг тооцно.
-  // Сүүлийн 30 минутын нийт жолооч нарын «Үнэн байна» — ≥ 2 бол тайван цэг ногоон радар болно.
-  const confirmCounts = useMemo(() => confirmationCounts(signals, now), [signals, now]);
+  // «Жолооч нар баталлаа»: сүүлийн 30 минутын «Хүн байна уу?» → «Байна» (≥ 2, «Байхгүй» олонх биш) бол тайван цэг
+  // ногоон радар болно. Хуучин «Үнэн байна» товчийг сольсон (Үе шат 4) — нэг л баталгаажуулалтын систем.
+  const confirmCounts = useMemo(() => confirmedYesCounts(reportSummary), [reportSummary]);
   const liveSignals = useMemo(() => mapSignals(signals, now), [signals, now]);
   const shownSignals = useMemo(
     () =>
@@ -382,7 +394,9 @@ export default function App() {
     const intent = getMyIntent(now);
     if (!intent || intent.lat === undefined || intent.lng === undefined) return;
     const check = { intent: { targetId: intent.targetId, expiresAt: intent.expiresAt, lat: intent.lat, lng: intent.lng }, pos: { lat: userPos[0], lng: userPos[1] }, now, answeredAt: answeredAt(now), promptedKeys: promptedKeys(now) };
-    if (!shouldPrompt(check)) return;
+    // Жолоодлогын аюулгүй байдал: зөвхөн зогссон үед (хурд < 8 км/ц 10 сек, эсвэл 15 сек шилжилтгүй). 300 м дотор
+    // хөдөлж байвал асуухгүй — санаа хүчинтэй хугацаанд зогсохыг нь хүлээнэ (дараагийн GPS / цагийн шалгалтаар).
+    if (!shouldPromptNow({ ...check, now: Date.now() }, gpsSamples.current)) return;
     const key = promptKey(check.intent);
     markPrompted(key, intent.expiresAt);
     const nearFlights = intent.targetId === 'hub:airport'
@@ -429,6 +443,9 @@ export default function App() {
       return next;
     });
     setToast('Баярлалаа!');
+    track('verify_click', p.name, answer);
+    // Амьд дохио: «Байна» нь хуучин «Үнэн байна»-ны адил +1 ба +10 мин нас өгнө (үүссэнээс 60 мин хүртэл).
+    if (answer === 'yes' && p.targetId.startsWith('sig:')) void upvoteSignal(p.targetId.slice(4)).then(() => reload()).catch(() => {});
     void submitReport({ targetId: p.targetId, name: p.name, kind, answer, flightNo: answer === 'delayed' ? p.delayFlightNo : null, predictedCrowd: pred.crowd, predictedState: pred.state }).then((o) => {
       if (o !== 'failed') void loadIntents();
     });
@@ -548,18 +565,6 @@ export default function App() {
     }
   }
 
-
-  /** «Үнэн байна» — venue / буудал / бүс (нийтийн 30 минутын тоолуур) эсвэл амьд дохио (`sig:`). */
-  async function handleShared(target: { id: string; name: string; lat: number; lng: number }) {
-    trackPin('verify_click', target.id);
-    try {
-      const res = target.id.startsWith('sig:') ? await upvoteSignal(target.id.slice(4)) : await confirmTarget(target);
-      await reload();
-      if (res.added) setToast('Баярлалаа! Баталгаажууллаа.');
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : 'Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
-    }
-  }
   const severeWeather = isSevereWeather(weather);
   const heatCaption = heatOn && heatAllowed ? `Нягтаршил: ${heat.periodLabel}` : null;
 
@@ -615,17 +620,6 @@ export default function App() {
     setSelectedId(id);
     const pin = pins.find((p) => p.id === id);
     if (pin) focusOn(pin.lat, pin.lng);
-  }
-
-  async function handleConfirm(id: string) {
-    trackPin('verify_click', id);
-    try {
-      const res = await confirmPin(id);
-      await reload();
-      if (res.added) setToast('Баярлалаа! Баталгаажууллаа.');
-    } catch {
-      setToast('Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
-    }
   }
 
   async function locateMe() {
@@ -875,8 +869,6 @@ export default function App() {
                   key={selectedSpot.id}
                   spot={selectedSpot}
                   gps={userPos}
-                  voted={hasVoted(selectedSpot.id.startsWith('sig:') ? selectedSpot.id.slice(4) : selectedSpot.id, now)}
-                  onConfirm={() => handleShared(selectedSpot)}
                   heading={intentTargetFor(selectedSpot.id) ? headingFor(intentCounts, selectedSpot.id) : null}
                   confirmation={confirmationText(reportSummary.targets.get(intentTargetFor(selectedSpot.id) ?? ''))}
                   headingStale={intentsStale}
@@ -891,8 +883,6 @@ export default function App() {
                   venue={selectedVenue}
                   now={now}
                   gps={userPos}
-                  voted={hasVoted(selectedVenue.id, now)}
-                  onConfirm={() => handleShared(selectedVenue)}
                   heading={headingFor(intentCounts, selectedVenue.id)}
                   confirmation={confirmationText(reportSummary.targets.get(selectedVenue.id))}
                   headingStale={intentsStale}
@@ -918,7 +908,6 @@ export default function App() {
                   now={now}
                   gps={userPos}
                   onClose={() => setSelectedId(null)}
-                  onConfirm={handleConfirm}
                   onNavigate={() => navigateTo(selected.id, selected.lat, selected.lng)}
                 />
               </div>

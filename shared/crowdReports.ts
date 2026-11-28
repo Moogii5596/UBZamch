@@ -3,6 +3,7 @@
  * Сервер нь зөвхөн нийлбэр тоо буцаана (`ubzamch_crowd_report_summary`); төхөөрөмжийн дугаар, байршил ирэхгүй.
  */
 import { haversineKm, type LatLng } from './topBanner.js';
+import { isStopped, type GpsSample } from './stationary.js';
 
 /** Энэ зайд ойртоход асууна. */
 export const PROMPT_RADIUS_M = 300;
@@ -184,4 +185,22 @@ export function accuracyVerdict(r: Pick<AccuracyRow, 'yes' | 'no'>): 'ok' | 'ove
   const n = r.yes + r.no;
   if (n < 3) return 'few';
   return (hitRate(r) ?? 0) < 50 ? 'overestimated' : 'ok';
+}
+
+/**
+ * «Жолооч нар баталлаа» төлвийн эх сурвалж (хуучин «Үнэн байна» товчийг сольсон): цэг тус бүрийн сүүлийн 30 минутын
+ * «Байна» тоо — «Байхгүй» нь олонх бол 0 (зөрчилтэй үед баталсан гэж харуулахгүй). `elevateByConfirmations`-д өгнө.
+ */
+export function confirmedYesCounts(summary: ReportSummary): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const [id, t] of summary.targets) if (t.yes > 0 && t.yes >= t.no) out.set(id, t.yes);
+  return out;
+}
+
+/**
+ * Одоо асуух уу: `shouldPrompt` (санаа, ≤ 300 м, хариулаагүй, асуугаагүй) БА жолооч зогссон (shared/stationary.ts).
+ * 300 м дотор хөдөлж байвал false — санаа хүчинтэй байх хугацаанд дахин шалгагдаж, зогсмогц true болно.
+ */
+export function shouldPromptNow(c: PromptCheck, samples: GpsSample[]): boolean {
+  return shouldPrompt(c) && isStopped(samples, c.now);
 }

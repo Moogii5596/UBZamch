@@ -506,30 +506,10 @@ export async function addReport(report: NewReport): Promise<Pin> {
   return applyConfirmations(stored, 1);
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** Локал баталгаажуулалтын төлөв (газрын цэг зэрэг сервер дээр тоолуургүй зүйлсэд). */
 export function getConfirmState(id: string, base = 0): { count: number; mine: boolean } {
   const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
   return { count: base + (counts[id] ?? 0), mine: read<string[]>(KEYS.confirmedIds, []).includes(id) };
-}
-
-/** «Үнэн байна» — нэг төхөөрөмжөөс нэг цэгт нэг удаа. */
-export async function confirmPin(id: string): Promise<{ added: boolean }> {
-  const mine = read<string[]>(KEYS.confirmedIds, []);
-  if (mine.includes(id)) return { added: false };
-
-  if (supabase && live && UUID_RE.test(id)) {
-    // Шууд горим: тоолуурыг сервер дээр RPC-ээр нэмнэ (нээлттэй UPDATE эрхгүй).
-    const { error } = await supabase.rpc('ubzamch_confirm_report', { report_id: id });
-    if (error) throw new Error(error.message);
-  } else {
-    const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
-    counts[id] = (counts[id] ?? 0) + 1;
-    write(KEYS.confirmCounts, counts);
-  }
-  write(KEYS.confirmedIds, [...mine, id]);
-  return { added: true };
 }
 
 interface EventRow {

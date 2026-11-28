@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { elevateByConfirmations } from '../shared/liveSignals';
 import {
   ANSWER_COOLDOWN_MIN,
   PROMPT_RADIUS_M,
   accuracyVerdict,
   confirmationText,
+  confirmedYesCounts,
   delayFlightFor,
   delayText,
   hitRate,
@@ -13,6 +15,7 @@ import {
   parseReportSummary,
   promptKey,
   shouldPrompt,
+  shouldPromptNow,
   type PromptCheck,
 } from '../shared/crowdReports';
 
@@ -149,5 +152,64 @@ describe('migration 0023 contract', () => {
 
   it('uses only CREATE / ALTER / INSERT / UPDATE', () => {
     expect(code).not.toMatch(/\b(delete|drop|truncate)\b/i);
+  });
+});
+
+describe('"Байна" drives the "Жолооч нар баталлаа" state (replaces the old "Үнэн байна" button)', () => {
+  const summary = parseReportSummary({
+    ok: true,
+    targets: {
+      'zone:two-yes': { yes: 2, no: 0, last_at: new Date(NOW).toISOString() },
+      'zone:one-yes': { yes: 1, no: 0, last_at: new Date(NOW).toISOString() },
+      'zone:disputed': { yes: 2, no: 3, last_at: new Date(NOW).toISOString() },
+    },
+    delays: {},
+  })!;
+  const pins = ['zone:two-yes', 'zone:one-yes', 'zone:disputed', 'zone:none'].map((id) => ({ id, state: 'idle' as const }));
+
+  it('counts "Байна" only when "Байхгүй" is not the majority', () => {
+    expect(confirmedYesCounts(summary)).toEqual(new Map([['zone:two-yes', 2], ['zone:one-yes', 1]]));
+  });
+
+  it('turns a calm pin green at two or more confirmations', () => {
+    const out = elevateByConfirmations(pins, confirmedYesCounts(summary));
+    expect(out.map((p) => [p.id, p.state, p.driverConfirmed])).toEqual([
+      ['zone:two-yes', 'peak', true],
+      ['zone:one-yes', 'idle', false],
+      ['zone:disputed', 'idle', false],
+      ['zone:none', 'idle', false],
+    ]);
+  });
+});
+
+describe('shouldPromptNow — only when the driver is stopped (driving safety)', () => {
+  const KMH = 1 / 3.6;
+  const sample = (secAgo: number, metersN: number, speedKmh: number | null) => ({
+    t: NOW - secAgo * 1000, lat: TARGET.lat + metersN / 111_195, lng: TARGET.lng, speed: speedKmh === null ? null : speedKmh * KMH, accuracy: 10,
+  });
+
+  it('waits while the driver is still moving inside the 300 m radius', () => {
+    const driving = [sample(20, 400, 30), sample(12, 250, 30), sample(6, 150, 25), sample(0, 90, 20)];
+    expect(shouldPrompt(check({ pos: metersNorth(90) }))).toBe(true); // ойрхон, гэхдээ…
+    expect(shouldPromptNow(check({ pos: metersNorth(90) }), driving)).toBe(false); // …явж байна
+  });
+
+  it('asks once the driver has stopped (speed under 8 km/h for 10 s)', () => {
+    const parked = [sample(20, 120, 15), sample(11, 100, 3), sample(5, 100, 0), sample(0, 100, 0)];
+    expect(shouldPromptNow(check({ pos: metersNorth(100) }), parked)).toBe(true);
+  });
+
+  it('asks once there is no meaningful movement for 15 s, even without speed data', () => {
+    const still = [sample(16, 100, null), sample(8, 105, null), sample(0, 98, null)];
+    expect(shouldPromptNow(check({ pos: metersNorth(98) }), still)).toBe(true);
+  });
+
+  it('never asks at speed, even right next to the target', () => {
+    const passing = [sample(16, 40, null), sample(8, 30, null), sample(0, 20, 45)];
+    expect(shouldPromptNow(check({ pos: metersNorth(20) }), passing)).toBe(false);
+  });
+
+  it('never asks without GPS samples', () => {
+    expect(shouldPromptNow(check({}), [])).toBe(false);
   });
 });

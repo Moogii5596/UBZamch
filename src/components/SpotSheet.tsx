@@ -1,4 +1,4 @@
-import { Check, Navigation } from './Icons';
+import { Navigation } from './Icons';
 import { DriversHeading } from './DriversHeading';
 import { ZONE_KIND_META, type ZonePin } from '../../shared/demandZones';
 import { FLIGHT_BUFFER_MIN, TRANSPORT_TYPE_LABEL, arrivalLabel, type HubPin } from '../../shared/transportHubs';
@@ -6,7 +6,7 @@ import { CONFIRMED_TEXT, SIGNAL_META, signalMinutesLeft, type LiveSignal, type R
 import type { SurgeState } from '../../shared/ubTime';
 import { ubClock } from '../../shared/venueRadar';
 import { distanceText } from '../lib/util';
-import { MetricRow, SheetClose, SheetGrabber, TONE_DOT, TONE_TEXT, sheetChip, sheetCls, sheetCta, sheetSecondary, type Tone } from './ui';
+import { MetricRow, SheetClose, SheetGrabber, TONE_DOT, TONE_TEXT, sheetChip, sheetCls, sheetCta, type Tone } from './ui';
 
 const metricOf = (state: SurgeState, minutes: number | null | undefined) =>
   state === 'peak' ? 'ОДОО' : state === 'surge' && typeof minutes === 'number' ? `${minutes} мин` : state === 'surge' ? 'Удахгүй' : 'Тайван';
@@ -28,8 +28,6 @@ export interface Spot {
   rowsTitle: string;
   rows: { key: string; main: string; sub: string }[];
   note: string | null;
-  /** Сүүлийн 30 минутын «Үнэн байна» тоо (нийт жолооч нарынх). */
-  confirmCount: number;
 }
 
 export function hubSpot(pin: HubPin, now: number): Spot {
@@ -54,7 +52,6 @@ export function hubSpot(pin: HubPin, now: number): Spot {
     rowsTitle: 'Ирэх цагийн хуваарь',
     rows: pin.upcoming.slice(0, 5).map((a) => ({ key: `${a.schedule.id}@${a.at}`, main: arrivalLabel(a, now), sub: a.schedule.label })),
     note: notes.length > 0 ? notes.join(' · ') : null,
-    confirmCount: pin.confirmCount ?? 0,
   };
 }
 
@@ -82,7 +79,6 @@ export function zoneSpot(pin: ZonePin): Spot {
         ? [{ key: 'all', main: pin.windowsText, sub: zone.daysNote }]
         : [],
     note: null,
-    confirmCount: pin.confirmCount ?? 0,
   };
 }
 
@@ -107,29 +103,25 @@ export function signalSpot(signal: LiveSignal, now: number): Spot {
     rows: [],
     note: signal.note,
     // Оруулсан жолооч өөрөө 1 гэж тоологдоно.
-    confirmCount: signal.confirmations,
   };
 }
 
 interface Props {
   spot: Spot;
   gps: [number, number] | null;
-  /** Энэ төхөөрөмж сүүлийн 30 минутад баталсан эсэх. */
-  voted: boolean;
   /** Тийшээ явж буй жолоочийн тоо (Үе шат 3); эрэлтийн цэг биш бол null — мөр харагдахгүй. */
   heading?: number | null;
   /** Сүүлийн татах алдсан — тоо хуучин байж болно. */
   headingStale?: boolean;
   /** «3 жолооч баталсан» / «Хүн байхгүй гэж 2 жолооч мэдээлсэн» (Үе шат 4, сүүлийн 30 мин). */
   confirmation?: string | null;
-  onConfirm: () => void;
   onClose: () => void;
   /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
   onNavigate: () => void;
 }
 
 /** Буудал / бүсийн карт — жолоочид хэрэгтэй зүйл л: юу болж байна, хэзээ, хэдэн хүн, яаж очих. */
-export function SpotSheet({ spot, gps, voted, heading = null, headingStale = false, confirmation = null, onConfirm, onClose, onNavigate }: Props) {
+export function SpotSheet({ spot, gps, heading = null, headingStale = false, confirmation = null, onClose, onNavigate }: Props) {
   const tone: Tone = spot.live ? 'live' : spot.state;
   return (
     <section role="dialog" aria-label={spot.name} className={sheetCls}>
@@ -177,12 +169,7 @@ export function SpotSheet({ spot, gps, voted, heading = null, headingStale = fal
         </div>
       )}
 
-      <div className="mt-5 grid grid-cols-[auto_1fr] gap-2.5">
-        <button type="button" onClick={onConfirm} disabled={voted} className={sheetSecondary}>
-          <Check size={18} strokeWidth={2} aria-hidden />
-          {voted ? 'Баталсан' : 'Үнэн байна'}
-          {spot.confirmCount > 0 ? ` (${spot.confirmCount})` : ''}
-        </button>
+      <div className="mt-5">
         <button type="button" onClick={onNavigate} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
           <Navigation size={18} strokeWidth={2} aria-hidden />
           Чиглэх
