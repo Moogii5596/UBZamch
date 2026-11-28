@@ -60,7 +60,7 @@ export function PinSheet({ pin, now, onClose, onConfirm }: Props) {
       >
         <Clock size={15} aria-hidden />
         {countdown ? countdown.text : timeAgo(pin.createdAt, now)}
-        {pin.source === 'user' && <span className="text-slate-500">· Жолоочийн мэдээлэл</span>}
+        {pin.source === 'user' && <span className="text-slate-400">· Жолоочийн мэдээлэл</span>}
       </p>
 
       <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
@@ -79,10 +79,11 @@ export function PinSheet({ pin, now, onClose, onConfirm }: Props) {
         <button
           type="button"
           onClick={() => openDirections(pin.lat, pin.lng)}
+          aria-label="Google Maps-аар чиглүүлэх"
           className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-taxi px-3 text-[15px] font-bold text-ink active:brightness-90"
         >
           <Navigation size={20} aria-hidden />
-          Google Maps-аар чиглэх
+          Чиглүүлэх
         </button>
       </div>
     </section>

@@ -1,4 +1,16 @@
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import { useEffect, type InputHTMLAttributes, type ReactNode } from 'react';
+
+/** Нээлттэй хуудас / цонхыг Escape товчоор хаана (гар, гадаад гартай таблет). */
+export function useEscape(onClose: () => void, active = true) {
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, active]);
+}
 
 export const btnPrimary =
   'flex min-h-14 items-center justify-center gap-2 rounded-2xl bg-taxi px-4 text-[15px] font-extrabold text-ink active:brightness-90 disabled:opacity-50';
@@ -75,5 +87,44 @@ export function Notice({ children, tone = 'calm' }: { children: ReactNode; tone?
     >
       {children}
     </p>
+  );
+}
+
+/** Хоосон / холбогдоогүй төлөв: дүрс, гарчиг, тайлбар, (байвал) үйлдэл. */
+export function EmptyState({
+  icon,
+  title,
+  text,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  text?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col items-center px-6 py-10 text-center">
+      <div className="grid h-16 w-16 place-items-center rounded-full bg-card text-slate-300" aria-hidden>
+        {icon}
+      </div>
+      <h2 className="mt-4 text-base font-bold text-white">{title}</h2>
+      {text && <p className="mt-1 max-w-xs text-sm leading-relaxed text-slate-400">{text}</p>}
+      {children && <div className="mt-4 w-full max-w-xs">{children}</div>}
+    </div>
+  );
+}
+
+/** Ачаалах үеийн араг яс — агуулгын хэлбэрийг урьдчилан харуулж, үсрэлтийг багасгана. */
+export function SkeletonList({ count = 3 }: { count?: number }) {
+  return (
+    <div className="space-y-3" role="status" aria-label="Ачаалж байна">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="skeleton rounded-2xl bg-card p-4">
+          <div className="h-3.5 w-1/3 rounded-full bg-line/70" />
+          <div className="mt-3 h-5 w-4/5 rounded-full bg-line/70" />
+          <div className="mt-3 h-3.5 w-1/2 rounded-full bg-line/50" />
+        </div>
+      ))}
+    </div>
   );
 }

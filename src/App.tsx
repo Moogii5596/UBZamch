@@ -434,6 +434,32 @@ export default function App() {
     mapRef.current?.flyTo(venue ? [venue.lat, venue.lng] : [event.lat, event.lng], 15);
   }
 
+  // Escape: нээлттэй доод хуудсыг хаана (цонх нээлттэй үед цонх өөрөө хаагдана).
+  const sheetOpen = Boolean(selectedId || selectedPickupId || selectedVenueId || selectedSpotId || selectedUtilityId);
+  useEffect(() => {
+    if (!sheetOpen || reportOpen || addSpotOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setSelectedId(null);
+      setSelectedPickupId(null);
+      setSelectedVenueId(null);
+      setSelectedSpotId(null);
+      setSelectedUtilityId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sheetOpen, reportOpen, addSpotOpen]);
+
+  // Идэвхтэй шүүлтүүр дэлгэцээс гадуур үлдвэл (жишээ нь хуваариас «Эвент» рүү үсрэхэд) мөрийг гүйлгэж харуулна.
+  const chipRowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = chipRowRef.current;
+    const chip = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !chip) return;
+    const target = chip.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
+    row.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+  }, [filter, tab]);
+
   const getMapCenter = (): [number, number] => {
     const c = mapRef.current?.getCenter();
     return c ? [c.lat, c.lng] : UB_CENTER;
@@ -531,7 +557,8 @@ export default function App() {
                 </div>
               )}
               <div
-                className="no-scrollbar pointer-events-auto mt-2 flex gap-2 overflow-x-auto px-4"
+                ref={chipRowRef}
+                className="no-scrollbar scroll-fade-x pointer-events-auto mt-2 flex gap-2 overflow-x-auto pl-4 pr-8"
                 role="tablist"
                 aria-label="Шүүлтүүр"
               >
@@ -563,7 +590,7 @@ export default function App() {
                           if (city.length > 1) mapRef.current?.fitBounds(city, { paddingTopLeft: [30, 200], paddingBottomRight: [30, 110] });
                         }
                       }}
-                      className={`h-12 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${
+                      className={`h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold shadow-md shadow-black/30 ${
                         active
                           ? 'border-taxi bg-taxi text-ink'
                           : 'border-line bg-card/95 text-slate-100 active:bg-card'
@@ -575,7 +602,7 @@ export default function App() {
                 })}
               </div>
               {filter === 'utility' && (
-                <div className="no-scrollbar pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto px-4" role="tablist" aria-label="Үйлчилгээний төрөл">
+                <div className="no-scrollbar scroll-fade-x pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto pl-4 pr-8" role="tablist" aria-label="Үйлчилгээний төрөл">
                   {(['all', ...SPOT_CATEGORIES] as const).map((c) => {
                     const active = utilSub === c;
                     return (
@@ -701,7 +728,7 @@ export default function App() {
         )}
 
         {tab !== 'map' && (
-          <div className="absolute inset-0 z-10 overflow-y-auto overscroll-contain bg-ink">
+          <div key={tab} className="tab-in absolute inset-0 z-10 overflow-y-auto overscroll-contain bg-ink">
             {tab === 'pickup' && <PickupTab onGoTab={setTab} />}
             {tab === 'chat' && <ChatTab onGoTab={setTab} />}
             {tab === 'schedule' && <ScheduleTab onShowOnMap={showEventOnMap} />}
@@ -712,7 +739,8 @@ export default function App() {
         {toast && (
           <div
             role="status"
-            className="pointer-events-none pt-safe absolute inset-x-4 top-3 z-30 whitespace-pre-line break-words rounded-2xl border border-line bg-slate-900 px-4 py-3 text-center text-sm font-semibold text-white shadow-xl"
+            key={toast}
+            className="toast-in pointer-events-none pt-safe absolute inset-x-4 top-3 z-30 whitespace-pre-line break-words rounded-2xl border border-line bg-slate-900/95 px-4 py-3 text-center text-sm font-semibold text-white shadow-xl backdrop-blur"
           >
             {toast}
           </div>

@@ -134,7 +134,7 @@ export function ProfileCard() {
             </button>
           )}
           {profile.driver_status === 'approved' && (
-            <p className="text-xs text-slate-500">Машины мэдээллээ өөрчилбөл дахин баталгаажуулалт шаардана.</p>
+            <p className="text-xs text-slate-400">Машины мэдээллээ өөрчилбөл дахин баталгаажуулалт шаардана.</p>
           )}
         </>
       )}

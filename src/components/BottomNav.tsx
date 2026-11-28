@@ -18,7 +18,7 @@ interface Props {
 
 export function BottomNav({ tab, onChange, pickupDot = false }: Props) {
   return (
-    <nav className="pb-safe shrink-0 border-t border-line/60 bg-ink" aria-label="Үндсэн цэс">
+    <nav className="pb-safe shrink-0 border-t border-line/60 bg-ink/95 backdrop-blur" aria-label="Үндсэн цэс">
       <div className="grid grid-cols-5">
         {TABS.map(({ key, label, Icon }) => {
           const active = tab === key;
@@ -28,14 +28,16 @@ export function BottomNav({ tab, onChange, pickupDot = false }: Props) {
               type="button"
               onClick={() => onChange(key)}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex h-16 flex-col items-center justify-center gap-1 px-1 text-center text-[11px] font-semibold leading-tight ${
-                active ? 'text-taxi' : 'text-slate-400 active:text-slate-200'
+              className={`relative flex h-16 flex-col items-center justify-center gap-0.5 px-1 text-center text-[11px] font-semibold leading-tight ${
+                active ? 'font-bold text-taxi' : 'text-slate-400 active:text-slate-200'
               }`}
             >
-              <span className="relative">
+              <span
+                className={`relative grid h-8 w-14 place-items-center rounded-full transition-colors ${active ? 'bg-taxi/15' : ''}`}
+              >
                 <Icon size={24} strokeWidth={active ? 2.5 : 2} aria-hidden />
                 {key === 'pickup' && pickupDot && (
-                  <span className="absolute -right-1.5 -top-1 h-2.5 w-2.5 rounded-full bg-hot ring-2 ring-ink" aria-label="Идэвхтэй дуудлага" />
+                  <span className="absolute right-2.5 top-0 h-2.5 w-2.5 rounded-full bg-hot ring-2 ring-ink" aria-label="Идэвхтэй дуудлага" />
                 )}
               </span>
               <span>{label}</span>

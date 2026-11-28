@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LocateFixed } from 'lucide-react';
+import { CarTaxiFront, LocateFixed } from 'lucide-react';
 import { useSocial } from '../lib/social-context';
 import { TIER_LABEL, type PickupScope, type Tier } from '../services/social';
 import { fmtMoney, getPosition, useNow } from '../lib/util';
@@ -8,7 +8,7 @@ import { AuthCard } from './AuthCard';
 import { PageHeader } from './Brand';
 import { PickupCard, TIER_STYLE } from './PickupCard';
 import { DISTRICTS } from './ReportModal';
-import { Field, Notice, Segmented, btnGhost, btnPrimary, cardCls } from './ui';
+import { EmptyState, Field, Notice, Segmented, SkeletonList, btnGhost, btnPrimary, cardCls } from './ui';
 
 type Mode = 'request' | 'drive';
 
@@ -192,9 +192,17 @@ export function PickupTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
         />
 
         {!enabled ? (
-          <Notice>Хүргэлтийн үйлчилгээ одоогоор холбогдоогүй байна.</Notice>
+          <EmptyState
+            icon={<CarTaxiFront size={30} />}
+            title="Хүргэлт одоогоор холбогдоогүй"
+            text="Үйлчилгээ холбогдмогц эндээс унаа дуудаж, дуудлага авах боломжтой болно. Радар, хуваарь хэвийн ажиллаж байна."
+          >
+            <button type="button" className={`${btnGhost} w-full`} onClick={() => onGoTab('map')}>
+              Радар руу буцах
+            </button>
+          </EmptyState>
         ) : !ready ? (
-          <p className="py-8 text-center text-slate-400">Ачаалж байна…</p>
+          <SkeletonList />
         ) : !profile ? (
           <AuthCard
             reason={
@@ -240,7 +248,7 @@ export function PickupTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
 
             <section className="space-y-2">
               <h2 className="text-base font-bold text-white">👥 Багийн дуудлага ({teamOpen.length})</h2>
-              {teamOpen.length === 0 && <p className="text-sm text-slate-400">Багаас нээлттэй дуудлага алга.</p>}
+              {teamOpen.length === 0 && <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-sm text-slate-400">Багаас нээлттэй дуудлага алга.</p>}
               {teamOpen.map((p) => (
                 <PickupCard key={p.id} pickup={p} now={now} />
               ))}
@@ -248,13 +256,13 @@ export function PickupTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
 
             <section className="space-y-2">
               <h2 className="text-base font-bold text-white">🌐 Нийтийн дуудлага ({publicOpen.length})</h2>
-              {publicOpen.length === 0 && <p className="text-sm text-slate-400">Одоогоор нээлттэй дуудлага алга.</p>}
+              {publicOpen.length === 0 && <p className="rounded-2xl border border-dashed border-line px-4 py-3 text-sm text-slate-400">Одоогоор нээлттэй дуудлага алга.</p>}
               {publicOpen.map((p) => (
                 <PickupCard key={p.id} pickup={p} now={now} />
               ))}
             </section>
 
-            <p className="px-2 text-center text-xs text-slate-500">
+            <p className="px-2 text-center text-xs text-slate-400">
               7К/10К дуудлагыг нэг дор ганцыг, 5К дуудлагыг нэг дор 3 хүртэлхийг авна.
             </p>
           </>

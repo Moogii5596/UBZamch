@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useEscape } from './ui';
 import { LocateFixed, MapPin, X } from 'lucide-react';
 import { NAME_MAX, NOTE_MAX, SPOT_CATEGORIES, SPOT_CATEGORY_META, type SpotCategory } from '../../shared/driverSpots';
 
@@ -16,6 +17,7 @@ export function AddSpotModal({ hasGps, onClose, onSubmit }: Props) {
   const [note, setNote] = useState('');
   const [is24h, setIs24h] = useState(true);
   const [busy, setBusy] = useState(false);
+  useEscape(onClose);
 
   function pick(c: SpotCategory) {
     // Нэрийг гараар өөрчлөөгүй бол төрлийн анхдагч нэрээр бөглөнө.
@@ -36,7 +38,7 @@ export function AddSpotModal({ hasGps, onClose, onSubmit }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label="24ц цэг нэмэх">
-      <button type="button" aria-label="Хаах" className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <button type="button" aria-label="Хаах" tabIndex={-1} className="backdrop-in absolute inset-0 bg-black/60 !transform-none" onClick={onClose} />
       <form onSubmit={submit} className="sheet-up pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-card">
         <div className="flex items-center gap-2 px-4 pb-1 pt-4">
           <div className="min-w-0 flex-1">
