@@ -119,7 +119,7 @@ describe('/api/sync-ticketmn', () => {
       '<link rel="modulepreload" href="https://cdna.germedia.uk/front_v3/x/assets/home-route-2.js">' +
       '<script src="https://www.googletagmanager.com/gtag/js?id=G-1"></script>';
     const indexJs = 'const Fe="https://tapi0.ticket.mn/";const a=q({baseUrl:`${Fe}`});const e={one:t=>`/event/${t}/`,pay:()=>"/payment/list/"};';
-    const homeJs = 'const h={list:()=>"/v1/client_event/"};';
+    const homeJs = 'const h={list:()=>"/v1/ub_event/"};';
     let apiCalls: { url: string; headers: Record<string, string> }[];
     let listBody: unknown;
     let bundlesBroken: boolean;
@@ -141,7 +141,7 @@ describe('/api/sync-ticketmn', () => {
         }
         if (url.startsWith('https://tapi0.ticket.mn/')) {
           apiCalls.push({ url, headers: init?.headers ?? {} });
-          if (url === 'https://tapi0.ticket.mn/v1/client_event/') return Response.json(listBody);
+          if (url === 'https://tapi0.ticket.mn/v1/ub_event/') return Response.json(listBody);
           if (url === 'https://tapi0.ticket.mn/event/3360/') {
             return Response.json({ id: 3360, name: 'Хурд — Live', place: 'UB Palace', start_date: '2026-12-05T19:00:00+08:00' });
           }
@@ -170,7 +170,7 @@ describe('/api/sync-ticketmn', () => {
         'ticketmn:3353:2026-11-28T13:00+08:00',
         'ticketmn:3360:2026-12-05T19:00+08:00',
       ]);
-      expect(String(sync.args.p_error)).toContain('JSON API: tapi0.ticket.mn/v1/client_event/');
+      expect(String(sync.args.p_error)).toContain('JSON API: tapi0.ticket.mn/v1/ub_event/');
       // Сайтын frontend шиг header-тэй, зөвхөн нийтийн endpoint руу.
       expect(apiCalls[0].headers).toMatchObject({ Origin: 'https://ticket.mn', Referer: 'https://ticket.mn/' });
       expect(apiCalls.some((c) => /payment/.test(c.url))).toBe(false);
@@ -217,7 +217,7 @@ describe('/api/sync-ticketmn', () => {
       expect(out.body.ok).toBe(false);
       expect(error).toContain('[API оношилгоо]');
       expect(error).toContain('baseUrl: tapi0.ticket.mn');
-      expect(error).toContain('/v1/client_event/');
+      expect(error).toContain('/v1/ub_event/');
       expect(error).toContain('keys:[count,results] items:1 rows:0 (no-dates:1)');
       expect(error).toContain('first: {"id":5,"name":"Огноогүй эвент"');
       expect(error.length).toBeLessThanOrEqual(2700);
@@ -277,18 +277,63 @@ describe('/api/sync-ticketmn', () => {
       expect(apiUrls.every((u) => /^https:\/\/(tapi0\.)?ticket\.mn\//.test(u))).toBe(true);
     });
 
-    it('prints the upgraded venue diagnostic when no endpoint returns a venue', async () => {
+    it('prints every high-signal probe when no endpoint returns a venue', async () => {
       venueBody = { id: 1, seatmap_type: 2, ready: true };
       const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
       const error = String(out.body.error);
       expect(out.body).toMatchObject({ ok: true, upserted: 2 });
       expect(error).toContain('Байршил шалгах (2/2)');
-      expect(error).toContain('[Байршлын схем — байршлын endpoint олдсонгүй]');
-      expect(error).toContain('lazy chunks(2): event-route-9.js(200)');
-      expect(error).toContain('/event/datx/${…}');
-      expect(error).toMatch(/GET tapi0\.ticket\.mn\/v1\/event\/datx\/1\d{4}\/ \(date id\) → 200 keys:\[id,seatmap_type,ready\]/);
-      expect(error).toContain('first: {"id":1,"seatmap_type":2,"ready":true}');
-      expect(error.length).toBeLessThanOrEqual(2800);
+      expect(error).toContain('[Байршлын схем — high-signal endpoint-ууд] жишээ эвент id=3369, eventdate id=13369');
+      // Жагсаалтын болон per-event / per-date оролдлого бүр нэг мөр, таслалгүй.
+      expect(error).toContain('GET ticket.mn/v1/ub_event/ → 404');
+      expect(error).toContain('GET tapi0.ticket.mn/meta/eventdates/ → 404');
+      expect(error).toContain('GET tapi0.ticket.mn/v1/event/datx/13369/ (date id) → 200 | id,seatmap_type,ready | {"id":1,"seatmap_type":2,"ready":true}');
+      expect(error).toContain('GET ticket.mn/v1/edtd/13369/ (date id) → 404');
+      expect(error).toContain('GET tapi0.ticket.mn/event/ula/3369/ (event id) → 404');
+      expect(error).toContain('url/query');
+      // Хуучин оношилгооны давталт байхгүй, /v1/v1/ хэзээ ч үүсэхгүй.
+      expect(error).not.toContain('paths(');
+      expect(error).not.toContain('lazy chunks');
+      expect(apiUrls.some((u) => /\/v\d\/v\d\//.test(u))).toBe(false);
+      expect(error.length).toBeLessThanOrEqual(4000);
+    });
+
+    it('resolves a hall id through api/halls/{id}/', async () => {
+      venueBody = { id: 1, hall: 12, ready: true };
+      const original = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
+        if (String(input) === 'https://ticket.mn/api/halls/12/') return Response.json({ id: 12, name: 'МУБИС 9 БАЙР', lat: 47.9212, lng: 106.9261 });
+        return original(input, init);
+      });
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      const events = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!.args.p_events as Record<string, unknown>[];
+      expect(events).toHaveLength(2);
+      for (const e of events) expect(e).toMatchObject({ venue: 'МУБИС', lat: 47.9212, lng: 106.9261, needs_review: false });
+      expect(String(out.body.error)).toContain('→ ticket.mn/api/halls/{id}/');
+    });
+
+    it('prefers a public list endpoint that already carries events with venues', async () => {
+      const original = globalThis.fetch;
+      let detailCalls = 0;
+      vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
+        const url = String(input);
+        if (url === 'https://tapi0.ticket.mn/v1/ub_event/') {
+          return Response.json([
+            { id: 3369, name: 'АМЬТНЫ ФЕРМ', duration: 2, duration_by: 'цаг', hall_name: 'Улсын драмын эрдмийн театр', eventdates: [{ id: 501, date: '2026-11-28T19:00:00+08:00' }] },
+            { id: 3353, name: 'Барилдаан', duration: 8, duration_by: 'цаг', palace: 'Монгол бөхийн өргөө', eventdates: [{ id: 502, date: '2026-11-28T13:00:00+08:00' }] },
+          ]);
+        }
+        if (/\/(?:event|date|datx|edtd|ula|halls)\/\d+\/$/.test(url)) detailCalls++;
+        return original(input, init);
+      });
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      expect(out.body).toMatchObject({ ok: true, upserted: 2 });
+      const events = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!.args.p_events as { venue: string; needs_review: boolean; duration_minutes: number }[];
+      expect(events.map((e) => e.venue).sort()).toEqual(['Монгол бөхийн өргөө', 'Улсын драмын эрдмийн театр']);
+      expect(events.every((e) => !e.needs_review)).toBe(true);
+      expect(String(out.body.error)).toContain('JSON API: tapi0.ticket.mn/v1/ub_event/');
+      // Жагсаалт хангалттай тул эвент тус бүрийн дуудлага хийгээгүй.
+      expect(detailCalls).toBe(0);
     });
   });
 

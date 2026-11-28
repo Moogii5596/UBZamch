@@ -16,19 +16,25 @@ import {
   FALLBACK_PATHS,
   applyVenueHint,
   buildDetailTemplates,
+  buildHighSignalList,
   buildListCandidates,
+  buildRefTemplates,
   buildSecondaryTemplates,
+  buildVenueAttempts,
   collectStarts,
   collectVenueHints,
   compactSample,
   extractApiPaths,
   extractBaseUrls,
   extractChunkRefs,
+  extractRtkStrings,
   extractSitemapEventIds,
   findEventArray,
   findEventObject,
+  findVenueRef,
   firstVenueHint,
   formatApiDiagnostic,
+  formatVenueProbeDiagnostic,
   hasVenue,
   isAssetHost,
   isTicketHost,
@@ -36,7 +42,7 @@ import {
   rankChunks,
   sessionIds,
   templateUrl,
-  venueSchemaSnippet,
+  venueObjectHint,
   withFallbackBases,
   type ApiPath,
   type Probe,
@@ -53,7 +59,7 @@ const BUNDLE_CAP = 2 * 1024 * 1024;
 const MAX_BUNDLES = 5;
 const MAX_LIST_PROBES = 18;
 const MAX_LAZY_CHUNKS = 4;
-const MAX_VENUE_PROBES = 14;
+const MAX_VENUE_PROBES = 28;
 /** Нийт ажиллах хугацааны хязгаар (Vercel maxDuration 60с-ээс доогуур). */
 const TIME_BUDGET_MS = 45_000;
 
@@ -311,10 +317,12 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   };
 
   // 4) Жагсаалтын endpoint-ууд: эвент + (байвал) байршлыг нэг дор авна.
-  const candidates = buildListCandidates(bases, paths, MAX_LIST_PROBES);
-  await pool(candidates, CONCURRENCY, async (url) => {
+  //    Оношилгоогоор илэрсэн high-signal endpoint-ууд түрүүнд, дараа нь bundle-аас олдсон бусад нь.
+  const highList = buildHighSignalList();
+  const candidates = [...new Set([...highList, ...buildListCandidates(bases, paths, MAX_LIST_PROBES)])].slice(0, highList.length + 10);
+  await pool(candidates, CONCURRENCY + 1, async (url) => {
     if (timeLeft() < 22_000) return;
-    const r = await fetchJson(url);
+    const r = await fetchJson(url, 6500);
     const probe: Probe = { url, status: r.status };
     probes.push(probe);
     if (r.json === undefined) return;
@@ -342,7 +350,9 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
 
   // 5) Дэлгэрэнгүй endpoint: огноогүй эвентүүд + (жагсаалтаас юу ч гараагүй бол) sitemap-ийн шинэ ID-ууд.
   const lacking = [...raw.entries()].filter(([, item]) => collectStarts(item).length === 0).map(([id]) => id);
-  const detailIds = [...new Set([...lacking, ...(raw.size === 0 ? sitemapIds : [])])].slice(0, MAX_EVENTS);
+  // Жагсаалт олон жилийн эвент агуулж болох тул шинэ (том ID) эвентүүдийг түрүүлнэ.
+  const newestFirst = (a: string, b: string) => (Number(b) || 0) - (Number(a) || 0);
+  const detailIds = [...new Set([...lacking.sort(newestFirst), ...(raw.size === 0 ? sitemapIds : [])])].slice(0, MAX_EVENTS);
   let mainTemplate: string | null = null;
   if (detailIds.length > 0 && timeLeft() > 18_000) {
     for (const tpl of buildDetailTemplates(bases, paths)) {
@@ -392,55 +402,86 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   };
   applyHints();
 
-  // 6b) Үлдсэнд нь: хоёрдогч endpoint (`/event/date/{id}/`, `…?event={id}` гэх мэт)-ийг эвентийн
-  //     болон үзвэрийн өдрийн ID-аар туршиж, байршил буцаадгийг нь бүх эвентэд хэрэглэнэ.
+  // 6b) Үлдсэнд нь: per-event / per-date endpoint-ууд. High-signal загварууд (`/v1/event/date/`,
+  //     `/v1/event/datx/`, `/v1/edtd/`, `/event/ula/`) түрүүнд, дараа нь bundle-аас олдсон бусад нь.
+  //     Хариу нь зөвхөн байршлын ID (`hall: 12`) агуулвал `api/halls/{id}/`-аар нэрийг нь авна.
   const venueProbes: Probe[] = [];
-  const secondary = buildSecondaryTemplates(bases, paths, mainTemplate);
-  let unresolvedIds = [...raw.entries()].filter(([, item]) => !hasVenue(item)).map(([id]) => id);
-  if (unresolvedIds.length > 0 && secondary.length > 0 && timeLeft() > 12_000) {
-    const sampleId = unresolvedIds[0];
-    const sampleDate = sessionIds(raw.get(sampleId)!)[0] ?? null;
-    let working: { tpl: string; by: 'event' | 'date' } | null = null;
-    const attempts = secondary.flatMap((tpl) => [
-      { tpl, by: 'event' as const, id: sampleId },
-      ...(sampleDate ? [{ tpl, by: 'date' as const, id: sampleDate }] : []),
-    ]);
-    for (const a of attempts.slice(0, MAX_VENUE_PROBES)) {
-      if (timeLeft() < 10_000) break;
-      const url = templateUrl(a.tpl, a.id);
-      const r = await fetchJson(url, 7000);
-      const hint = r.json === undefined ? null : firstVenueHint(r.json);
-      const first = Array.isArray(r.json) ? r.json[0] : r.json;
-      venueProbes.push({
-        url: `${url} (${a.by} id)`,
-        status: r.status,
-        keys: r.json === undefined ? undefined : Array.isArray(r.json) ? ['(array)'] : typeof r.json === 'object' && r.json ? Object.keys(r.json) : [typeof r.json],
-        venues: hint ? 1 : 0,
-        sample: r.json === undefined ? undefined : compactSample(first, 300),
-      });
-      if (r.json !== undefined) collectVenueHints(r.json, venueHints);
+  const refTemplates = buildRefTemplates(paths);
+  const refCache = new Map<string, VenueHint | null>();
+  const ref = { working: null as string | null };
+  const lookupRef = async (refId: string): Promise<VenueHint | null> => {
+    if (refCache.has(refId)) return refCache.get(refId)!;
+    let hint: VenueHint | null = null;
+    for (const tpl of ref.working ? [ref.working] : refTemplates) {
+      if (timeLeft() < 5_000) break;
+      const r = await fetchJson(templateUrl(tpl, refId), 6000);
+      if (!ref.working) {
+        venueProbes.push({
+          url: `${templateUrl(tpl, refId)} (hall id)`,
+          status: r.status,
+          keys: r.json && typeof r.json === 'object' ? Object.keys(r.json) : undefined,
+          sample: r.json === undefined ? undefined : compactSample(r.json, 220),
+        });
+      }
+      hint = r.json === undefined ? null : venueObjectHint(r.json);
       if (hint) {
-        out.fetched++;
-        applyVenueHint(raw.get(sampleId)!, hint);
-        working = { tpl: a.tpl, by: a.by };
+        ref.working = tpl;
         break;
       }
     }
-    if (working) {
-      const w = working;
-      await pool(unresolvedIds.slice(1, MAX_EVENTS), CONCURRENCY + 1, async (id) => {
+    refCache.set(refId, hint);
+    return hint;
+  };
+  const venueFrom = async (json: unknown): Promise<VenueHint | null> => {
+    const direct = firstVenueHint(json);
+    if (direct) return direct;
+    const refId = findVenueRef(json);
+    return refId ? lookupRef(refId) : null;
+  };
+
+  let unresolvedIds = [...raw.entries()].filter(([, item]) => !hasVenue(item)).map(([id]) => id);
+  if (unresolvedIds.length > 0 && timeLeft() > 12_000) {
+    const sampleId = unresolvedIds[0];
+    const sampleDate = sessionIds(raw.get(sampleId)!)[0] ?? null;
+    const attempts = buildVenueAttempts(sampleId, sampleDate, buildSecondaryTemplates(bases, paths, mainTemplate)).slice(0, MAX_VENUE_PROBES);
+    // Зэрэг туршиж, дарааллаар нь эхний амжилттайг сонгоно.
+    const results = await pool(attempts, CONCURRENCY + 1, async (a) => {
+      if (timeLeft() < 9_000) return null;
+      const r = await fetchJson(a.url, 6500);
+      const first = Array.isArray(r.json) ? r.json[0] : r.json;
+      if (r.json !== undefined) collectVenueHints(r.json, venueHints);
+      const hint = r.json === undefined ? null : await venueFrom(r.json);
+      return {
+        attempt: a,
+        hint,
+        probe: {
+          url: `${a.url} (${a.by} id)`,
+          status: r.status,
+          keys: r.json === undefined ? undefined : Array.isArray(r.json) ? ['(array)'] : typeof r.json === 'object' && r.json ? Object.keys(r.json) : [typeof r.json],
+          venues: hint ? 1 : 0,
+          sample: r.json === undefined ? undefined : compactSample(first, 220),
+        } satisfies Probe,
+      };
+    });
+    for (const r of results) if (r) venueProbes.push(r.probe);
+    const hit = results.find((r) => r?.hint);
+    if (hit?.hint) {
+      const w = hit.attempt;
+      out.fetched++;
+      applyVenueHint(raw.get(sampleId)!, hit.hint);
+      await pool(unresolvedIds.slice(1, MAX_EVENTS + 20), CONCURRENCY + 1, async (id) => {
         if (timeLeft() < 5_000) return;
         const item = raw.get(id)!;
         const key = w.by === 'event' ? id : sessionIds(item)[0];
         if (!key) return;
-        const r = await fetchJson(templateUrl(w.tpl, key), 7000);
+        const r = await fetchJson(templateUrl(w.tpl, key), 6500);
         if (r.json === undefined) return;
         out.fetched++;
-        const hint = firstVenueHint(r.json);
+        const hint = await venueFrom(r.json);
         if (hint) applyVenueHint(item, hint);
       });
       const shown = /[?&][A-Za-z0-9_]+=$/.test(w.tpl) ? `${w.tpl}{${w.by}_id}` : `${w.tpl.replace(/\/+$/, '')}/{${w.by}_id}/`;
-      out.notes.push(`Байршлын endpoint: ${shown.replace(/^https?:\/\//, '')}`);
+      out.notes.push(`Байршлын endpoint: ${shown.replace(/^https?:\/\//, '')}${ref.working ? ` → ${ref.working.replace(/^https?:\/\//, '')}{id}/` : ''}`);
     }
     applyHints();
     unresolvedIds = [...raw.entries()].filter(([, item]) => !hasVenue(item)).map(([id]) => id);
@@ -465,25 +506,19 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     const review = out.rows.filter((r) => r.needs_review);
     if (review.length) {
       out.notes.push(`Байршил шалгах (${review.length}/${out.rows.length}): ${[...new Set(review.map((r) => r.venue))].slice(0, 8).join(', ')}`);
-      // Байршлын endpoint олдоогүй: chunk-ууд, бүх зам, туршсан endpoint бүрийн хариуг харуулна.
-      const listWithKeys = probes.filter((p) => p.keys && !(p.rows ?? 0)).slice(0, 6).map((p) => ({ ...p, sample: p.sample?.slice(0, 300) }));
-      out.diagnostic = formatApiDiagnostic(
-        {
-          title: '[Байршлын схем — байршлын endpoint олдсонгүй]',
-          extra: [
-            `lazy chunks(${chunkRefs.length}): ${lazy.map((b) => `${b.url.split('/').pop()}(${b.status})`).join(', ') || 'олдсонгүй'}`,
-            `бусад chunk: ${rankChunks(chunkRefs).slice(MAX_LAZY_CHUNKS, MAX_LAZY_CHUNKS + 14).map((u) => u.split('/').pop()).join(', ') || '—'}`,
-            unresolvedSample ? `эвент: ${venueSchemaSnippet(unresolvedSample, 420).replace(/\n/g, ' | ')}` : '',
-          ].filter(Boolean).join('\n'),
-          bases: bases.map((b) => (foundBases.includes(b) ? b : `${b} (fallback)`)),
-          paths: allPaths,
-          scripts: scriptNote,
-          sitemap: sitemapNote,
-          probes: [...venueProbes, ...listWithKeys],
-          sampleSize: 300,
-        },
-        2500,
-      );
+      // Аль ч endpoint байршил буцаагаагүй (эсвэл зарим нь л буцаасан): high-signal оролдлого бүрийг
+      // таслалгүй, мөн event-*/home-shared-* chunk доторх RTK `url:` / `query:` мөрүүдийг харуулна.
+      const highSet = new Set(highList);
+      const rtkSource = [...bundles, ...lazy].filter((b) => /\/(?:event|eventdate|home-shared)[-.]/i.test(b.url)).map((b) => b.text).join('\n');
+      const sampleNote = unresolvedSample ? `жишээ эвент id=${String(unresolvedSample.id ?? '?')}, eventdate id=${sessionIds(unresolvedSample)[0] ?? '?'}` : '';
+      out.diagnostic = formatVenueProbeDiagnostic({
+        header: `[Байршлын схем — high-signal endpoint-ууд] ${sampleNote}`,
+        rtk: extractRtkStrings(rtkSource),
+        probes: [
+          ...probes.filter((p) => highSet.has(p.url)).map((p) => ({ ...p, items: p.items, sample: p.sample })),
+          ...venueProbes,
+        ],
+      });
     }
   } else {
     out.fatal = 'ticket.mn SPA: JSON API-аас удахгүй болох эвент задалж чадсангүй';
