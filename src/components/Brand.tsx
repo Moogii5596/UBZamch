@@ -1,3 +1,4 @@
+import type React from 'react';
 export function DemoBadge({ onClick }: { onClick?: () => void }) {
   if (onClick) {
     return (
@@ -40,8 +41,11 @@ export function Brand({
   live = false,
   liveLabel,
   onDemoClick,
+  right,
 }: {
   compact?: boolean;
+  /** Баруун талд, шууд / демо badge-ийн өмнө харагдах зүйл (цаг агаарын badge). Байвал уриа үг нуугдана. */
+  right?: React.ReactNode;
   /** Өгвөл «Демо дата» badge товч болж, яагаад демо байгааг харуулна. */
   onDemoClick?: () => void;
   demo?: boolean;
@@ -49,13 +53,18 @@ export function Brand({
   liveLabel?: string;
 }) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className={`font-extrabold tracking-tight ${compact ? 'text-xl' : 'text-2xl'}`}>
         <span className="text-taxi">UB</span>
         <span className="text-white">Zamch</span>
       </span>
-      <span className="text-xs font-medium text-slate-400">Дуудлага руу хөтөлнө</span>
-      {(live || demo) && <span className="ml-auto">{live ? <LiveBadge label={liveLabel} /> : <DemoBadge onClick={onDemoClick} />}</span>}
+      {!right && <span className="text-xs font-medium text-slate-400">Дуудлага руу хөтөлнө</span>}
+      {(live || demo || right) && (
+        <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
+          {right}
+          {live ? <LiveBadge label={liveLabel} /> : demo ? <DemoBadge onClick={onDemoClick} /> : null}
+        </span>
+      )}
     </div>
   );
 }

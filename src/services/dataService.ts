@@ -16,6 +16,8 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
+import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
+import type { UbWeather } from '../../shared/weather';
 
 const MIN = 60_000;
 const KEYS = {
@@ -611,6 +613,43 @@ export async function getEvents(): Promise<UBEvent[]> {
   return buildEvents()
     .filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW)
     .sort((a, b) => a.endsAt - b.endsAt);
+}
+
+// ---------- Тээврийн зангилаа, цаг агаар ----------
+
+/**
+ * Тээврийн зангилааны идэвхтэй хуваарь (вокзал, автобусны буудал, нисэх буудал).
+ * Supabase холбогдоогүй / хүрэхгүй бол анхдагч тооцоолсон хуваарийг буцаана.
+ */
+export async function getTransportSchedules(): Promise<TransportSchedule[]> {
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('ubzamch_transport_schedules')
+      .select('id, hub_id, transport_type, label, start_time, end_time, days_of_week, crowd_estimate, demand_level, is_estimated, is_active, notes')
+      .eq('is_active', true)
+      .limit(300);
+    if (!error && data) {
+      return (data as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null);
+    }
+  }
+  return DEFAULT_TRANSPORT_SCHEDULES;
+}
+
+/** /api/weather-ээс УБ-ын одоогийн цаг агаар. Хүрэхгүй бол null (апп цаг агааргүйгээр ажиллана). */
+export async function getWeather(): Promise<UbWeather | null> {
+  try {
+    const res = await fetch('/api/weather', { headers: { accept: 'application/json' } });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { ok?: boolean; tempC?: unknown; weatherCode?: unknown; observedAt?: unknown };
+    if (!body.ok || typeof body.tempC !== 'number' || !Number.isFinite(body.tempC)) return null;
+    return {
+      tempC: body.tempC,
+      weatherCode: typeof body.weatherCode === 'number' ? body.weatherCode : null,
+      observedAt: typeof body.observedAt === 'string' ? body.observedAt : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Чингис хаан ОУНБ-д буух нислэгүүд (жишээ хуваарь). */

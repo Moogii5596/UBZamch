@@ -5,6 +5,7 @@ import type { Pin } from '../types';
 import { TIER_LABEL, type Pickup } from '../services/social';
 import type { VenueCategory } from '../../shared/venues';
 import type { VenuePin } from '../../shared/venueRadar';
+import type { SurgeState } from '../../shared/ubTime';
 import { CATEGORY_META, UB_CENTER } from '../lib/util';
 
 const iconCache = new Map<string, L.DivIcon>();
@@ -86,6 +87,39 @@ function venueIcon(v: VenuePin, mode: VenueMode, selected: boolean): L.DivIcon {
   return icon;
 }
 
+/** Буудал / давтагддаг бүсийн цэг (venue-тэй ижил харагдац: тайван, улбар шар, ногоон). */
+export interface MapSpot {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  glyph: string;
+  state: SurgeState;
+  /** Идэвхтэй үед цэгийн доорх богино бичвэр: «Оргил», «12 мин». */
+  label: string;
+  /** «Бүгд»-д тайван цэгийг бүдгэрүүлнэ. */
+  dim: boolean;
+}
+
+function spotIcon(s: MapSpot, selected: boolean): L.DivIcon {
+  const label = s.state === 'idle' ? '' : s.label;
+  const dim = s.state === 'idle' && s.dim;
+  const key = `spot|${s.glyph}|${s.state}|${label}|${dim}|${selected}`;
+  let icon = iconCache.get(key);
+  if (!icon) {
+    const size = s.state === 'peak' ? 42 : s.state === 'surge' ? 38 : dim ? 24 : 30;
+    const cls = ['ubz-venue', `ubz-venue-${s.state}`, dim ? 'ubz-venue-dim' : '', selected ? 'ubz-sel' : ''].filter(Boolean).join(' ');
+    icon = L.divIcon({
+      className: '',
+      html: `<div class="${cls}" style="width:${size}px;height:${size}px"><span>${s.glyph}</span>${label ? `<b>${label}</b>` : ''}</div>`,
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2],
+    });
+    iconCache.set(key, icon);
+  }
+  return icon;
+}
+
 const VENUE_Z: Record<VenuePin['state'], number> = { peak: 1400, surge: 1300, idle: -400 };
 const VENUE_RING: Record<VenuePin['state'], { color: string; radius: number } | null> = {
   peak: { color: '#10B981', radius: 380 },
@@ -117,6 +151,9 @@ interface Props {
   venueMode: VenueMode;
   selectedVenueId: string | null;
   onSelectVenue: (id: string) => void;
+  spots: MapSpot[];
+  selectedSpotId: string | null;
+  onSelectSpot: (id: string) => void;
   pickups: Pickup[];
   selectedId: string | null;
   selectedPickupId: string | null;
@@ -132,6 +169,9 @@ export function MapView({
   venueMode,
   selectedVenueId,
   onSelectVenue,
+  spots,
+  selectedSpotId,
+  onSelectSpot,
   pickups,
   selectedId,
   selectedPickupId,
@@ -196,6 +236,28 @@ export function MapView({
             </Fragment>
           );
         })}
+      {spots.map((s) => {
+        const ring = VENUE_RING[s.state];
+        return (
+          <Fragment key={s.id}>
+            {ring && (
+              <Circle
+                center={[s.lat, s.lng]}
+                radius={ring.radius}
+                interactive={false}
+                pathOptions={{ color: ring.color, weight: 1, opacity: 0.6, fillColor: ring.color, fillOpacity: 0.14 }}
+              />
+            )}
+            <Marker
+              position={[s.lat, s.lng]}
+              icon={spotIcon(s, s.id === selectedSpotId)}
+              zIndexOffset={s.id === selectedSpotId ? 1600 : VENUE_Z[s.state] + 50}
+              title={s.name}
+              eventHandlers={{ click: () => onSelectSpot(s.id) }}
+            />
+          </Fragment>
+        );
+      })}
       {pickups.map((p) => (
         <Marker
           key={p.id}

@@ -31,6 +31,7 @@ export const UB_CENTER_FALLBACK = { lat: 47.9188, lng: 106.9176 };
 export const VENUES: Venue[] = [
   { name: 'Монгол бөхийн өргөө', shortName: 'Бөхийн өргөө', category: 'arena', aliases: ['монгол бөхийн өргөө', 'бөхийн өргөө', 'buhiin urguu', 'wrestling palace'], lat: 47.9177, lng: 106.9422, crowd: 2500 },
   { name: 'AIC Steppe Arena', shortName: 'Steppe Arena', category: 'arena', aliases: ['aic steppe arena', 'steppe arena', 'степпе арена', 'стэпп арена', 'мөсөн өргөө'], lat: 47.8617, lng: 106.7989, crowd: 2600 },
+  { name: 'Спортын төв ордон', shortName: 'Спорт ордон', category: 'arena', aliases: ['спортын төв ордон', 'спортын ордон', 'central sports palace', 'sports central palace'], lat: 47.9206, lng: 106.9204, crowd: 2500 },
   { name: 'UG Arena', shortName: 'UG Arena', category: 'arena', aliases: ['ug arena', 'юу жи арена', 'юүжи арена', 'ug арена'], lat: 47.9096, lng: 106.8835, crowd: 3000 },
   { name: 'UB Palace', shortName: 'UB Palace', category: 'hall', aliases: ['ub palace', 'юу би палас', 'юби палас', 'ub палас'], lat: 47.9154, lng: 106.8669, crowd: 2000 },
   { name: 'Соёлын төв өргөө', shortName: 'СТӨ', category: 'hall', aliases: ['соёлын төв өргөө', 'стө'], lat: 47.9192, lng: 106.9195, crowd: 1300 },

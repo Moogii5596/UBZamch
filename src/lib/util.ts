@@ -24,8 +24,9 @@ export const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: 'Бүгд' },
   { key: 'hot', label: '🔥 Дуудлага их' },
   { key: 'event', label: '🎤 Эвент' },
-  { key: 'traffic', label: '🚦 Түгжрэл' },
-  { key: 'late', label: '☕ 24ц / 00' },
+  { key: 'hub', label: '🚉 Буудал' },
+  { key: 'night_market', label: '🌙 Шөнө/Зах' },
+  { key: 'medical', label: '🏥 Эмнэлэг' },
 ];
 
 export function directionsUrl(lat: number, lng: number): string {

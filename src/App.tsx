@@ -7,6 +7,8 @@ import {
   addReport,
   confirmPin,
   getEvents,
+  getTransportSchedules,
+  getWeather,
   getLiveError,
   getPins,
   isLive,
@@ -16,7 +18,7 @@ import {
 import { FILTERS, UB_CENTER, demandInsight, getPosition, useNow } from './lib/util';
 import { Brand } from './components/Brand';
 import { BottomNav } from './components/BottomNav';
-import { MapView } from './components/MapView';
+import { MapView, type MapSpot } from './components/MapView';
 import { PinSheet } from './components/PinSheet';
 import { ReportModal } from './components/ReportModal';
 import { ShiftTab } from './components/ShiftTab';
@@ -27,6 +29,10 @@ import { ScheduleTab } from './components/ScheduleTab';
 import { useSocial } from './lib/social-context';
 import { VenueSheet } from './components/VenueSheet';
 import { buildVenuePins } from '../shared/venueRadar';
+import { ZONE_KIND_META, buildZonePins, reconcileWithVenues, zonePinsForFilter } from '../shared/demandZones';
+import { buildHubPins, type TransportSchedule } from '../shared/transportHubs';
+import { weatherBadge, type UbWeather } from '../shared/weather';
+import { SpotSheet, hubSpot, zoneSpot } from './components/SpotSheet';
 
 const INSIGHT_TONE = {
   hot: 'border-hot/50 text-hot',
@@ -47,6 +53,9 @@ export default function App() {
   const [selectedPickupId, setSelectedPickupId] = useState<string | null>(null);
   const [events, setEvents] = useState<UBEvent[]>([]);
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
+  const [schedules, setSchedules] = useState<TransportSchedule[]>([]);
+  const [weather, setWeather] = useState<UbWeather | null>(null);
+  const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
@@ -69,12 +78,29 @@ export default function App() {
     };
   }, [reload]);
 
+  // Тээврийн хуваарь, цаг агаар ховор өөрчлөгддөг — 15 минут тутам (цаг агаарыг CDN мөн 15 минут хадгална).
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const [nextSchedules, nextWeather] = await Promise.all([getTransportSchedules(), getWeather()]);
+      if (!alive) return;
+      setSchedules(nextSchedules);
+      setWeather(nextWeather);
+    };
+    void load();
+    const id = window.setInterval(load, 15 * 60_000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, []);
+
   const onMapReady = useCallback((map: L.Map | null) => {
     mapRef.current = map;
   }, []);
 
   const visiblePins = useMemo(
-    () => (filter === 'all' ? pins : pins.filter((p) => p.category === filter)),
+    () => (filter === 'all' ? pins : filter === 'hot' || filter === 'event' ? pins.filter((p) => p.category === filter) : []),
     [pins, filter],
   );
   const selected = pins.find((p) => p.id === selectedId) ?? null;
@@ -103,7 +129,65 @@ export default function App() {
   const venueMode = filter === 'event' ? 'full' : filter === 'all' ? 'subtle' : 'hidden';
   const selectedVenue = venuePins.find((v) => v.id === selectedVenueId) ?? null;
 
+  // Буудал (вокзал, автобусны буудал, нисэх буудал) ба давтагддаг эрэлтийн бүсүүд.
+  const hubPins = useMemo(() => buildHubPins(schedules, now), [schedules, now]);
+  const zonePins = useMemo(() => buildZonePins(now, weather), [now, weather]);
+  // «Бүгд»-д бүсүүд зөвхөн идэвхтэй үедээ; лавлахын газартай давхцвал нэг л цэг үлдэнэ.
+  const { zones: shownZones, venues: shownVenues } = useMemo(
+    () => reconcileWithVenues(zonePinsForFilter(zonePins, filter), venuePins, venueMode !== 'hidden'),
+    [zonePins, venuePins, filter, venueMode],
+  );
+  const spots = useMemo<MapSpot[]>(() => {
+    const out: MapSpot[] = [];
+    if (filter === 'all' || filter === 'hub') {
+      for (const h of hubPins) {
+        const flight = h.active?.schedule.transportType === 'flight';
+        out.push({
+          id: h.id,
+          name: h.hub.name,
+          lat: h.hub.lat,
+          lng: h.hub.lng,
+          glyph: h.hub.emoji,
+          state: h.state,
+          label: h.state === 'peak' ? (flight ? 'Гарч байна' : 'Бууж байна') : `${h.active?.status.minutesToPeak ?? ''} мин`,
+          dim: filter === 'all',
+        });
+      }
+    }
+    for (const z of shownZones) {
+      out.push({
+        id: z.id,
+        name: z.zone.name,
+        lat: z.lat,
+        lng: z.lng,
+        glyph: ZONE_KIND_META[z.zone.kind].emoji,
+        state: z.state,
+        label: z.state === 'peak' ? 'Оргил' : `${z.minutesToStart ?? ''} мин`,
+        dim: false,
+      });
+    }
+    return out;
+  }, [hubPins, shownZones, filter]);
+  const selectedSpot = useMemo(() => {
+    if (!selectedSpotId) return null;
+    const hub = hubPins.find((h) => h.id === selectedSpotId);
+    if (hub) return hubSpot(hub, now);
+    const zone = zonePins.find((z) => z.id === selectedSpotId);
+    return zone ? zoneSpot(zone) : null;
+  }, [selectedSpotId, hubPins, zonePins, now]);
+  const badge = weatherBadge(weather);
+
+  function selectSpot(id: string) {
+    setSelectedId(null);
+    setSelectedPickupId(null);
+    setSelectedVenueId(null);
+    setSelectedSpotId(id);
+    const s = spots.find((x) => x.id === id);
+    if (s) mapRef.current?.panTo([s.lat, s.lng]);
+  }
+
   function selectVenue(id: string) {
+    setSelectedSpotId(null);
     setSelectedId(null);
     setSelectedPickupId(null);
     setSelectedVenueId(id);
@@ -113,6 +197,7 @@ export default function App() {
   const insight = demandInsight(new Date(now));
 
   function selectPickup(id: string) {
+    setSelectedSpotId(null);
     setSelectedId(null);
     setSelectedVenueId(null);
     setSelectedPickupId(id);
@@ -121,6 +206,7 @@ export default function App() {
   }
 
   function selectPin(id: string) {
+    setSelectedSpotId(null);
     setSelectedPickupId(null);
     setSelectedVenueId(null);
     setSelectedId(id);
@@ -168,6 +254,7 @@ export default function App() {
       await reload();
       setReportOpen(false);
       setFilter('all');
+      setSelectedSpotId(null);
       setSelectedId(pin.id);
       mapRef.current?.flyTo([pin.lat, pin.lng], 15);
       setToast('Мэдээлэл нэмэгдлээ. Баярлалаа!');
@@ -185,6 +272,7 @@ export default function App() {
     setFilter('event');
     setSelectedPickupId(null);
     setSelectedId(null);
+    setSelectedSpotId(null);
     setSelectedVenueId(venue?.id ?? null);
     mapRef.current?.flyTo(venue ? [venue.lat, venue.lng] : [event.lat, event.lng], 15);
   }
@@ -201,7 +289,10 @@ export default function App() {
         <div className="absolute inset-0 z-0" aria-hidden={tab !== 'map'}>
           <MapView
             pins={visiblePins}
-            venues={venuePins}
+            venues={shownVenues}
+            spots={spots}
+            selectedSpotId={selectedSpotId}
+            onSelectSpot={selectSpot}
             venueMode={venueMode}
             selectedVenueId={selectedVenueId}
             onSelectVenue={selectVenue}
@@ -222,6 +313,18 @@ export default function App() {
                 <Brand
                   demo={!live}
                   live={live}
+                  right={
+                    badge && (
+                      <span
+                        title="Улаанбаатарын одоогийн цаг агаар (Open-Meteo)"
+                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                          badge.severe ? 'border-sky-300/60 bg-sky-400/15 text-sky-200' : 'border-line bg-card/80 text-slate-300'
+                        }`}
+                      >
+                        {badge.text}
+                      </span>
+                    )
+                  }
                   onDemoClick={() =>
                     setToast(`Шууд өгөгдөлд холбогдоогүй тул жишээ өгөгдөл харуулж байна.\n[${getLiveError() ?? 'шалтгаан тодорхойгүй'}]`)
                   }
@@ -257,6 +360,14 @@ export default function App() {
                         setSelectedId(null);
                         setSelectedPickupId(null);
                         setSelectedVenueId(null);
+                        setSelectedSpotId(null);
+                        // Нисэх буудал хотоос 30 км өмнө — «Буудал»-д бүх зангилааг багтааж харуулна.
+                        if (f.key === 'hub' && hubPins.length > 1) {
+                          mapRef.current?.fitBounds(
+                            hubPins.map((h) => [h.hub.lat, h.hub.lng] as [number, number]),
+                            { paddingTopLeft: [30, 190], paddingBottomRight: [30, 110] },
+                          );
+                        }
                       }}
                       className={`h-12 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${
                         active
@@ -271,7 +382,11 @@ export default function App() {
               </div>
             </div>
 
-            {selectedVenue ? (
+            {selectedSpot ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+                <SpotSheet key={selectedSpot.id} spot={selectedSpot} onClose={() => setSelectedSpotId(null)} />
+              </div>
+            ) : selectedVenue ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
                 <VenueSheet
                   key={selectedVenue.id}
