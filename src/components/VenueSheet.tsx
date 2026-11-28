@@ -76,7 +76,7 @@ export function VenueSheet({ venue, now, voted, onConfirm, onClose }: Props) {
               </li>
             ))}
           </ul>
-          {more > 0 && <p className="mt-1 px-1 text-xs text-slate-500">+ өөр {more} хуваарь</p>}
+          {more > 0 && <p className="mt-1 px-1 text-xs text-slate-400">+ өөр {more} хуваарь</p>}
         </div>
       )}
 

@@ -108,7 +108,7 @@ export function ArrivalsTab() {
           </div>
         </section>
 
-        <p className="px-2 text-center text-xs text-slate-500">
+        <p className="px-2 text-center text-xs text-slate-400">
           Туршилтын хувилбар — жишээ хуваарь. Бодит цагийг нисэх буудал, УБТЗ-ын самбараас шалгаарай.
         </p>
       </div>

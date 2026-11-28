@@ -39,6 +39,40 @@ button {
 .no-scrollbar {
   scrollbar-width: none;
 }
+
+/* Гараар (Tab) шилжихэд фокус тод харагдана; хуруугаар товшиход гарахгүй. */
+:focus-visible {
+  outline: 2px solid var(--color-taxi);
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* Товшилтын хариу: бүх товч дарахад бага зэрэг шахагдана. */
+button {
+  transition:
+    transform 0.12s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    filter 0.15s ease;
+}
+button:not(:disabled):active {
+  transform: scale(0.97);
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Хэвтээ гүйдэг chip мөр: баруун / зүүн ирмэг бүдгэрч, цааш үргэлжилдгийг илтгэнэ. */
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%);
+  scroll-padding-inline: 16px;
+}
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -254,15 +288,74 @@ button {
   }
 }
 .sheet-up {
-  animation: ubz-sheet-up 0.22s ease-out;
+  animation: ubz-sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ubz-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* Цонхны бараан дэвсгэр */
+.backdrop-in {
+  animation: ubz-fade-in 0.2s ease-out;
+}
+@keyframes ubz-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* Таб солигдоход агуулга зөөлөн гарч ирнэ. */
+.tab-in {
+  animation: ubz-tab-in 0.18s ease-out;
+}
+@keyframes ubz-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.toast-in {
+  animation: ubz-toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes ubz-shimmer {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.skeleton {
+  animation: ubz-shimmer 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ubz-pin.ubz-pulse::before,
   .ubz-venue-surge::before,
   .ubz-venue-peak::before,
-  .sheet-up {
+  .sheet-up,
+  .backdrop-in,
+  .tab-in,
+  .toast-in,
+  .skeleton {
     animation: none;
+  }
+  button:not(:disabled):active {
+    transform: none;
   }
 }
 

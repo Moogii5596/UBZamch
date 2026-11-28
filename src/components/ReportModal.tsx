@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { LocateFixed, MapPin, X } from 'lucide-react';
+import { useEscape } from './ui';
+import { ChevronRight, LocateFixed, MapPin, X } from 'lucide-react';
 import { REPORT_SIGNAL_TYPES, SIGNAL_META, type ReportSignalType } from '../../shared/liveSignals';
 
 const BORDER: Record<ReportSignalType, string> = {
@@ -31,6 +32,7 @@ interface Props {
 export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState<ReportSignalType | null>(null);
+  useEscape(onClose);
 
   async function send(type: ReportSignalType) {
     if (busy) return;
@@ -41,7 +43,7 @@ export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label="Мэдээлэл оруулах">
-      <button type="button" aria-label="Хаах" className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <button type="button" aria-label="Хаах" tabIndex={-1} className="backdrop-in absolute inset-0 bg-black/60 !transform-none" onClick={onClose} />
       <div className="sheet-up pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-card">
         <div className="flex items-center gap-2 px-4 pb-1 pt-4">
           <div className="min-w-0 flex-1">
@@ -96,9 +98,16 @@ export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
             type="button"
             disabled={busy !== null}
             onClick={onAddSpot}
-            className="mt-1 flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-line bg-ink/50 px-4 text-[15px] font-bold text-slate-100 active:bg-ink disabled:opacity-60"
+            className="mt-1 flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-ink/50 px-4 py-2 text-left active:bg-ink disabled:opacity-60"
           >
-            🛠️ 24ц цэг нэмэх <span className="font-normal text-slate-400">(дугуй засвар, хоол / кофе)</span>
+            <span className="text-2xl leading-none" aria-hidden>
+              🛠️
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-bold leading-tight text-slate-100">24ц цэг нэмэх</span>
+              <span className="block text-xs leading-snug text-slate-400">Дугуй засвар, хоол / кофе</span>
+            </span>
+            <ChevronRight size={20} className="shrink-0 text-slate-400" aria-hidden />
           </button>
         </div>
       </div>
