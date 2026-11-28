@@ -282,7 +282,16 @@ export function AdminEvents({ pin }: { pin: string }) {
         endpoint="/api/sync-tengis"
         last={lastOf('tengis.mn')}
         pin={pin}
-        note="Тэнгис кино театрын өнөөдөр, маргаашийн тарах давалгаа. Автомат синк өдөр бүр 09:00 цагт (УБ)."
+        note="Тэнгис кино театрын салбаруудын өнөөдөр, маргаашийн тарах давалгаа. Автомат синк өдөр бүр 09:00 цагт (УБ)."
+        onDone={load}
+      />
+      <SyncCard
+        title="Urgoo.mn синк (кино)"
+        buttonLabel="🎬 Urgoo.mn-ээс одоо татах"
+        endpoint="/api/sync-urgoo"
+        last={lastOf('urgoo.mn')}
+        pin={pin}
+        note="Өргөө кино театрын салбаруудын өнөөдөр, маргаашийн тарах давалгаа. Автомат синк өдөр бүр 09:00 цагт (УБ)."
         onDone={load}
       />
 

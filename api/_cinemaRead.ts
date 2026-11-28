@@ -1,0 +1,219 @@
+/**
+ * Кино театрын сайтыг эелдэг унших нийтлэг туслахууд: robots.txt, хувийн замын хориг,
+ * JSON / HTML-д суулгасан JSON-оос үзвэр түүх, сайтын төрөл таних, оношилгооны хэсэг.
+ * Сүлжээний дуудлага энд байхгүй.
+ */
+import { parseDuration, toUbIso } from './_upcoming.js';
+import { pad, type Showtime } from './_cinemaWaves.js';
+
+export type Json = Record<string, unknown>;
+export const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+// ---------------------------------------------------------------------------
+// JSON / HTML → үзвэрүүд
+// ---------------------------------------------------------------------------
+
+const TITLE_KEYS = ['title', 'movie_title', 'movie_name', 'movieTitle', 'movieName', 'film_name', 'film_title', 'title_mn', 'name_mn', 'original_title'];
+const MOVIE_HINT_KEYS = ['duration', 'runtime', 'poster', 'genre', 'genres', 'rating', 'trailer', 'sessions', 'showtimes', 'schedules', 'schedule', 'times', 'director', 'release_date'];
+const DURATION_KEYS = ['duration', 'runtime', 'length', 'duration_min', 'duration_minutes', 'durationMinutes', 'run_time'];
+const DATE_KEYS = ['date', 'show_date', 'showDate', 'day', 'screening_date', 'session_date', 'play_date'];
+const START_KEYS = ['start_time', 'startTime', 'start', 'starts_at', 'start_at', 'showtime', 'show_time', 'datetime', 'date_time', 'session_time', 'begin', 'begin_time', 'time'];
+const TIME_LIST_KEYS = ['times', 'showtimes', 'show_times', 'sessions', 'hours', 'schedule', 'schedules', 'seances'];
+const HALL_KEYS = ['hall', 'hall_name', 'hallName', 'screen', 'screen_name', 'room', 'auditorium', 'zaal', 'tanhim'];
+const BRANCH_KEYS = ['branch', 'branch_name', 'cinema', 'cinema_name', 'theatre', 'theater', 'location'];
+
+export const str = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/\s+/g, ' ').trim();
+  return t || null;
+};
+const nameOf = (v: unknown): string | null => str(v) ?? (isObj(v) ? (str(v.name) ?? str(v.title) ?? str(v.name_mn)) : typeof v === 'number' ? String(v) : null);
+const pickStr = (o: Json, keys: string[]): string | null => {
+  for (const k of keys) {
+    const v = nameOf(o[k]);
+    if (v) return v;
+  }
+  return null;
+};
+
+function durationOf(o: Json): number | null {
+  for (const k of DURATION_KEYS) {
+    const v = o[k];
+    if (typeof v === 'number' && v >= 40 && v <= 300) return Math.round(v);
+    if (typeof v === 'string') {
+      if (/^\d{2,3}$/.test(v.trim()) && +v >= 40 && +v <= 300) return +v;
+      const clock = /^(\d):(\d{2})(?::\d{2})?$/.exec(v.trim());
+      if (clock) return +clock[1] * 60 + +clock[2];
+      const parsed = parseDuration(v);
+      if (parsed && parsed >= 40 && parsed <= 300) return parsed;
+    }
+  }
+  return null;
+}
+
+const DATE_ONLY = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/;
+const TIME_ONLY = /^(\d{1,2})[:.](\d{2})(?::\d{2})?$/;
+
+function dateOf(o: Json): string | null {
+  for (const k of DATE_KEYS) {
+    const v = str(o[k]);
+    const m = v ? DATE_ONLY.exec(v.slice(0, 10)) : null;
+    if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+  }
+  return null;
+}
+
+function startFrom(value: unknown, date: string | null): string | null {
+  const full = toUbIso(value);
+  // Зөвхөн огноо ("2026-11-28") бол үзвэрийн цаг биш (нээлтийн өдөр гэх мэт).
+  if (full) return typeof value === 'string' && DATE_ONLY.test(value.trim()) ? null : full;
+  const v = str(value);
+  const t = v ? TIME_ONLY.exec(v) : null;
+  if (t && date && +t[1] <= 23 && +t[2] <= 59) return `${date}T${pad(t[1])}:${t[2]}:00+08:00`;
+  return null;
+}
+
+interface Ctx {
+  title: string | null;
+  duration: number | null;
+  date: string | null;
+  hall: string | null;
+  branch: string | null;
+}
+
+/**
+ * Дурын JSON-оос киноны үзвэрүүдийг уян хатнаар түүнэ: кино → sessions, хавтгай sessions жагсаалт,
+ * огноо → кино → цагууд гэсэн түгээмэл хэлбэрүүд. Огноогүй, зөвхөн цагтай ("19:30") бол `fallbackDate`;
+ * `fallbackDate` нь null бол огноогүй цагийг алгасна (таамаглахгүй).
+ */
+export function showtimesFromJson(json: unknown, fallbackDate: string | null): Showtime[] {
+  const out = new Map<string, Showtime>();
+  let nodes = 0;
+  const emit = (ctx: Ctx, startIso: string | null) => {
+    if (!startIso || !ctx.title || ctx.title.length < 2 || ctx.title.length > 120) return;
+    const key = `${ctx.title}|${startIso}|${ctx.hall ?? ''}|${ctx.branch ?? ''}`;
+    if (!out.has(key)) out.set(key, { title: ctx.title, startIso, durationMin: ctx.duration, hall: ctx.hall, branch: ctx.branch });
+  };
+
+  const walk = (node: unknown, ctx: Ctx, depth: number) => {
+    if (nodes++ > 60_000 || depth > 10) return;
+    if (Array.isArray(node)) {
+      for (const el of node) walk(el, ctx, depth + 1);
+      return;
+    }
+    if (!isObj(node)) return;
+
+    const movie = isObj(node.movie) ? node.movie : isObj(node.film) ? node.film : null;
+    const ownTitle =
+      pickStr(node, TITLE_KEYS) ??
+      (movie ? (pickStr(movie, TITLE_KEYS) ?? str(movie.name)) : null) ??
+      (MOVIE_HINT_KEYS.some((k) => k in node) ? str(node.name) : null);
+    const next: Ctx = {
+      title: ownTitle ?? ctx.title,
+      duration: durationOf(node) ?? (movie ? durationOf(movie) : null) ?? ctx.duration,
+      date: dateOf(node) ?? ctx.date,
+      hall: pickStr(node, HALL_KEYS) ?? ctx.hall,
+      branch: pickStr(node, BRANCH_KEYS) ?? ctx.branch,
+    };
+
+    for (const k of START_KEYS) {
+      if (k in node && (typeof node[k] === 'string' || typeof node[k] === 'number')) {
+        emit(next, startFrom(node[k], next.date ?? fallbackDate));
+        break;
+      }
+    }
+    for (const k of TIME_LIST_KEYS) {
+      const list = node[k];
+      if (Array.isArray(list)) for (const el of list) if (typeof el === 'string') emit(next, startFrom(el, next.date ?? fallbackDate));
+    }
+    for (const v of Object.values(node)) if (Array.isArray(v) || isObj(v)) walk(v, next, depth + 1);
+  };
+  walk(json, { title: null, duration: null, date: null, hall: null, branch: null }, 0);
+  return [...out.values()];
+}
+
+/** HTML доторх суулгасан JSON: Next (`__NEXT_DATA__`), Nuxt, `application/json`, `ld+json`. */
+export function embeddedJson(html: string): unknown[] {
+  const out: unknown[] = [];
+  const re = /<script\b[^>]*type=["']application\/(?:ld\+)?json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    try {
+      out.push(JSON.parse(m[1].trim()));
+    } catch {
+      /* JSON биш */
+    }
+  }
+  const next = /<script\b[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (next && !out.length) {
+    try {
+      out.push(JSON.parse(next[1]));
+    } catch {
+      /* алгасна */
+    }
+  }
+  return out;
+}
+
+export const decode = (s: string) =>
+  s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+export const textOf = (html: string) =>
+  decode(html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, '\n'))
+    .replace(/[ \t\r\f\v]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+
+// ---------------------------------------------------------------------------
+// robots.txt, сайтын төрөл, оношилгоо
+// ---------------------------------------------------------------------------
+
+/** `User-agent: *`-ийн Disallow дүрмүүд (хамгийн урт таарсан Allow / Disallow ялна). */
+export function robotsAllows(robots: string, path: string): boolean {
+  let applies = false;
+  let best: { len: number; allow: boolean } = { len: -1, allow: true };
+  for (const raw of robots.split('\n')) {
+    const line = raw.split('#')[0].trim();
+    const i = line.indexOf(':');
+    if (i < 0) continue;
+    const key = line.slice(0, i).trim().toLowerCase();
+    const value = line.slice(i + 1).trim();
+    if (key === 'user-agent') applies = value === '*';
+    else if (applies && (key === 'disallow' || key === 'allow') && value) {
+      const prefix = value.replace(/\*.*$/, '');
+      if (path.startsWith(prefix) && prefix.length > best.len) best = { len: prefix.length, allow: key === 'allow' };
+    }
+  }
+  return best.allow;
+}
+
+/** Нэвтрэлт, захиалга, суудал, төлбөртэй холбоотой замд огт хүрэхгүй. */
+export const PRIVATE_PATH = /login|logout|auth|token|otp|password|register|signup|user|profile|account|order|payment|pay|cart|checkout|invoice|qpay|bank|wallet|seat|booking|book|purchase|refund|admin|upload|verify/i;
+export function detectSiteType(html: string): string {
+  if (/__NEXT_DATA__|\/_next\//.test(html)) return 'Next.js';
+  if (/__NUXT__|\/_nuxt\//.test(html)) return 'Nuxt';
+  if (/wp-content|wp-includes|wp-json/.test(html)) return 'WordPress';
+  if (/name=["']csrf-token["']|laravel_session|wire:id|livewire|\/build\/assets\/app-/.test(html)) return 'Laravel';
+  const text = textOf(html);
+  if (/<div[^>]+id=["'](?:root|app)["']/.test(html) && text.length < 400) return 'SPA (React/Vue — HTML-д агуулгагүй)';
+  if (/ng-version|ng-app/.test(html)) return 'Angular';
+  return text.length < 300 ? 'SPA (агуулга JS-ээр ачаалагддаг)' : 'SSR HTML';
+}
+
+export interface Probe {
+  url: string;
+  status: number | string;
+  contentType?: string;
+  bytes?: number;
+  showtimes?: number;
+}
+
+/** Хуваарийн хэсгийн ~1000 тэмдэгт: эхний "HH:MM" эсвэл «хуваарь» гэсэн үгийн орчим; үгүй бол эхлэл. */
+export function scheduleSnippet(body: string, contentType: string, max = 1000): string {
+  if (/json/i.test(contentType) || /^[[{]/.test(body.trim())) return body.trim().slice(0, max);
+  const text = textOf(body);
+  const at = Math.max(text.search(/хуваарь|schedule|showtime/i), -1);
+  const time = text.search(/(?<!\d)(?:1\d|2[0-3]):[0-5]\d(?!\d)/);
+  const start = Math.max(0, (time >= 0 ? time : at >= 0 ? at : 0) - 250);
+  return text.slice(start, start + max).replace(/\n/g, ' ⏎ ');
+}

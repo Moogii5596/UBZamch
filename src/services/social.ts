@@ -439,7 +439,7 @@ export interface SyncResult {
   error?: string | null;
 }
 
-export type SyncEndpoint = '/api/sync-ticketmn' | '/api/sync-tengis';
+export type SyncEndpoint = '/api/sync-ticketmn' | '/api/sync-tengis' | '/api/sync-urgoo';
 
 /** Синкийн function-ийг гараар ажиллуулна (админ PIN-ээр). */
 export async function triggerSync(endpoint: SyncEndpoint, pin: string): Promise<SyncResult> {
