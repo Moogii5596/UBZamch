@@ -69,7 +69,7 @@ describe('outside-Ulaanbaatar detection', () => {
 
   it('checks the Ulaanbaatar bounding box', () => {
     expect(inUbBounds(47.9188, 106.9176)).toBe(true);
-    expect(inUbBounds(47.8617, 106.7989)).toBe(true); // Steppe Arena
+    expect(inUbBounds(47.8476, 106.7931)).toBe(true); // Steppe Arena
     expect(inUbBounds(49.027, 104.044)).toBe(false); // Эрдэнэт
     expect(inUbBounds(49.4867, 105.9228)).toBe(false); // Дархан
   });
@@ -78,8 +78,8 @@ describe('outside-Ulaanbaatar detection', () => {
 describe('venues added from the live "Байршил шалгах" list', () => {
   it('matches ASA Arena, Tengis, Ulaanbaatar Theatre and ITC / Ballroom ZU', () => {
     const cases: [string, string, number, number, number][] = [
-      ['ASA Arena', 'Улсын цирк', 47.9125, 106.9114, 1500],
-      ['АСА АРЕНА', 'Улсын цирк', 47.9125, 106.9114, 1500],
+      ['ASA Arena', 'Улсын цирк', 47.912, 106.9073, 1500],
+      ['АСА АРЕНА', 'Улсын цирк', 47.912, 106.9073, 1500],
       ['Тэнгис кино театр', 'Тэнгис кино театр', 47.9228, 106.9048, 400],
       ['Tengis Cinema, 3-р танхим', 'Тэнгис кино театр', 47.9228, 106.9048, 400],
       ['Улаанбаатар театр', 'Улаанбаатар театр', 47.9225, 106.9242, 500],

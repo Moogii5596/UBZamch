@@ -78,8 +78,8 @@ describe('mapUpcomingV3', () => {
       external_id: 'ticketmn:3353:2026-11-28T13:00+08:00',
       title: 'Улсын начин цолны төлөөх барилдаан',
       venue: 'Монгол бөхийн өргөө',
-      lat: 47.9177,
-      lng: 106.9422,
+      lat: 47.9179,
+      lng: 106.9352,
       crowd_estimate: 2500,
       starts_at: '2026-11-28T13:00:00+08:00',
       duration_minutes: 480,
@@ -251,7 +251,7 @@ describe('overseas venues and newly added UB venues', () => {
 
   it('places ASA Arena and Tengis cinema', () => {
     const asa = result.rows.find((r) => r.external_id.startsWith('ticketmn:4:'))!;
-    expect(asa).toMatchObject({ venue: 'Улсын цирк', lat: 47.9125, lng: 106.9114, crowd_estimate: 1500, needs_review: false });
+    expect(asa).toMatchObject({ venue: 'Улсын цирк', lat: 47.912, lng: 106.9073, crowd_estimate: 1500, needs_review: false });
     const tengis = result.rows.find((r) => r.external_id.startsWith('ticketmn:5:'))!;
     expect(tengis).toMatchObject({ venue: 'Тэнгис кино театр', lat: 47.9228, lng: 106.9048, crowd_estimate: 400, needs_review: false });
   });
