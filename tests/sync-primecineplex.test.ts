@@ -1,35 +1,112 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-// Лавлахад Prime Cineplex-ийн салбар хараахан байхгүй (координатыг баталгаажуулаагүй). Зураглагдсан замыг,
-// id-ийн угтварыг шалгахын тулд ТЕСТЭД л нэг салбар нэмнэ.
-vi.mock('../shared/venues', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../shared/venues')>();
-  const zaisan = { name: 'Prime Cineplex Zaisan (тест)', shortName: 'Prime', category: 'cinema' as const, aliases: ['prime cineplex zaisan'], lat: 47.89, lng: 106.91, crowd: 150 };
-  return {
-    ...actual,
-    VENUES: [...actual.VENUES, zaisan],
-    matchVenue: (raw: string | null | undefined) => (raw && /prime\s+cineplex\s+zaisan/i.test(raw) ? zaisan : actual.matchVenue(raw)),
-  };
-});
-
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import handler from '../api/sync-primecineplex';
-import { PRIME, siteVenue } from '../api/_cinemaSite';
-import { CRON, html, rscPage, run, stubWorld, unstubWorld, type World } from './helpers';
+import { PRIME, primeShowtimes, primeTomorrowUrl, siteVenue } from '../api/_cinemaSite';
+import { CRON, NOW, html, run, stubWorld, unstubWorld, type World } from './helpers';
 
-const DATA = {
-  branches: [{ name: 'Prime Cineplex Zaisan', lat: 47.8891, lng: 106.9102 }, { name: 'Prime Cineplex Darkhan' }, { name: 'Prime Cineplex Tokyo Street' }],
-  movies: [
-    { title: 'Дуна 3', duration: 155, sessions: [{ start_time: '2026-11-28 19:00', hall: '1', cinema: 'Prime Cineplex Zaisan' }, { start_time: '2026-11-28 19:05', hall: '2', cinema: 'Prime Cineplex Zaisan' }, { start_time: '2026-11-28 19:10', hall: '3', cinema: 'Prime Cineplex Zaisan' }, { start_time: '2026-11-28 20:00', hall: '1', cinema: 'Prime Cineplex Darkhan' }] },
-    { title: 'Аватар', duration: 160, sessions: [{ start_time: '2026-11-28 21:00', hall: '1', cinema: 'Prime Cineplex Tokyo Street' }] },
-  ],
-};
-const nextData = (data: unknown) => html(`<html><div id="__next"><a href="/schedule">Хуваарь</a></div><script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: data } })}</script></html>`);
+// www.primecineplex.mn нүүр хуудасны бодит текстийн бүтэц (оношилгооноос), тагуудыг мөр болгосны дараа.
+const HOME_TEXT = `Prime Cineplex
+Sat, 28 - Nov
+Zootopia 2
+2D / G 0+ / 1H 56mins
+Zaisan - ЗАЙСАН
+11:20
+G
+19:30
+VIP
+Encanto - ЭНКАНТО
+19:35
+AT
+Botanic - БОТАНИК
+13:00
+P
+Dragon - ДРАГОН
+19:40
+4DX
+21:50
+PC
+G: General
+AT: Atmos
+VIP: VIP hall
+10:00
+Avatar: Fire and Ash
+2D / PG13 13+ / 2H 38mins
+Zaisan - ЗАЙСАН
+18:50
+G
+Dragon - ДРАГОН
+22:15 R
+G: General
+Sun, 29 - Nov
+Zootopia 2
+2D / G 0+ / 1H 56mins
+Encanto - ЭНКАНТО
+20:00
+G
+G: General
+Ажиллах цаг
+09:00`;
+const asPage = (text: string, extra = '') => `<html><body><header><a href="/login">Login</a><a href="/booking/1">Book</a></header><main>${text.split('\n').map((l) => `<div>${l}</div>`).join('')}</main>${extra}</body></html>`;
+
+describe('prime cineplex homepage parser', () => {
+  const shows = primeShowtimes(asPage(HOME_TEXT), NOW);
+  const fmt = (s: (typeof shows)[number]) => `${s.title}|${s.branch}|${s.startIso.slice(0, 16)}|${s.durationMin}`;
+
+  it('reads "1H 56mins" / "2H 38mins" durations', () => {
+    expect(new Map(shows.map((s) => [s.title, s.durationMin]))).toEqual(new Map([['Zootopia 2', 116], ['Avatar: Fire and Ash', 158]]));
+    expect(primeShowtimes(asPage('Кино\n2D / G 0+\nZaisan - ЗАЙСАН\n19:00\nG'), NOW)[0].durationMin).toBeNull(); // → 115 мин гэж тооцогдоно
+  });
+
+  it('attaches times to all four branches and both day tabs', () => {
+    expect(shows.map(fmt)).toEqual([
+      'Zootopia 2|Zaisan - ЗАЙСАН|2026-11-28T11:20|116',
+      'Zootopia 2|Zaisan - ЗАЙСАН|2026-11-28T19:30|116',
+      'Zootopia 2|Encanto - ЭНКАНТО|2026-11-28T19:35|116',
+      'Zootopia 2|Botanic - БОТАНИК|2026-11-28T13:00|116',
+      'Zootopia 2|Dragon - ДРАГОН|2026-11-28T19:40|116',
+      'Zootopia 2|Dragon - ДРАГОН|2026-11-28T21:50|116',
+      'Avatar: Fire and Ash|Zaisan - ЗАЙСАН|2026-11-28T18:50|158',
+      'Avatar: Fire and Ash|Dragon - ДРАГОН|2026-11-28T22:15|158',
+      'Zootopia 2|Encanto - ЭНКАНТО|2026-11-29T20:00|116',
+    ]);
+  });
+
+  it('stops at the "G: General" legend: later times are ignored until the next branch', () => {
+    expect(shows.some((s) => s.startIso.includes('T10:00') || s.startIso.includes('T09:00'))).toBe(false);
+    expect(shows.every((s) => !/General|Atmos|VIP/.test(s.title))).toBe(true);
+  });
+
+  it('infers the year around New Year in Ulaanbaatar time', () => {
+    const dec31 = Date.parse('2026-12-31T23:30:00+08:00');
+    const page = asPage('Fri, 1 - Jan\nКино\n2D / G 0+ / 1H 30mins\nZaisan - ЗАЙСАН\n12:00\nG');
+    expect(primeShowtimes(page, dec31)[0].startIso).toBe('2027-01-01T12:00:00+08:00');
+    expect(primeShowtimes(asPage('Thu, 31 - Dec\nКино\n2D / G 0+ / 1H 30mins\nZaisan - ЗАЙСАН\n12:00'), Date.parse('2027-01-01T00:30:00+08:00'))[0].startIso).toBe('2026-12-31T12:00:00+08:00');
+  });
+
+  it('maps the four branch headers to their own venues', () => {
+    const v = (b: string) => siteVenue(PRIME, b);
+    expect(v('Zaisan - ЗАЙСАН')).toMatchObject({ name: 'Prime Cineplex Зайсан', category: 'cinema', lat: 47.8879, lng: 106.9114, crowd: 350 });
+    expect(v('Encanto - ЭНКАНТО')).toMatchObject({ name: 'Prime Cineplex Энканто', lat: 47.9061, lng: 106.9317, crowd: 350 });
+    expect(v('Botanic - БОТАНИК')).toMatchObject({ name: 'Prime Cineplex Ботаник', lat: 47.9172, lng: 106.9965, crowd: 300 });
+    expect(v('Dragon - ДРАГОН')).toMatchObject({ name: 'Prime Cineplex Драгон', lat: 47.9116, lng: 106.829, crowd: 350 });
+    expect(v('Прайм Зайсан')?.name).toBe('Prime Cineplex Зайсан');
+    expect(v('Zaisan Hill')).toBeNull();
+    expect(v('Hunnu - ХҮННҮ')).toBeNull();
+    expect(v('Тэнгис 1')).toBeNull();
+  });
+
+  it('looks for a public GET page for tomorrow only when the homepage lacks it', () => {
+    expect(primeTomorrowUrl(asPage(HOME_TEXT, '<a href="/?date=2026-11-29">Sun</a>'), NOW, shows)).toBeNull();
+    const todayOnly = shows.filter((s) => s.startIso.startsWith('2026-11-28'));
+    expect(primeTomorrowUrl('<a href="/?date=2026-11-28">Sat</a><a href="/?date=2026-11-29">Sun</a>', NOW, todayOnly)).toBe('https://www.primecineplex.mn/?date=2026-11-29');
+    expect(primeTomorrowUrl('<a href="/booking?date=2026-11-29">x</a><a href="https://other.mn/?d=2026-11-29">y</a><a href="/movies">z</a>', NOW, todayOnly)).toBeNull();
+  });
+});
 
 describe('/api/sync-primecineplex', () => {
   let w: World;
   beforeEach(() => {
     w = stubWorld(['https://www.primecineplex.mn']);
-    w.site = { '/robots.txt': () => new Response('', { status: 404 }), '/': () => nextData(DATA) };
+    w.site = { '/robots.txt': () => new Response('', { status: 404 }), '/': () => html(asPage(HOME_TEXT)) };
   });
   afterEach(unstubWorld);
   const sync = () => w.rpcCalls.find((c) => c.fn === 'ubzamch_sync_events_v2')!;
@@ -40,74 +117,62 @@ describe('/api/sync-primecineplex', () => {
     expect((await run(handler, { method: 'POST', body: { adminPin: '221617' } })).body.ok).toBe(true);
   });
 
-  it('writes only under source primecineplex.mn with prime: ids (isolated from every other source)', async () => {
+  it('writes per-branch exit waves only under source primecineplex.mn with prime: ids', async () => {
     const out = await run(handler, { method: 'GET', headers: CRON });
-    expect(out.body).toMatchObject({ ok: true, upserted: 1, deactivated: 1, requests: 2, showtimes: 5 });
-    const calls = w.rpcCalls.filter((c) => c.fn === 'ubzamch_sync_events_v2');
-    expect(calls).toHaveLength(1);
+    expect(w.outbound).toEqual([{ url: 'https://www.primecineplex.mn/robots.txt', method: 'GET' }, { url: 'https://www.primecineplex.mn/', method: 'GET' }]);
+    expect(out.body).toMatchObject({ ok: true, upserted: 6, deactivated: 1, requests: 2, showtimes: 9, unmapped: [], skippedOutside: [] });
+    expect(out.body.summary).toBe(
+      'Дууслаа: 9 үзвэрээс 6 тарах давалгаа хадгаллаа (Prime Cineplex Зайсан: 1, Prime Cineplex Энканто: 2, Prime Cineplex Драгон: 3; өдрийн ганц танхимын 2-г хассан, 1 хуучирсан мөр нуусан)',
+    );
+    expect(w.rpcCalls.filter((c) => c.fn === 'ubzamch_sync_events_v2')).toHaveLength(1);
     expect(sync().args).toMatchObject({ p_source: 'primecineplex.mn', p_replace: true });
     const rows = sync().args.p_events as Record<string, unknown>[];
-    // 3 танхим × 80 = 240 → салбарын багтаамж 150-аар хязгаарлагдана.
-    expect(rows.map((r) => [r.external_id, r.venue, r.title, r.crowd_estimate, r.ticket_url, r.category])).toEqual([
-      ['prime:prime-cineplex-zaisan-тест:2026-11-28T21:45+08:00', 'Prime Cineplex Zaisan (тест)', '3 танхим зэрэг тарна (Дуна 3)', 150, 'https://www.primecineplex.mn/', 'Кино'],
+    expect(rows.map((r) => [r.external_id, r.venue, r.title, r.crowd_estimate])).toEqual([
+      // Zootopia 19:30 + 116 + 10 = 21:36 ; Avatar 18:50 + 158 + 10 = 21:38 → Зайсанд 2 танхим
+      ['prime:prime-cineplex-зайсан:2026-11-28T21:36+08:00', 'Prime Cineplex Зайсан', '2 танхим зэрэг тарна (Zootopia 2, Avatar: Fire and Ash)', 160],
+      ['prime:prime-cineplex-энканто:2026-11-28T21:41+08:00', 'Prime Cineplex Энканто', 'Zootopia 2', 80],
+      ['prime:prime-cineplex-драгон:2026-11-28T21:46+08:00', 'Prime Cineplex Драгон', 'Zootopia 2', 80],
+      // Драгон: 21:50 → 23:56 ; 22:15 + 168 = 01:03 → тусдаа давалгаа
+      ['prime:prime-cineplex-драгон:2026-11-28T23:56+08:00', 'Prime Cineplex Драгон', 'Zootopia 2', 80],
+      ['prime:prime-cineplex-драгон:2026-11-29T01:03+08:00', 'Prime Cineplex Драгон', 'Avatar: Fire and Ash', 80],
+      ['prime:prime-cineplex-энканто:2026-11-29T22:06+08:00', 'Prime Cineplex Энканто', 'Zootopia 2', 80],
     ]);
-    expect(rows.every((r) => String(r.external_id).startsWith('prime:'))).toBe(true);
-    expect(w.outbound.every((o) => o.method === 'GET' && o.url.startsWith('https://www.primecineplex.mn/'))).toBe(true);
+    expect(rows.every((r) => String(r.external_id).startsWith('prime:') && r.category === 'Кино' && r.ticket_url === 'https://www.primecineplex.mn/')).toBe(true);
+    expect(rows.find((r) => r.venue === 'Prime Cineplex Драгон')).toMatchObject({ lat: 47.9116, lng: 106.829 });
+    expect(String(out.body.error)).toContain('Өдрүүд: 2026-11-28, 2026-11-29');
   });
 
-  it('skips province branches and reports unverified UB branches without guessing coordinates', async () => {
+  it('fetches at most one extra public page for tomorrow, never a private one', async () => {
+    const today = HOME_TEXT.slice(0, HOME_TEXT.indexOf('Sun, 29 - Nov'));
+    w.site['/'] = () => html(asPage(today, '<a href="/booking?date=2026-11-29">Book</a><a href="/?date=2026-11-29">Sun</a><a href="/?date=2026-11-30">Mon</a>'));
+    w.site['/?date=2026-11-29'] = () => html(asPage('Sun, 29 - Nov\nZootopia 2\n2D / G 0+ / 1H 56mins\nEncanto - ЭНКАНТО\n20:00\nG'));
     const out = await run(handler, { method: 'GET', headers: CRON });
-    expect(out.body.skippedOutside).toEqual(['Prime Cineplex Darkhan']);
-    expect(out.body.unmapped).toEqual(['Prime Cineplex Tokyo Street']);
-    const error = String(out.body.error);
-    expect(error).toContain('Байршил шалгах (1): Prime Cineplex Tokyo Street');
-    expect(error).toContain('[Prime оношилгоо]');
-    expect(error).toContain('Салбарууд: Prime Cineplex Zaisan (47.8891, 106.9102) ; Prime Cineplex Darkhan ; Prime Cineplex Tokyo Street');
-    expect(error).toMatch(/Координат зөрүүтэй \(1\): Prime Cineplex Zaisan \(тест\) — сайт: 47\.8891, 106\.9102/);
+    expect(w.outbound.map((o) => o.url)).toEqual(['https://www.primecineplex.mn/robots.txt', 'https://www.primecineplex.mn/', 'https://www.primecineplex.mn/?date=2026-11-29']);
+    expect(out.body).toMatchObject({ ok: true, upserted: 6, requests: 3, showtimes: 9 });
+
+    // Маргаашийн хуудас нээгдээгүй бол өнөөдрийн давалгаа хадгалагдана, хуучин мөр нуугдахгүй.
+    w.rpcCalls.length = 0;
+    w.site['/?date=2026-11-29'] = () => new Response('', { status: 500 });
+    const partial = await run(handler, { method: 'GET', headers: CRON });
+    expect(partial.body).toMatchObject({ ok: true, upserted: 5 });
+    expect(sync().args.p_replace).toBe(false);
+    expect(String(partial.body.error)).toContain('Маргаашийн хуудас нээгдсэнгүй');
   });
 
-  it('with the real venue list (no Prime branch verified yet) nothing is saved or hidden', async () => {
-    w.site['/'] = () => nextData({ ...DATA, movies: [DATA.movies[1]] });
-    const out = await run(handler, { method: 'GET', headers: CRON });
-    expect(out.body).toMatchObject({ ok: true, upserted: 0, unmapped: ['Prime Cineplex Tokyo Street'] });
-    expect(String(out.body.error)).toContain('Радарт оруулаагүй: 1 үзвэр уншсан ч салбарын байршил лавлахад баталгаажаагүй');
-    expect(sync().args).toMatchObject({ p_source: 'primecineplex.mn', p_replace: false, p_events: [] });
-    expect(siteVenue(PRIME, 'Тэнгис 1')).toBeNull();
-    expect(siteVenue(PRIME, 'Өргөө 7')).toBeNull();
-  });
-
-  it('also reads App Router flight payloads, same-host JSON APIs and clean SSR HTML', async () => {
-    w.site['/'] = () => html(rscPage([['$', 'div', null, { data: DATA }]]));
-    expect((await run(handler, { method: 'GET', headers: CRON })).body).toMatchObject({ ok: true, upserted: 1, requests: 2 });
+  it('reports a new branch under "Байршил шалгах" and returns [Prime оношилгоо] when nothing parses', async () => {
+    w.site['/'] = () => html(asPage(`${HOME_TEXT}\nSat, 28 - Nov\nШинэ кино\n2D / G 0+ / 1H 40mins\nHunnu - ХҮННҮ\n20:00\nG`));
+    const withNew = await run(handler, { method: 'GET', headers: CRON });
+    expect(withNew.body).toMatchObject({ ok: true, unmapped: ['Hunnu - ХҮННҮ'] });
+    expect(String(withNew.body.error)).toContain('Байршил шалгах (1): Hunnu - ХҮННҮ');
+    expect((sync().args.p_events as { venue: string }[]).some((r) => /Hunnu|ХҮННҮ/.test(r.venue))).toBe(false);
 
     w.rpcCalls.length = 0;
-    w.site['/'] = () => html('<div id="root"></div><script src="/assets/index-1.js"></script>');
-    w.site['/assets/index-1.js'] = () => new Response('fetch("/api/v1/schedule")', { status: 200 });
-    w.site['/api/v1/schedule'] = () => Response.json(DATA);
-    const api = await run(handler, { method: 'GET', headers: CRON });
-    expect(api.body).toMatchObject({ ok: true, upserted: 1, requests: 4 });
-    expect(String(api.body.error)).toContain('Эх сурвалж: JSON API');
-
-    w.rpcCalls.length = 0;
-    w.site['/'] = () => html('<main><h2>Дуна 3</h2><p>2 цаг 35 мин</p><b>Prime Cineplex Zaisan</b><i>2026-11-28</i><span>19:00</span><span>19:05</span><h2>Аватар</h2><p>2 цаг 40 мин</p><b>Prime Cineplex Zaisan</b><i>2026-11-28</i><span>22:00</span></main>');
-    const ssr = await run(handler, { method: 'GET', headers: CRON });
-    expect(ssr.body).toMatchObject({ ok: true, upserted: 2, showtimes: 3 });
-    expect(String(ssr.body.error)).toContain('Эх сурвалж: хуудасны текст');
-  });
-
-  it('returns [Prime оношилгоо] within 10 polite requests when no showtimes parse', async () => {
-    w.site['/'] = () => html(`<main><h1>Prime Cineplex</h1>${Array.from({ length: 15 }, (_, i) => `<a href="/movies/${i}">Кино ${i}</a>`).join('')}<a href="/booking/1">Захиалах</a><a href="/profile">Профайл</a><p>Prime Cineplex Zaisan</p><p>${'текст '.repeat(90)}</p><script>const a="/api/schedule/list"</script></main>`);
+    w.site['/'] = () => html('<main><h1>Prime Cineplex</h1><p>Coming soon</p><p>19:00</p></main>');
     const out = await run(handler, { method: 'GET', headers: CRON });
-    const error = String(out.body.error);
     expect(out.body.ok).toBe(false);
     expect(out.body.summary).toBe('Амжилтгүй: www.primecineplex.mn-ээс киноны цагийн хуваарь задалж чадсангүй');
-    expect(error).toContain('[Prime оношилгоо]');
-    expect(error).toContain('Сайтын төрөл: SSR HTML');
-    expect(error).toContain('Кодод дурдагдсан API: /api/schedule/list');
-    expect(error).toContain('Салбарууд: Prime Cineplex Zaisan');
-    expect(w.outbound).toHaveLength(10);
-    expect(w.outbound[0].url).toBe('https://www.primecineplex.mn/robots.txt');
-    expect(w.outbound.some((o) => /login|auth|order|seat|payment|booking|cart|profile/.test(o.url))).toBe(false);
+    expect(String(out.body.error)).toContain('[Prime оношилгоо]');
+    expect(String(out.body.error)).toContain('Coming soon');
     expect(sync().args).toMatchObject({ p_source: 'primecineplex.mn', p_replace: false, p_events: [] });
   });
 });

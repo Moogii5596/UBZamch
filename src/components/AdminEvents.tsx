@@ -306,13 +306,13 @@ export function AdminEvents({ pin }: { pin: string }) {
         onDone={load}
       />
       <SyncCard
-        title="Автобус & галт тэрэг (туршилт)"
-        buttonLabel="🚌🚂 Автобус & Галт тэрэг шалгах"
+        title="Хот хоорондын автобус (туршилт)"
+        buttonLabel="🚌 Автобусны сайт шалгах"
         endpoint="/api/probe-transport"
         last={undefined}
         probeOnly
         pin={pin}
-        note="УБТЗ болон АТҮТ-ийн тасалбарын сайтыг зөвхөн уншиж танилцана. Өгөгдлийн санд юу ч бичихгүй."
+        note="АТҮТ-ийн тасалбарын сайтыг (eticket.transdep.mn) зөвхөн уншиж танилцана. Өгөгдлийн санд юу ч бичихгүй."
         onDone={load}
       />
 

@@ -43,13 +43,13 @@ export interface World {
 }
 
 /** Supabase RPC болон гадны сайтыг дуурайсан fetch. `origins`-оос бусад хост 599 буцаана. */
-export function stubWorld(origins: string[]): World {
+export function stubWorld(origins: string[], now: number = NOW): World {
   const w: World = { rpcCalls: [], outbound: [], site: {} };
   process.env.CRON_SECRET = 'cron-secret';
   process.env.VITE_SUPABASE_URL = 'https://db.example';
   process.env.VITE_SUPABASE_ANON_KEY = 'anon';
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date(NOW));
+  vi.setSystemTime(new Date(now));
   vi.stubGlobal('fetch', async (input: string, init?: { body?: string; method?: string }) => {
     const url = String(input);
     if (url.startsWith('https://db.example/rest/v1/rpc/')) {

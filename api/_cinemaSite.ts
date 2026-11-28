@@ -1,14 +1,15 @@
 /**
- * Кино театрын сүлжээний сайтыг (urgoo.mn, primecineplex.mn …) унших нийтлэг цэвэр функцүүд.
- * Тарах давалгааны хөдөлгүүр нь `_cinemaWaves.ts`, эелдэг унших туслахууд нь `_cinemaRead.ts`.
+ * Кино театрын сүлжээний сайтууд (urgoo.mn, primecineplex.mn): баталгаажсан бүтцийн уншигч ба
+ * салбар → радарын цэгийн зураглал. Тарах давалгааны хөдөлгүүр нь `_cinemaWaves.ts`.
  *
  * Зарчим: салбарын координатыг ТААХГҮЙ — `shared/venues.ts`-д байгаа тухайн сүлжээний салбартай л
- * тулгана; бусдыг «Байршил шалгах»-д нэрээр нь (сайт өөрөө координат өгсөн бол түүнтэй нь) мэдээлнэ.
+ * тулгана; бусдыг «Байршил шалгах»-д нэрээр нь мэдээлнэ. Суудлын тоо (seatsAvailable г.м.)-г уншихгүй.
  * Сүлжээний дуудлага энд байхгүй.
  */
-import { buildCinemaWaves, type Showtime, type WaveResult } from './_cinemaWaves.js';
-import { PRIVATE_PATH, decode, isObj, str, textOf, type Probe } from './_cinemaRead.js';
-import { VENUES, distanceMeters, inUbBounds, matchVenue, normalizeVenueText, provinceInVenue, type Venue } from './_venues.js';
+import { buildCinemaWaves, pad, ubDateStr, type Showtime, type WaveResult } from './_cinemaWaves.js';
+import { PRIVATE_PATH, decode, isObj, nextFlightRows, str, textOf, type Probe } from './_cinemaRead.js';
+import { toUbIso } from './_upcoming.js';
+import { matchVenue, normalizeVenueText, provinceInVenue, type Venue } from './_venues.js';
 
 export interface CinemaSite {
   /** `ubzamch_events.source` — цэвэрлэгээ үүгээр тусгаарлагдана. */
@@ -18,15 +19,60 @@ export interface CinemaSite {
   /** Оношилгооны гарчиг: `[Urgoo оношилгоо]`. */
   label: string;
   base: string;
-  /** Заавал унших хуудсууд (дарааллаар). */
-  startPaths: string[];
-  /** Оношилгооны хэсгийг авах хуудас (байвал). */
-  diagPath?: string;
-  maxRequests: number;
-  /** Сүлжээний нэр (Кирилл / Латин) — салбарын мөр болон лавлахын салбарыг танихад. */
+  /** Хуваарь бүхий ганц хуудас. */
+  path: string;
+  /** Сүлжээний нэр (Кирилл / Латин) — лавлахын салбарыг танихад. */
   brandWords: string[];
-  /** JS chunk уншиж болох хостын төгсгөл (`urgoo.mn`). */
-  hostSuffix: string;
+  /** Хуудаснаас үзвэрүүд (баталгаажсан бүтцээр). */
+  parse: (html: string, nowMs: number) => Showtime[];
+  /** Маргаашийн хуваарь тусдаа нийтийн GET хуудсанд байвал түүний URL (дээд тал нь 1 нэмэлт хүсэлт). */
+  nextUrl?: (html: string, nowMs: number, parsed: Showtime[]) => string | null;
+}
+
+// ---------------------------------------------------------------------------
+// new.urgoo.mn/schedule — Next.js App Router, өгөгдөл RSC flight дотор
+// ---------------------------------------------------------------------------
+
+/** RSC нь Date-ийг `"$D2026-12-18T13:10:00.000Z"` гэж цуваачилдаг. `$D`-г авч, UTC-ийг УБ-ын цаг болгоно. */
+export function rscDateToUbIso(v: unknown): string | null {
+  return typeof v === 'string' ? toUbIso(v.replace(/^\$D/, '')) : null;
+}
+
+/**
+ * /schedule-ийн flight дэх кино бүр:
+ *   { title, runtimeMinutes, showtimes: [{ cinemaId, cinemaName, screenName, startsAt: "$D…Z" }] }
+ * Салбарын нэрийг ЗӨВХӨН `showtimes[].cinemaName`-ээс авна (шүүлтүүрийн «Бүх салбар», «0001» мэт UI шошго орохгүй).
+ */
+export function urgooShowtimes(html: string): Showtime[] {
+  const rows = nextFlightRows(html);
+  const deref = (v: unknown): unknown => (typeof v === 'string' && /^\$[0-9a-f]+$/.test(v) ? rows.get(v.slice(1)) : v);
+  const out = new Map<string, Showtime>();
+  let nodes = 0;
+  const walk = (node: unknown, depth: number) => {
+    if (nodes++ > 400_000 || depth > 80) return;
+    if (Array.isArray(node)) {
+      for (const el of node) walk(el, depth + 1);
+      return;
+    }
+    if (!isObj(node)) return;
+    const list = deref(node.showtimes);
+    const title = str(node.title);
+    if (title && Array.isArray(list)) {
+      const runtime = typeof node.runtimeMinutes === 'number' && node.runtimeMinutes >= 30 && node.runtimeMinutes <= 360 ? Math.round(node.runtimeMinutes) : null;
+      for (const raw of list) {
+        const st = deref(raw);
+        if (!isObj(st)) continue;
+        const startIso = rscDateToUbIso(st.startsAt);
+        const branch = str(st.cinemaName);
+        if (!startIso || !branch) continue;
+        const hall = str(st.screenName);
+        out.set(`${title}|${startIso}|${hall ?? ''}|${branch}`, { title: title.slice(0, 120), startIso, durationMin: runtime, hall, branch });
+      }
+    }
+    for (const v of Object.values(node)) if (Array.isArray(v) || isObj(v)) walk(v, depth + 1);
+  };
+  for (const doc of rows.values()) walk(doc, 0);
+  return [...out.values()];
 }
 
 export const URGOO: CinemaSite = {
@@ -34,39 +80,139 @@ export const URGOO: CinemaSite = {
   idPrefix: 'urgoo',
   label: 'Urgoo',
   base: 'https://new.urgoo.mn',
-  startPaths: ['/schedule', '/cinemas'],
-  diagPath: '/schedule',
-  maxRequests: 8,
+  path: '/schedule',
   brandWords: ['өргөө', 'urgoo'],
-  hostSuffix: 'urgoo.mn',
+  parse: (html) => urgooShowtimes(html),
 };
+
+// ---------------------------------------------------------------------------
+// www.primecineplex.mn — нүүр хуудасны SSR HTML
+// ---------------------------------------------------------------------------
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const PRIME_DATE = /^(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s*(\d{1,2})\s*-\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*$/i;
+/** «2D / G 0+ / 1H 56mins», «2D / PG13 13+ / 2H 38mins» — киноны мэдээллийн мөр. */
+const PRIME_META = /^(?:2D|3D|4DX|IMAX|SCREENX)\b[^/]*\/.+/i;
+const PRIME_DURATION = /(?:(\d+)\s*H)?\s*(?:(\d+)\s*mins?)?\s*$/i;
+/** «Zaisan - ЗАЙСАН» — Латин нэр, зураас, Кирилл нэр. */
+const PRIME_BRANCH = /^[A-Za-z][A-Za-z ]{2,24}\s-\s[А-ЯӨҮЁа-яөүё ]{3,24}$/;
+const PRIME_CODES = 'G|AT|P|VIP|PC|4DX|R';
+const PRIME_TIME = new RegExp(`^([01]?\\d|2[0-3]):([0-5]\\d)(?:\\s+(?:${PRIME_CODES}))?$`);
+const PRIME_CODE_ONLY = new RegExp(`^(?:${PRIME_CODES})$`);
+/** Тайлбар: «G: General», «AT: Atmos» … — цагийн жагсаалт энд дуусна. */
+const PRIME_LEGEND = /^(?:[A-Z]{1,3}|4DX)\s*:\s*[A-Za-zА-Яа-я]/;
+
+/** «28 - Nov» → YYYY-MM-DD: одоогийн (УБ) огноонд хамгийн ойр жил. */
+function primeDate(day: number, month: number, nowMs: number): string {
+  const y = +ubDateStr(nowMs).slice(0, 4);
+  let best = '';
+  let gap = Infinity;
+  for (const year of [y - 1, y, y + 1]) {
+    const iso = `${year}-${pad(month + 1)}-${pad(day)}`;
+    const d = Math.abs(Date.parse(`${iso}T12:00:00+08:00`) - nowMs);
+    if (d < gap) [best, gap] = [iso, d];
+  }
+  return best;
+}
+
+/**
+ * Prime Cineplex-ийн нүүр хуудасны баталгаажсан бүтэц (тагуудыг мөр болгон задалсны дараа):
+ *   «Sat, 28 - Nov» · киноны нэр · «2D / G 0+ / 1H 56mins» · «Zaisan - ЗАЙСАН» · 11:20 · G · 13:40 · VIP …
+ *   · «Encanto - ЭНКАНТО» · … · «G: General» (тайлбар — цаг унших зогсоно)
+ * Хуудсанд байгаа бүх өдрийн табыг уншина. Огнооны гарчиггүй бол өнөөдрийнх.
+ */
+export function primeShowtimes(html: string, nowMs: number): Showtime[] {
+  const lines = textOf(html).split('\n').map((l) => l.trim()).filter(Boolean);
+  const out = new Map<string, Showtime>();
+  let date = ubDateStr(nowMs);
+  let movie: { title: string; duration: number | null } | null = null;
+  let branch: string | null = null;
+  let prev: string | null = null;
+
+  for (const line of lines) {
+    const d = PRIME_DATE.exec(line);
+    if (d) {
+      date = primeDate(+d[1], MONTHS.indexOf(d[2].toLowerCase()), nowMs);
+      branch = null;
+      continue;
+    }
+    if (PRIME_META.test(line)) {
+      const m = PRIME_DURATION.exec(line);
+      const total = m ? +(m[1] ?? 0) * 60 + +(m[2] ?? 0) : 0;
+      movie = prev ? { title: prev.slice(0, 120), duration: total >= 30 && total <= 360 ? total : null } : null;
+      branch = null;
+      prev = null;
+      continue;
+    }
+    if (PRIME_LEGEND.test(line)) {
+      branch = null; // «G: General» — дараагийн салбар / кино хүртэл цаг авахгүй
+      continue;
+    }
+    if (PRIME_BRANCH.test(line)) {
+      branch = line;
+      continue;
+    }
+    const t = PRIME_TIME.exec(line);
+    if (t) {
+      if (movie && branch) {
+        const startIso = `${date}T${pad(t[1])}:${t[2]}:00+08:00`;
+        out.set(`${movie.title}|${startIso}|${branch}`, { title: movie.title, startIso, durationMin: movie.duration, hall: null, branch });
+      }
+      continue;
+    }
+    if (PRIME_CODE_ONLY.test(line)) continue;
+    if (line.length >= 2 && line.length <= 120) prev = line;
+  }
+  return [...out.values()];
+}
+
+/**
+ * Нүүр хуудсанд маргаашийн үзвэр байхгүй бол маргаашийн огноо (YYYY-MM-DD) орсон ижил хостын нийтийн GET
+ * холбоосыг хайна. Байхгүй бол null — тэгвэл зөвхөн хуудсанд байгаа өдрүүд орно.
+ */
+export function primeTomorrowUrl(html: string, nowMs: number, parsed: Showtime[], base = PRIME.base): string | null {
+  const tomorrow = ubDateStr(nowMs + 86_400_000);
+  if (parsed.some((s) => s.startIso.startsWith(tomorrow))) return null;
+  const variants = [tomorrow, tomorrow.replace(/-/g, '/'), tomorrow.replace(/-/g, '')];
+  for (const m of html.matchAll(/href=["']([^"'#]+)["']/gi)) {
+    const href = decode(m[1]);
+    if (!variants.some((v) => href.includes(v))) continue;
+    try {
+      const u = new URL(href, `${base}/`);
+      if (u.origin === new URL(base).origin && !PRIVATE_PATH.test(u.pathname + u.search)) return u.toString();
+    } catch {
+      /* буруу URL */
+    }
+  }
+  return null;
+}
 
 export const PRIME: CinemaSite = {
   source: 'primecineplex.mn',
   idPrefix: 'prime',
   label: 'Prime',
   base: 'https://www.primecineplex.mn',
-  startPaths: ['/'],
-  maxRequests: 10,
-  brandWords: ['prime cineplex', 'primecineplex', 'прайм синеплекс', 'прайм'],
-  hostSuffix: 'primecineplex.mn',
+  path: '/',
+  brandWords: ['prime cineplex', 'прайм'],
+  parse: primeShowtimes,
+  nextUrl: (html, nowMs, parsed) => primeTomorrowUrl(html, nowMs, parsed),
 };
+
+// ---------------------------------------------------------------------------
+// Салбар → радарын цэг, тарах давалгаа
+// ---------------------------------------------------------------------------
 
 const hasBrand = (site: CinemaSite, s: string) => {
   const text = normalizeVenueText(s);
   return site.brandWords.some((w) => text.includes(normalizeVenueText(w)));
 };
 
-/** Лавлахад байгаа тухайн сүлжээний салбарууд (кино театр ангилалтай, нэр / alias-д сүлжээний нэр орсон). */
+/** Лавлахад байгаа тухайн сүлжээний салбар эсэх (кино театр ангилалтай, нэр / alias-д сүлжээний нэр орсон). */
 const isSiteVenue = (site: CinemaSite, v: Venue) => v.category === 'cinema' && [v.name, ...v.aliases].some((a) => hasBrand(site, a));
 
 /** Салбарын нэр → лавлах дахь тухайн сүлжээний салбар. Лавлахад байхгүй бол null (координат таахгүй). */
 export function siteVenue(site: CinemaSite, branch: string | null): Venue | null {
-  if (!branch) {
-    // Салбаргүй хуваарь: лавлахад тухайн сүлжээний ганцхан салбар байвал тэр нь.
-    const all = VENUES.filter((v) => isSiteVenue(site, v));
-    return all.length === 1 ? all[0] : null;
-  }
+  if (!branch) return null;
   for (const text of [branch, `${site.brandWords[0]} ${branch}`]) {
     const v = matchVenue(text);
     if (v && isSiteVenue(site, v)) return v;
@@ -77,163 +223,21 @@ export function siteVenue(site: CinemaSite, branch: string | null): Venue | null
 /** external_id-д орох тогтвортой түлхүүр — салбарын лавлах дахь нэрээс. */
 export const venueKey = (venue: Venue) => venue.name.toLowerCase().replace(/[^a-zа-яёөү0-9]+/g, '-').replace(/^-|-$/g, '');
 
-export interface SiteBranch {
-  name: string;
-  lat: number | null;
-  lng: number | null;
-}
-
-const BRANCH_LIST_KEY = /branch|cinema|theat(?:er|re)|location|salbar|салбар/i;
-const num = (v: unknown): number | null => {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d{1,3}\.\d+$/.test(v.trim()) ? +v : NaN;
-  return Number.isFinite(n) ? n : null;
-};
-
-/**
- * JSON доторх салбарын жагсаалт / салбарын объектууд: нэр + (сайт өөрөө өгсөн бол) координат.
- * Мөн координаттай, сүлжээний нэртэй аливаа объектыг (RSC props г.м.) салбар гэж үзнэ.
- */
-export function branchesFromJson(json: unknown, site?: CinemaSite, maxDepth = 10): SiteBranch[] {
-  const out = new Map<string, SiteBranch>();
-  let nodes = 0;
-  const coords = (o: Record<string, unknown>) => {
-    const lat = num(o.lat) ?? num(o.latitude);
-    const lng = num(o.lng) ?? num(o.lon) ?? num(o.long) ?? num(o.longitude);
-    return lat !== null && lng !== null ? { lat, lng } : { lat: null, lng: null };
-  };
-  const nameOf = (o: Record<string, unknown>) => str(o.name) ?? str(o.title) ?? str(o.name_mn) ?? str(o.branch_name) ?? str(o.cinema_name);
-  const add = (o: Record<string, unknown>) => {
-    const name = nameOf(o);
-    if (!name || name.length < 2 || name.length > 60) return;
-    const c = coords(o);
-    const prev = out.get(name);
-    if (!prev || (prev.lat === null && c.lat !== null)) out.set(name, { name, ...c });
-  };
-  const walk = (node: unknown, depth: number) => {
-    if (nodes++ > 400_000 || depth > maxDepth) return;
-    if (Array.isArray(node)) {
-      for (const el of node) walk(el, depth + 1);
-      return;
-    }
-    if (!isObj(node)) return;
-    if (site && coords(node).lat !== null && hasBrand(site, nameOf(node) ?? '')) add(node);
-    for (const [k, v] of Object.entries(node)) {
-      if (BRANCH_LIST_KEY.test(k)) {
-        if (Array.isArray(v)) for (const el of v) if (isObj(el)) add(el);
-        if (isObj(v)) add(v);
-        if (typeof v === 'string' && v.trim().length >= 2 && v.trim().length <= 60 && !/^https?:|^\/|^\$/.test(v.trim())) add({ name: v });
-      }
-      if (Array.isArray(v) || isObj(v)) walk(v, depth + 1);
-    }
-  };
-  walk(json, 0);
-  return [...out.values()];
-}
-
-/** Мөр нь салбарын нэр мэт эсэх: сүлжээний нэрээр эхэлсэн богино мөр, эсвэл лавлах дахь салбартай таарсан. */
-export function isBranchLine(site: CinemaSite, line: string): boolean {
-  const t = line.trim();
-  if (t.length < 3 || t.length > 40 || /\d{1,2}:\d{2}|©|\bLLC\b|ХХК/.test(t)) return false;
-  const norm = normalizeVenueText(t);
-  const starts = site.brandWords.some((w) => new RegExp(`^${normalizeVenueText(w)}\\s+\\S`).test(norm));
-  if (starts) return true;
-  const v = matchVenue(t);
-  return t.length <= 30 && v !== null && isSiteVenue(site, v);
-}
-
-/** HTML-ийн текстээс салбарын нэр байх магадлалтай богино мөрүүд. */
-export function branchesFromText(html: string, site: CinemaSite): string[] {
-  const out = new Set<string>();
-  for (const line of textOf(html).split('\n')) if (isBranchLine(site, line)) out.add(line.trim());
-  return [...out].slice(0, 20);
-}
-
-const SCHEDULE_HINT = /schedule|showtime|session|timetable|now-?showing|nowshowing|movies?|films?|cinema|branch|program|хуваарь|кино|үзвэр|цагийн|салбар/i;
-const STATIC_FILE = /\.(?:js|mjs|css|png|jpe?g|svg|webp|gif|ico|woff2?|ttf|pdf|mp4|map)$/i;
-
-/**
- * Хуудас / JS chunk-аас хуваарь, кино, салбарын НИЙТИЙН хуудас эсвэл GET API байж болох ижил хостын
- * URL-уудыг магадлалаар эрэмбэлж олно. Хувийн зам (login, order, seat, payment …) хэзээ ч орохгүй.
- */
-export function discoverUrls(text: string, base: string, cap = 10): string[] {
-  const origin = new URL(base).origin;
-  const scored = new Map<string, number>();
-  const add = (raw: string, score: number) => {
-    try {
-      if (/\$\{|\{\w*\}|:\w+\/|\/:\w+$/.test(raw)) return; // загвар зам (`/movie/${id}`, `/movie/:id`)
-      const u = new URL(decode(raw), base);
-      if (u.origin !== origin || PRIVATE_PATH.test(u.pathname + u.search) || STATIC_FILE.test(u.pathname)) return;
-      u.hash = '';
-      const key = u.toString();
-      if (key === `${origin}/`) return;
-      scored.set(key, Math.max(scored.get(key) ?? 0, score));
-    } catch {
-      /* буруу URL */
-    }
-  };
-  let m: RegExpExecArray | null;
-  const linkRe = /<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  while ((m = linkRe.exec(text))) {
-    const label = textOf(m[2]);
-    const score = (SCHEDULE_HINT.test(m[1]) ? 3 : 0) + (SCHEDULE_HINT.test(label) ? 2 : 0);
-    if (score > 0) add(m[1], score + (/schedule|showtime|session|хуваарь/i.test(`${m[1]} ${label}`) ? 2 : 0));
-  }
-  const apiRe = /["'`]((?:https?:\/\/[^"'`\s]+)?\/(?:api|wp-json|graphql|v\d)\/[^"'`\s<>]{2,120})["'`]/g;
-  while ((m = apiRe.exec(text))) if (SCHEDULE_HINT.test(m[1])) add(m[1], 9);
-  const jsonRe = /["'`]([^"'`\s<>]{2,160}\.json)["'`]/g;
-  while ((m = jsonRe.exec(text))) if (SCHEDULE_HINT.test(m[1])) add(m[1], 8);
-  return [...scored.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length).slice(0, cap).map(([u]) => u);
-}
-
-/**
- * Оношилгоонд: аль ч хостын API мэт харагдах мөрүүд (уншихгүй, зөвхөн жагсаана). `skip`-д таарсан
- * (хувийн) зам орохгүй; `prefer`-д таарсан нь эхэнд.
- */
-export function apiHints(text: string, cap = 14, skip: RegExp = PRIVATE_PATH, prefer: RegExp = SCHEDULE_HINT): string[] {
-  const out = new Set<string>();
-  const re = /["'`]((?:https?:\/\/[a-z0-9.-]+(?::\d+)?)?\/(?:api|graphql|v\d)(?:\/[^"'`\s<>]{0,100})?|https?:\/\/(?:[a-z0-9-]+\.)*(?:api|backend|admin|cms|service)[a-z0-9.-]*\.[a-z]{2,}[^"'`\s<>]{0,80})["'`]/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) && out.size < cap * 4) if (!skip.test(m[1].replace(/^https?:\/\/[^/]+/, ''))) out.add(m[1]);
-  return [...out].sort((a, b) => Number(prefer.test(b)) - Number(prefer.test(a))).slice(0, cap);
-}
-
-/** SPA бол шалгах 1–2 үндсэн JS chunk (тухайн сайтын хостоос; polyfill, framework, vendor биш). */
-export function mainScripts(html: string, base: string, hostSuffix: string, cap = 2): string[] {
-  const urls: string[] = [];
-  for (const m of html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+\.m?js(?:\?[^"']*)?)["']/gi)) {
-    try {
-      const u = new URL(decode(m[1]), base);
-      if (!(u.hostname === hostSuffix || u.hostname.endsWith(`.${hostSuffix}`)) || /polyfill|webpack|framework|vendor|runtime|gtm|analytics|chunk-vendors/i.test(u.pathname)) continue;
-      if (!urls.includes(u.toString())) urls.push(u.toString());
-    } catch {
-      /* буруу URL */
-    }
-  }
-  const rank = (u: string) => (/\/(?:main|app|index|_app|page|layout)[.-]|pages\/_app|app\/page|app\/layout/i.test(u) ? 0 : 1);
-  return urls.sort((a, b) => rank(a) - rank(b)).slice(0, cap);
-}
-
 export interface SiteResult extends WaveResult {
   /** Улаанбаатараас гадуурх салбарууд (Эрдэнэт, Дархан …) — алгассан. */
   outsideBranches: string[];
-  /** «Байршил шалгах»: лавлахад байхгүй УБ-ын салбарууд, сайт координат өгсөн бол түүнтэй нь. */
-  review: string[];
-  /** Лавлахын координат сайтын өгсөн координатаас 50 м-ээс их зөрсөн салбарууд. */
-  coordNotes: string[];
+  /** Үзвэрт гарсан бүх салбарын нэр. */
+  branches: string[];
 }
-
-const outsideUb = (b: SiteBranch) => provinceInVenue(b.name) !== null || (b.lat !== null && b.lng !== null && !inUbBounds(b.lat, b.lng));
 
 /**
  * Сүлжээний үзвэрүүдээс радарын мөрүүд. Орон нутгийн салбарыг хасна; лавлахад байхгүй УБ-ын салбарыг
- * радарт оруулахгүй, `review`-д мэдээлнэ.
+ * радарт оруулахгүй — `unmappedBranches`-д («Байршил шалгах») мэдээлнэ.
  */
-export function buildSiteWaves(site: CinemaSite, showtimes: Showtime[], branches: SiteBranch[], nowMs: number): SiteResult {
-  const known = new Map(branches.map((b) => [b.name, b]));
-  for (const s of showtimes) if (s.branch && !known.has(s.branch.trim())) known.set(s.branch.trim(), { name: s.branch.trim(), lat: null, lng: null });
-  const outside = [...known.values()].filter(outsideUb).map((b) => b.name);
+export function buildSiteWaves(site: CinemaSite, showtimes: Showtime[], nowMs: number): SiteResult {
+  const branches = [...new Set(showtimes.map((s) => s.branch?.trim()).filter((b): b is string => !!b))];
+  const outside = branches.filter((b) => provinceInVenue(b) !== null);
   const inUb = showtimes.filter((s) => !s.branch || !outside.includes(s.branch.trim()));
-
   const waves = buildCinemaWaves(inUb, nowMs, {
     idPrefix: site.idPrefix,
     ticketUrl: `${site.base}/`,
@@ -242,24 +246,13 @@ export function buildSiteWaves(site: CinemaSite, showtimes: Showtime[], branches
       return venue ? { venue, key: venueKey(venue) } : null;
     },
   });
-  const review = [...known.values()]
-    .filter((b) => !outside.includes(b.name) && !siteVenue(site, b.name))
-    .map((b) => (b.lat !== null && b.lng !== null ? `${b.name} (${b.lat}, ${b.lng})` : b.name));
-  for (const name of waves.unmappedBranches) if (!review.some((r) => r === name || r.startsWith(`${name} (`))) review.push(name);
-
-  const coordNotes: string[] = [];
-  for (const b of known.values()) {
-    const v = b.lat !== null && b.lng !== null ? siteVenue(site, b.name) : null;
-    if (!v || b.lat === null || b.lng === null) continue;
-    const off = Math.round(distanceMeters({ lat: b.lat, lng: b.lng }, v));
-    const note = `${v.name} — сайт: ${b.lat}, ${b.lng} (одоо ${v.lat}, ${v.lng}; ${off} м зөрүү)`;
-    if (off > 50 && !coordNotes.some((n) => n.startsWith(`${v.name} —`))) coordNotes.push(note);
-  }
-  return { ...waves, outsideBranches: outside, review, coordNotes };
+  // Өнөөдөр / маргаашийн цонхноос гадуурх үзвэрийн танигдаагүй салбарыг ч мэдээлнэ.
+  const unmapped = branches.filter((b) => !outside.includes(b) && !siteVenue(site, b));
+  return { ...waves, unmappedBranches: unmapped, outsideBranches: outside, branches };
 }
 
 export function formatSiteDiagnostic(
-  d: { label: string; siteType: string; probes: Probe[]; candidates: string[]; apis: string[]; branches: string[]; keys: string[]; snippetFrom: string; snippet: string; flightSnippet?: string },
+  d: { label: string; siteType: string; probes: Probe[]; branches: string[]; keys: string[]; snippetFrom: string; snippet: string; flightSnippet?: string },
   limit = 3500,
 ): string {
   const short = (u: string) => u.replace(/^https?:\/\//, '');
@@ -267,8 +260,6 @@ export function formatSiteDiagnostic(
     `[${d.label} оношилгоо]`,
     `Сайтын төрөл: ${d.siteType}`,
     ...d.probes.map((p) => `GET ${short(p.url)} → ${p.status}${p.contentType ? ` | ${p.contentType.split(';')[0]}` : ''}${p.bytes !== undefined ? ` | ${p.bytes} тэмдэгт` : ''}${p.showtimes !== undefined ? ` | үзвэр: ${p.showtimes}` : ''}`),
-    `Нийтийн хуудас / API (ижил хост): ${d.candidates.map(short).join(' ; ').slice(0, 500) || 'олдсонгүй'}`,
-    `Кодод дурдагдсан API: ${d.apis.join(' ; ').slice(0, 500) || 'олдсонгүй'}`,
     `Салбарууд: ${d.branches.join(' ; ').slice(0, 400) || 'олдсонгүй'}`,
     `Өгөгдлийн түлхүүрүүд: ${d.keys.join(' ; ').slice(0, 600) || 'олдсонгүй'}`,
     `Хэсэг (${short(d.snippetFrom)}):`,

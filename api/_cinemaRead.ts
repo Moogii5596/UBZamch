@@ -173,15 +173,16 @@ export function nextFlightText(html: string): string {
 
 /**
  * Flight урсгалын мөр бүр `id:өгөгдөл` хэлбэртэй; өгөгдөл нь ихэвчлэн JSON (заримдаа `I`, `HL` угтвартай).
- * JSON болж задрах мөрүүдийг буцаана — React элементийн мод дотор props болж суусан өгөгдөл ч багтана.
+ * JSON болж задрах мөрүүдийг id-аар нь буцаана — React элементийн мод дотор props болж суусан өгөгдөл ч
+ * багтана. Өөр мөр рүү заасан `"$1a"` маягийн холбоосыг дуудагч нь энэ map-аас тайлна.
  */
-export function nextFlightJson(html: string): unknown[] {
-  const out: unknown[] = [];
+export function nextFlightRows(html: string): Map<string, unknown> {
+  const out = new Map<string, unknown>();
   for (const line of nextFlightText(html).split('\n')) {
-    const m = /^[0-9a-f]+:[A-Z]{0,2}([[{].*)$/.exec(line);
+    const m = /^([0-9a-f]+):[A-Z]{0,2}([[{].*)$/.exec(line);
     if (!m) continue;
     try {
-      out.push(JSON.parse(m[1]));
+      out.set(m[1], JSON.parse(m[2]));
     } catch {
       /* JSON биш мөр (текст хэсэг) */
     }
@@ -189,10 +190,7 @@ export function nextFlightJson(html: string): unknown[] {
   return out;
 }
 
-/** Хуудасны бүх суулгасан өгөгдөл: `application/json` / `__NEXT_DATA__` болон App Router-ийн flight. */
-export function pageJson(html: string): unknown[] {
-  return [...embeddedJson(html), ...nextFlightJson(html)];
-}
+export const nextFlightJson = (html: string): unknown[] => [...nextFlightRows(html).values()];
 
 /** Flight / JSON модны гүн — React элементийн мод гүн байдаг тул энгийн JSON-оос их. */
 export const DEEP = 80;
@@ -231,86 +229,6 @@ export const textOf = (html: string) =>
     .replace(/ ?\n ?/g, '\n')
     .replace(/\n{2,}/g, '\n')
     .trim();
-
-const TIME_LINE = /^(?:\s*(?:[01]?\d|2[0-3]):[0-5]\d\s*[,|·/]?)+$/;
-const DATE_LINE = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/;
-const DURATION_TEXT = /^(?:үргэлжлэх\s*(?:хугацаа)?\s*:?\s*)?(?:(\d{1,2})\s*(?:цаг|ц)\.?\s*)?(?:(\d{1,3})\s*(?:минут|мин|м|min)\.?)?$/i;
-const NOISE_LINE = /^(?:PG(?:-\d+)?|R|G|NC-17|\d{1,2}\+|[23]D|IMAX|4DX|VIP|MN|EN|SUB|DUB)$/i;
-
-export interface ScheduleText {
-  showtimes: Showtime[];
-  /** Хуудсанд огноо байгаагүй тул цагуудыг өнөөдрийнх гэж үзсэн эсэх. */
-  assumedToday: boolean;
-}
-
-/**
- * SSR хуудасны текстээс (тагуудыг мөр болгон задалсны дараа) хуваарь унших төлөвт машин:
- * салбарын мөр (`isBranch`), огноо (YYYY-MM-DD), үргэлжлэх хугацаа («1 цаг 56 мин»), цагийн мөр («19:30»).
- * Киноны нэр: хуудасны гарчиг (h1–h6) таарвал тэр; гарчиггүй бол үргэлжлэх хугацааны өмнөх эхний мөр.
- * Зөвхөн цагаас бүрдсэн мөрийг л үзвэр гэж үзнэ (ажлын цаг, өгүүлбэр доторх цагийг авахгүй).
- * Найдваргүй үед хоосон буцаана: дор хаяж нэг кино үргэлжлэх хугацаатай, эсвэл 2+ кино цагтай байх ёстой.
- */
-export function showtimesFromScheduleText(html: string, isBranch: (line: string) => boolean, today: string): ScheduleText {
-  const headings = new Set<string>();
-  for (const m of html.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)) {
-    const t = textOf(m[1]).replace(/\n/g, ' ').trim();
-    if (t.length >= 2 && t.length <= 90) headings.add(t);
-  }
-  const lines = textOf(html).split('\n').map((l) => l.trim()).filter(Boolean);
-  const headingMode = lines.some((l) => headings.has(l) && !isBranch(l));
-
-  interface Movie { title: string; duration: number | null }
-  const found: { movie: Movie; start: string; branch: string | null; dated: boolean }[] = [];
-  let movie: Movie | null = null;
-  let branch: string | null = null;
-  let date: string | null = null;
-  let buffer: string[] = [];
-  let sawDate = false;
-
-  for (const line of lines) {
-    if (line.length > 90) {
-      buffer = [];
-      continue;
-    }
-    const d = DATE_LINE.exec(line);
-    if (d) {
-      date = `${d[1]}-${pad(d[2])}-${pad(d[3])}`;
-      sawDate = true;
-      continue;
-    }
-    if (isBranch(line) && !/\d{1,2}:\d{2}/.test(line)) {
-      branch = line;
-      continue;
-    }
-    if (TIME_LINE.test(line)) {
-      if (movie) for (const t of line.matchAll(/([01]?\d|2[0-3]):([0-5]\d)/g)) found.push({ movie, start: `${date ?? ''}T${pad(t[1])}:${t[2]}:00+08:00`, branch, dated: date !== null });
-      buffer = [];
-      continue;
-    }
-    const dur = /\d/.test(line) ? DURATION_TEXT.exec(line) : null;
-    if (dur && (dur[1] || dur[2])) {
-      const total = +(dur[1] ?? 0) * 60 + +(dur[2] ?? 0);
-      if (!headingMode && buffer.length > 0) movie = { title: buffer[0], duration: null };
-      if (movie && total >= 30 && total <= 360) movie.duration = total;
-      buffer = [];
-      continue;
-    }
-    if (NOISE_LINE.test(line) || line.length < 2) continue;
-    if (headingMode) {
-      if (headings.has(line)) movie = { title: line, duration: null };
-    } else buffer.push(line);
-  }
-
-  const movies = new Set(found.map((f) => f.movie));
-  const trusted = [...movies].some((m) => m.duration !== null) || movies.size >= 2;
-  if (!trusted) return { showtimes: [], assumedToday: false };
-  const out = new Map<string, Showtime>();
-  for (const f of found) {
-    const startIso = f.dated ? f.start : `${today}${f.start}`;
-    out.set(`${f.movie.title}|${startIso}|${f.branch ?? ''}`, { title: f.movie.title.slice(0, 120), startIso, durationMin: f.movie.duration, hall: null, branch: f.branch });
-  }
-  return { showtimes: [...out.values()], assumedToday: !sawDate && out.size > 0 };
-}
 
 // ---------------------------------------------------------------------------
 // robots.txt, сайтын төрөл, оношилгоо
