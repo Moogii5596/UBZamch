@@ -138,4 +138,101 @@ describe('/api/sync-ticketmn', () => {
     expect(sync.args.p_events).toEqual([]);
     expect(String(sync.args.p_error)).toContain(message);
   });
+  describe('today-only seat occupancy', () => {
+    // now = 2026-11-28 10:00 УБ. Өнөөдрийн 3 үзвэр, 2 хоногийн дараах 6 үзвэр, зураглалгүй 1.
+    const today = [
+      { id: 501, event_id: 3300, date: '2026-11-28T19:00:00+08:00', palace: 'UB Palace', seatmap_type: 'seatmap' },
+      { id: 502, event_id: 3301, date: '2026-11-28T20:00:00+08:00', palace: 'Улсын драмын эрдмийн театр', seatmap_type: 'seatmap' },
+      { id: 503, event_id: 3302, date: '2026-11-29T09:00:00+08:00', palace: 'UG Arena', seatmap_type: 'no_seatmap' },
+      { id: 504, event_id: 3303, date: '2026-11-28T21:00:00+08:00', palace: 'Монгол бөхийн өргөө' },
+    ];
+    const later = Array.from({ length: 6 }, (_, i) => ({ id: 600 + i, event_id: 3304 + i, date: '2026-11-30T19:00:00+08:00', palace: 'UB Palace' }));
+    const seatmap = (sold: number, free: number) => ({
+      sectors: [{ rows: [{ seats: [...Array.from({ length: sold }, (_, i) => ({ row: 1, number: i, status: 'sold' })), ...Array.from({ length: free }, (_, i) => ({ row: 2, number: i, status: 'available' }))] }] }],
+    });
+    let seatResponse: (url: string) => Response;
+
+    beforeEach(() => {
+      upstream = () => Response.json({ events: events(10), eventdates: [...today, ...later], hall: [], categories: [] });
+      const original = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init?: { body?: string; headers?: Record<string, string> }) => {
+        const url = String(input);
+        if (/ticket\.mn\/v1\/(?:eventdates\/\d+\/mixed-seatmap|upcoming_v3\/d\/\d+)\/$/.test(url)) {
+          outbound.push({ url, headers: init?.headers ?? {} });
+          return seatResponse(url);
+        }
+        return original(input, init);
+      });
+    });
+
+    const synced = () => rpcCalls.find((c) => c.fn === 'ubzamch_sync_events_v2')!.args.p_events as { external_id: string; fill_pct: number | null; crowd_estimate: number | null }[];
+    const rowOf = (eventId: number) => synced().find((e) => e.external_id.startsWith(`ticketmn:${eventId}:`))!;
+
+    it('reads seats only for seated sessions within 24 hours and stores rounded values', async () => {
+      seatResponse = (url) => {
+        if (url.includes('/eventdates/501/')) return Response.json(seatmap(1583, 517));
+        if (url.includes('/eventdates/502/')) return Response.json(seatmap(120, 480));
+        if (url.includes('/eventdates/504/')) return Response.json(seatmap(700, 1800));
+        return new Response('', { status: 404 });
+      };
+      const out = await run({ method: 'GET', headers: CRON });
+      expect(out.body).toMatchObject({ ok: true, seatChecked: 3, seatFilled: 3 });
+      expect(rowOf(3300)).toMatchObject({ fill_pct: 75, crowd_estimate: 1600 });
+      expect(rowOf(3301)).toMatchObject({ fill_pct: 20, crowd_estimate: 120 });
+      expect(rowOf(3303)).toMatchObject({ fill_pct: 30, crowd_estimate: 700 });
+      // Зураглалгүй үзвэр: газрын анхдагч тоо. Хол байгаа үзвэр: шалгаагүй.
+      expect(rowOf(3302)).toMatchObject({ fill_pct: null, crowd_estimate: 3000 });
+      expect(rowOf(3304)).toMatchObject({ fill_pct: null, crowd_estimate: 2000 });
+      const seatCalls = outbound.map((o) => o.url).filter((u) => u.includes('seatmap') || u.includes('/d/'));
+      expect(seatCalls.sort()).toEqual([
+        'https://ticket.mn/v1/eventdates/501/mixed-seatmap/',
+        'https://ticket.mn/v1/eventdates/502/mixed-seatmap/',
+        'https://ticket.mn/v1/eventdates/504/mixed-seatmap/',
+      ]);
+      expect(String(out.body.error)).toContain('Суудлын дүүргэлт: 24 цагийн доторх 3 үзвэрээс 3-д тооцов');
+      // Яг зарагдсан тоо хаана ч гарахгүй.
+      expect(JSON.stringify(out.body) + JSON.stringify(synced())).not.toMatch(/1583|517/);
+    });
+
+    it('stops at 401/403 and keeps venue defaults, with a one-session diagnostic', async () => {
+      seatResponse = (url) => new Response('{"detail":"Authentication credentials were not provided."}', { status: url.includes('seatmap') ? 401 : 403 });
+      const out = await run({ method: 'GET', headers: CRON });
+      expect(out.body).toMatchObject({ ok: true, seatChecked: 3, seatFilled: 0 });
+      expect(rowOf(3300)).toMatchObject({ fill_pct: null, crowd_estimate: 2000 });
+      const seatCalls = outbound.map((o) => o.url).filter((u) => u.includes('seatmap') || u.includes('/d/'));
+      // Нэг үзвэр дээр хоёр endpoint-ийг нэг нэг удаа асуугаад л зогсоно.
+      expect(seatCalls).toEqual(['https://ticket.mn/v1/eventdates/501/mixed-seatmap/', 'https://ticket.mn/v1/upcoming_v3/d/501/']);
+      const error = String(out.body.error);
+      expect(error).toContain('нэвтрэлт шаардаж байна (401/403)');
+      expect(error).toContain('[Суудлын оношилгоо] eventdate id=501');
+      expect(error).toContain('GET ticket.mn/v1/eventdates/501/mixed-seatmap/ → 401');
+      expect(error).toContain('GET ticket.mn/v1/upcoming_v3/d/501/ → 403');
+    });
+
+    it('prints the status distribution and one seat when statuses cannot be classified', async () => {
+      seatResponse = (url) =>
+        url.includes('seatmap')
+          ? Response.json({ data: Array.from({ length: 60 }, (_, i) => ({ row: 1, number: i, status: i < 40 ? 2 : 1, price: 30000 })) })
+          : Response.json({ id: 501, palace: 'UB Palace', seatmap_type: 'seatmap' });
+      const out = await run({ method: 'GET', headers: CRON });
+      expect(out.body).toMatchObject({ ok: true, seatFilled: 0 });
+      const error = String(out.body.error);
+      expect(error).toContain('[Суудлын оношилгоо] eventdate id=501');
+      expect(error).toContain('→ 200 | keys: data | суудлын объект: 60 (status=2:40, status=1:20)');
+      expect(error).toContain('нэг суудал: {"row":1,"number":0,"status":2,"price":30000}');
+      expect(error).toContain('GET ticket.mn/v1/upcoming_v3/d/501/ → 200 | keys: id,palace,seatmap_type');
+      // Тайлагдаагүй тул 3 хүртэл үзвэрээр туршаад зогсоно (үзвэр бүрт 2 endpoint).
+      expect(outbound.filter((o) => o.url.includes('seatmap') || o.url.includes('/d/')).length).toBeLessThanOrEqual(6);
+    });
+
+    it('never checks more than 15 sessions in one sync', async () => {
+      const many = Array.from({ length: 30 }, (_, i) => ({ id: 700 + i, event_id: 3300 + (i % 10), date: `2026-11-28T${String(11 + (i % 12)).padStart(2, '0')}:${i < 12 ? '00' : i < 24 ? '15' : '30'}:00+08:00`, palace: 'UB Palace' }));
+      upstream = () => Response.json({ events: events(10), eventdates: many, hall: [], categories: [] });
+      seatResponse = () => Response.json(seatmap(300, 300));
+      const out = await run({ method: 'GET', headers: CRON });
+      expect(out.body).toMatchObject({ seatChecked: 15, seatFilled: 15 });
+      expect(outbound.filter((o) => o.url.includes('seatmap')).length).toBe(15);
+      expect(synced().filter((e) => e.fill_pct !== null)).toHaveLength(15);
+    });
+  });
 });

@@ -8,11 +8,22 @@
  * Бичилт: `ubzamch_sync_events_v2` RPC (CRON_SECRET-ийн hash-аар хамгаалагдсан). Эх сурвалжаас
  *   алга болсон автомат мөрүүдийг нууна; админы зассан / гараар нэмсэн мөрд хүрэхгүй.
  */
-import { isUpcomingPayload, mapUpcomingV3 } from './_upcoming.js';
+import { fillPctFromObject, formatSeatDiagnostic, occupancyFromPct, occupancyFromStats, scanSeatJson, type SeatProbe } from './_seats.js';
+import { isUpcomingPayload, mapUpcomingV3, type UpcomingResult } from './_upcoming.js';
 
 const SOURCE_URL = 'https://ticket.mn/v1/upcoming_v3/';
 const UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+
+/** Суудлын дүүргэлтийг зөвхөн ойрын 24 цагийн үзвэрт, нэг синкт дээд тал нь 15 үзвэрт шалгана. */
+const SEAT_WINDOW_MS = 24 * 3_600_000;
+const MAX_SEAT_SESSIONS = 15;
+const MAX_SEAT_REQUESTS = 18;
+/** Нийтэд (нэвтрэлтгүй) нээлттэй байж болох суудлын endpoint-ууд, туршиж үзэх дарааллаар. */
+const SEAT_ENDPOINTS = [
+  (id: string) => `https://ticket.mn/v1/eventdates/${id}/mixed-seatmap/`,
+  (id: string) => `https://ticket.mn/v1/upcoming_v3/d/${id}/`,
+];
 
 interface Req {
   method?: string;
@@ -94,6 +105,122 @@ async function fetchUpcoming(): Promise<{ json: unknown; error: string | null }>
   }
 }
 
+interface SeatOutcome {
+  checked: number;
+  filled: number;
+  note: string | null;
+  diagnostic: string | null;
+}
+
+/**
+ * Өнөөдрийн (ойрын 24 цагийн) суудалтай үзвэрүүдийн дүүргэлтийг нийтийн endpoint-оос уншиж,
+ * мөрүүдийн `fill_pct` / `crowd_estimate`-ийг ТОЙМОЛСОН утгаар шинэчилнэ.
+ *  - 401 / 403 буцаасан endpoint-ийг тэр дор нь орхино (нэвтрэлт тойрохгүй).
+ *  - Эхний 3 хүртэл үзвэр дээр аль endpoint ажилладгийг тогтоож, бусдад нь нэг нэг хүсэлт илгээнэ.
+ */
+async function enrichSeats(mapped: UpcomingResult, now: number): Promise<SeatOutcome> {
+  const rowById = new Map(mapped.rows.map((r) => [r.external_id, r]));
+  const targets = mapped.sessions
+    .filter((x) => !x.mapless && x.endMs > now && x.startMs <= now + SEAT_WINDOW_MS && rowById.get(x.externalId)?.fill_pct === null)
+    .sort((a, b) => a.startMs - b.startMs)
+    .slice(0, MAX_SEAT_SESSIONS);
+  const out: SeatOutcome = { checked: targets.length, filled: 0, note: null, diagnostic: null };
+  if (targets.length === 0) return out;
+
+  let requests = 0;
+  const dead = new Set<number>();
+  let authBlocked = false;
+  const probes: SeatProbe[] = [];
+  const done = new Set<string>();
+
+  const read = async (url: string): Promise<{ status: number | string; json: unknown; text: string }> => {
+    requests++;
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': UA, Accept: 'application/json', 'Accept-Language': 'mn-MN,mn;q=0.9,en;q=0.6', Referer: 'https://ticket.mn/' },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return { status: res.status, json: undefined, text: '' };
+      const text = await res.text();
+      try {
+        return { status: res.status, json: JSON.parse(text), text };
+      } catch {
+        return { status: `${res.status} (JSON биш)`, json: undefined, text: text.slice(0, 300) };
+      }
+    } catch (err) {
+      return { status: err instanceof Error ? err.name : 'алдаа', json: undefined, text: '' };
+    }
+  };
+
+  const apply = (target: (typeof targets)[number], json: unknown, scan = scanSeatJson(json)): boolean => {
+    const row = rowById.get(target.externalId);
+    if (!row) return false;
+    const pct = json && typeof json === 'object' && !Array.isArray(json) ? fillPctFromObject(json as Record<string, unknown>) : null;
+    const occ = scan.stats ? occupancyFromStats(scan.stats, target.capacity) : pct !== null ? occupancyFromPct(pct, target.capacity) : null;
+    if (!occ) return false;
+    row.fill_pct = occ.fillPct;
+    row.crowd_estimate = occ.crowd;
+    done.add(target.externalId);
+    out.filled++;
+    return true;
+  };
+
+  // 1) Аль endpoint суудлын мэдээлэл өгдгийг эхний цөөн үзвэр дээр тогтооно.
+  let endpoint: ((id: string) => string) | null = null;
+  for (const [n, sample] of targets.slice(0, 3).entries()) {
+    for (const [i, make] of SEAT_ENDPOINTS.entries()) {
+      if (dead.has(i) || requests >= MAX_SEAT_REQUESTS) continue;
+      const url = make(sample.eventdateId);
+      const r = await read(url);
+      if (r.status === 401 || r.status === 403) {
+        dead.add(i);
+        authBlocked = true;
+      }
+      const scan = r.json === undefined ? undefined : scanSeatJson(r.json);
+      if (n === 0) {
+        probes.push({
+          url,
+          status: r.status,
+          keys: r.json && typeof r.json === 'object' ? (Array.isArray(r.json) ? ['(array)'] : Object.keys(r.json)) : undefined,
+          scan,
+          snippet: r.json !== undefined ? JSON.stringify(Array.isArray(r.json) ? r.json[0] : r.json)?.slice(0, 300) : r.text,
+        });
+      }
+      if (r.json !== undefined && apply(sample, r.json, scan)) {
+        endpoint = make;
+        break;
+      }
+    }
+    if (endpoint || dead.size === SEAT_ENDPOINTS.length) break;
+  }
+
+  // 2) Үлдсэн үзвэрүүдэд нэг нэг хүсэлт (зэрэг 3).
+  if (endpoint) {
+    const make = endpoint;
+    const rest = targets.filter((x) => !done.has(x.externalId));
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(3, rest.length) }, async () => {
+        while (next < rest.length && requests < MAX_SEAT_REQUESTS) {
+          const target = rest[next++];
+          const r = await read(make(target.eventdateId));
+          if (r.json !== undefined) apply(target, r.json);
+        }
+      }),
+    );
+  }
+
+  if (out.filled > 0) out.note = `Суудлын дүүргэлт: 24 цагийн доторх ${targets.length} үзвэрээс ${out.filled}-д тооцов`;
+  else {
+    out.note = authBlocked
+      ? 'Суудлын мэдээлэл нэвтрэлт шаардаж байна (401/403) — алгасав, газрын анхдагч тоог ашиглана'
+      : `Суудлын дүүргэлт тооцож чадсангүй (24 цагийн доторх ${targets.length} үзвэр) — газрын анхдагч тоог ашиглана`;
+    out.diagnostic = formatSeatDiagnostic(targets[0].eventdateId, probes);
+  }
+  return out;
+}
+
 export default async function handler(req: Req, res: Res): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
   let denied: string | null;
@@ -127,11 +254,18 @@ export default async function handler(req: Req, res: Res): Promise<void> {
 
   const rows = mapped?.rows ?? [];
   const notes: string[] = [];
+  let seats: SeatOutcome = { checked: 0, filled: 0, note: null, diagnostic: null };
   if (mapped && rows.length > 0) {
+    try {
+      seats = await enrichSeats(mapped, Date.now());
+    } catch (err) {
+      seats.note = `Суудлын шалгалт алдаатай: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    if (seats.note) notes.push(seats.note);
     if (mapped.unmapped.length) notes.push(`Байршил шалгах (${mapped.unmapped.length}): ${mapped.unmapped.slice(0, 25).join(', ')}`);
     if (mapped.outsideVenues.length) notes.push(`Орон нутаг / гадаад гэж алгассан (${mapped.stats.outside}): ${mapped.outsideVenues.slice(0, 12).join(', ')}`);
   }
-  const logText = [fatal, ...notes].filter(Boolean).join(' | ') || null;
+  const logText = [[fatal, ...notes].filter(Boolean).join(' | '), seats.diagnostic].filter(Boolean).join('\n') || null;
 
   try {
     const saved = await rpc<{ ok: boolean; status: string; upserted: number; skipped: number; deactivated: number }>(
@@ -154,11 +288,13 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       deactivated: saved.deactivated,
       skippedOutside: mapped?.stats.outside ?? 0,
       unmapped: mapped?.unmapped ?? [],
+      seatChecked: seats.checked,
+      seatFilled: seats.filled,
       summary: ok
         ? `Дууслаа: ${rows.length} удахгүй болох УБ үзвэр хадгаллаа (${mapped?.stats.outside ?? 0} орон нутаг / гадаад алгассан${saved.deactivated ? `, ${saved.deactivated} хуучирсан мөр нуусан` : ''})`
         : `Амжилтгүй: ${fatal ?? 'хадгалах үед алдаа гарлаа'}`,
       // Амжилттай үед зөвхөн анхаарах зүйлс; амжилтгүй үед шалтгаан.
-      error: ok ? (notes.join('\n') || null) : (fatal ?? 'Хадгалах үед алдаа гарлаа'),
+      error: ok ? ([...notes, seats.diagnostic].filter(Boolean).join('\n') || null) : (fatal ?? 'Хадгалах үед алдаа гарлаа'),
     });
   } catch (err) {
     res.status(502).json({

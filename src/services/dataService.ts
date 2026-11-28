@@ -16,6 +16,7 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
+import { demandLevel } from '../../api/_seats';
 
 const MIN = 60_000;
 const KEYS = {
@@ -426,7 +427,8 @@ function eventPins(events: UBEvent[]): Pin[] {
         id: e.id,
         name: `${e.venue} — ${e.name}`,
         category: 'event' as const,
-        demand: 'high' as const,
+        // Суудлын дүүргэлт мэдэгдэж байвал түвшинг түүгээр тодорхойлно; үгүй бол эвент = өндөр.
+        demand: e.fillPct != null ? demandLevel(e.fillPct, e.crowd) : ('high' as const),
         tip: e.tip,
         lat: e.lat,
         lng: e.lng,
@@ -562,6 +564,7 @@ interface EventRow {
   ticket_url: string | null;
   source: string | null;
   is_demo: boolean;
+  fill_pct?: number | null;
 }
 
 const hhmm = (ms: number) => {
@@ -583,7 +586,11 @@ function rowToEvent(row: EventRow): UBEvent {
     endsAt,
     tip: [
       row.category,
-      crowd ? `~${crowd.toLocaleString('en-US')} хүн` : null,
+      row.fill_pct != null
+        ? `Дүүргэлт: ~${row.fill_pct}%${crowd ? ` · ~${crowd.toLocaleString('en-US')} хүн` : ''}`
+        : crowd
+          ? `~${crowd.toLocaleString('en-US')} хүн`
+          : null,
       `${hhmm(endsAt)}-д тарна. 10–15 минутын өмнө очвол зорчигчоо түрүүлж авна.`,
     ]
       .filter(Boolean)
@@ -593,6 +600,7 @@ function rowToEvent(row: EventRow): UBEvent {
     category: row.category ?? undefined,
     ticketUrl: row.ticket_url ?? undefined,
     source: row.source ?? undefined,
+    fillPct: row.fill_pct ?? null,
   };
 }
 
@@ -614,7 +622,7 @@ export async function getEvents(): Promise<UBEvent[]> {
     const { data, error } = await supabase
       .from('ubzamch_events')
       .select(
-        'id, title, venue, lat, lng, crowd_estimate, starts_at, ends_at, duration_minutes, category, ticket_url, source, is_demo',
+        'id, title, venue, lat, lng, crowd_estimate, starts_at, ends_at, duration_minutes, category, ticket_url, source, is_demo, fill_pct',
       )
       .eq('is_active', true)
       .gt('ends_at', new Date(now - EVENT_EXIT_WINDOW).toISOString())

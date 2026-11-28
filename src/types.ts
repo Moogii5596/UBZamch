@@ -43,6 +43,8 @@ export interface UBEvent {
   ticketUrl?: string;
   /** 'ticket.mn' | 'manual' | undefined (жишээ өгөгдөл). */
   source?: string;
+  /** Суудлын дүүргэлтийн тойм хувь (5-ын үржвэр); мэдэгдэхгүй бол null. */
+  fillPct?: number | null;
 }
 
 export type FlightStatus = 'landing' | 'ontime' | 'delayed';

@@ -71,3 +71,11 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 4. Bundle / chunk / sitemap / probe / оношилгооны кодыг устгах (`_discover`, `_ticketapi`, `_ticketmn`)
 - [x] 5. Тест (upcoming, venues, handler), build, push
 - [ ] 6. Production deploy шалгах, бодит синкээр Дархан ба «Тодорхойгүй газар» мөрүүд алга болсныг батлах
+
+## Үе шат 7 — Өнөөдрийн эвентийн дүүргэлт, эрэлтийн түвшин
+- [x] 1. `api/_seats.ts`: суудлын тооноос тоймолсон дүүргэлт (5%), хүний тоо (10 / 50), түвшин (өндөр / дунд / бага)
+- [x] 2. Синк: зөвхөн 24 цагийн доторх суудалтай үзвэр, ≤15; 401/403 дээр зогсох; mapless бол газрын анхдагч тоо
+- [x] 3. Migration `0008`: `fill_pct`, `fill_checked_at`; `ubzamch_sync_events_v2` ба API view шинэчлэл
+- [x] 4. UI: Эвент карт «Дүүргэлт: ~75% · ~1,600 хүн», Радарын цэгийн «Түвшин»
+- [x] 5. Тест, build, push
+- [ ] 6. Бодит синкээр суудлын endpoint-ийн хариуг батлах (эсвэл `[Суудлын оношилгоо]`-оор схемийг тогтоох)
