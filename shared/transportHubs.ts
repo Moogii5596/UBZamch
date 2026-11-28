@@ -306,6 +306,16 @@ export const DEFAULT_VOKZAL_TRAINS: TransportSchedule[] = [
   seed('vokzal-272', 'vokzal', 'train', '№272 Сүхбаатар → УБ', '15:20', null, 350, 'medium', 'Дарханаар, өдрийн галт тэрэг', false),
 ];
 
+/**
+ * Вокзалд ирэх олон улсын галт тэрэг — УБТЗ-ын албан ёсны PDF хуваарь (ubtz.mn/file/14.pdf). Migration 0021-тэй ижил.
+ * №21/№33: Эрээнээс даваа, баасан гарч УБ-т мягмар, бямба 10:25-д; №23: Бээжингээс бямба гарч УБ-т ням 14:35-д.
+ */
+export const DEFAULT_VOKZAL_INTERNATIONAL: TransportSchedule[] = [
+  { ...seed('vokzal-21', 'vokzal', 'train', '№21 Эрээн → УБ', '10:25', null, 200, 'medium', 'Олон улсын; Замын-Үүдээр', false), daysOfWeek: [2, 6] },
+  { ...seed('vokzal-33', 'vokzal', 'train', '№33 Хөххот → УБ', '10:25', null, 200, 'medium', 'Олон улсын; Эрээнээс №21-тэй хамт', false), daysOfWeek: [2, 6] },
+  { ...seed('vokzal-23', 'vokzal', 'train', '№23 Бээжин → УБ', '14:35', null, 250, 'medium', 'Олон улсын; Бээжингээс бямба гарагт гарна', false), daysOfWeek: [7] },
+];
+
 /** Хуваарь табын галт тэрэгний мөр: «№264 Сүхбаатар → УБ» label-аас дугаар, гарах өртөөг салгана. */
 export interface VokzalTrain {
   id: string;
@@ -333,6 +343,7 @@ export function vokzalTrains(schedules: TransportSchedule[], now: number): Vokza
 /** Supabase холбогдоогүй үед (демо горим) ашиглах анхдагч хуваарь — migration-ийн seed-тэй ижил. */
 export const DEFAULT_TRANSPORT_SCHEDULES: TransportSchedule[] = [
   ...DEFAULT_VOKZAL_TRAINS,
+  ...DEFAULT_VOKZAL_INTERNATIONAL,
   seed('dragon-1', 'dragon_bus', 'bus', 'Баруун аймгуудын шөнийн автобус', '06:00', '09:00', 300, 'high', 'Даваа өглөө ачаалал өндөр'),
   seed('dragon-2', 'dragon_bus', 'bus', 'Ойрын аймгуудын өдрийн буулт', '13:00', '16:00', 200, 'medium'),
   seed('dragon-3', 'dragon_bus', 'bus', 'Дархан, Эрдэнэт, Булган оройн буулт', '18:30', '22:00', 350, 'high'),

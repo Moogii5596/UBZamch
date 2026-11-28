@@ -4,6 +4,7 @@ import {
   DEFAULT_AIRPORT_WAVES,
   DEFAULT_TENGER_WINDOWS,
   DEFAULT_TRANSPORT_SCHEDULES,
+  DEFAULT_VOKZAL_INTERNATIONAL,
   DEFAULT_VOKZAL_TRAINS,
   vokzalTrains,
   FLIGHT_BUFFER_MIN,
@@ -201,7 +202,7 @@ describe('Драгон авто вокзал', () => {
 
 describe('Vokzal real train arrivals (UBTZ eticket, 2026-11-29)', () => {
   it('replaces the guessed waves with the five daily trains', () => {
-    const vokzal = DEFAULT_TRANSPORT_SCHEDULES.filter((s) => s.hubId === 'vokzal');
+    const vokzal = DEFAULT_TRANSPORT_SCHEDULES.filter((s) => s.hubId === 'vokzal' && s.daysOfWeek.length === 7);
     expect(vokzal).toEqual(DEFAULT_VOKZAL_TRAINS);
     expect(vokzal.map((s) => [s.label, s.startTime, s.isEstimated, s.daysOfWeek.length])).toEqual([
       ['№264 Сүхбаатар → УБ', '06:15', false, 7],
@@ -230,8 +231,31 @@ describe('Vokzal real train arrivals (UBTZ eticket, 2026-11-29)', () => {
       ['№264', '2026-11-30T22:15:00.000Z'],
       ['№311', '2026-11-30T22:15:00.000Z'],
       ['№285', '2026-11-30T23:05:00.000Z'],
+      ['№21', '2026-12-01T02:25:00.000Z'],
+      ['№33', '2026-12-01T02:25:00.000Z'],
+      ['№23', '2026-12-06T06:35:00.000Z'],
     ]);
     expect(trains[0]).toMatchObject({ trainNo: '№275', from: 'Замын-Үүд' });
+  });
+
+  it('international trains arrive only on their weekdays and match migration 0021', () => {
+    expect(DEFAULT_VOKZAL_INTERNATIONAL.map((s) => [s.label, s.startTime, s.daysOfWeek, s.isEstimated])).toEqual([
+      ['№21 Эрээн → УБ', '10:25', [2, 6], false],
+      ['№33 Хөххот → УБ', '10:25', [2, 6], false],
+      ['№23 Бээжин → УБ', '14:35', [7], false],
+    ]);
+    expect(DEFAULT_TRANSPORT_SCHEDULES).toEqual(expect.arrayContaining(DEFAULT_VOKZAL_INTERNATIONAL));
+    const sql = readFileSync(new URL('../supabase/migrations/0021_ubzamch_vokzal_international_trains.sql', import.meta.url), 'utf8').replace(/ {2,}/g, ' ');
+    for (const t of DEFAULT_VOKZAL_INTERNATIONAL) {
+      expect(sql).toContain(`('vokzal', 'train', '${t.label}', '${t.startTime}', null::text, '{${t.daysOfWeek.join(',')}}'::smallint[], ${t.crowd}, '${t.demand}', false, true, '${t.notes}')`);
+    }
+    // Даваа 2026-11-30 08:00 → №21 мягмар 12-01 10:25, №23 ням 12-06 14:35
+    const next = vokzalTrains(DEFAULT_VOKZAL_INTERNATIONAL, ub('2026-11-30T08:00'));
+    expect(next.map((t) => [t.trainNo, new Date(t.eta).toISOString()])).toEqual([
+      ['№21', '2026-12-01T02:25:00.000Z'],
+      ['№33', '2026-12-01T02:25:00.000Z'],
+      ['№23', '2026-12-06T06:35:00.000Z'],
+    ]);
   });
 
   it('vokzalTrains reads admin-edited rows and skips buses, other hubs and inactive rows', () => {
