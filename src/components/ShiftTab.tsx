@@ -1,3 +1,4 @@
+import { track } from '../lib/telemetry';
 import { useEffect, useState } from 'react';
 import { Fuel, Play, Square, Undo2 } from 'lucide-react';
 import type { Shift } from '../types';
@@ -101,7 +102,10 @@ export function ShiftTab() {
           {active ? (
             <button
               type="button"
-              onClick={() => endShift().then(setShift)}
+              onClick={() => {
+                track('shift_action', 'end');
+                void endShift().then(setShift);
+              }}
               className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-alert text-base font-extrabold text-white active:brightness-90"
             >
               <Square size={20} aria-hidden /> Ээлж дуусгах
@@ -109,7 +113,10 @@ export function ShiftTab() {
           ) : (
             <button
               type="button"
-              onClick={() => startShift().then(setShift)}
+              onClick={() => {
+                track('shift_action', 'start');
+                void startShift().then(setShift);
+              }}
               className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-taxi text-base font-extrabold text-ink active:brightness-90"
             >
               <Play size={20} aria-hidden /> {ended ? 'Шинэ ээлж эхлүүлэх' : 'Ээлж эхлүүлэх'}
@@ -153,7 +160,10 @@ export function ShiftTab() {
                   <button
                     key={q}
                     type="button"
-                    onClick={() => addShiftEntry('trip', q).then(setShift)}
+                    onClick={() => {
+                      track('shift_action', 'trip');
+                      void addShiftEntry('trip', q).then(setShift);
+                    }}
                     className="h-16 rounded-2xl bg-hot/15 text-base font-extrabold text-hot active:bg-hot/30"
                   >
                     +{fmtMoney(q)}
@@ -165,7 +175,10 @@ export function ShiftTab() {
                   label="Өөр дүн"
                   placeholder="Өөр дүн (₮)"
                   buttonLabel="Нэмэх"
-                  onAdd={(a) => addShiftEntry('trip', a).then(setShift)}
+                  onAdd={(a) => {
+                    track('shift_action', 'trip');
+                    return addShiftEntry('trip', a).then(setShift);
+                  }}
                 />
               </div>
             </section>
@@ -179,7 +192,10 @@ export function ShiftTab() {
                   label="Шатахууны зардал"
                   placeholder="Дүн (₮)"
                   buttonLabel="Хасах"
-                  onAdd={(a) => addShiftEntry('fuel', a).then(setShift)}
+                  onAdd={(a) => {
+                    track('shift_action', 'fuel');
+                    return addShiftEntry('fuel', a).then(setShift);
+                  }}
                 />
               </div>
             </section>
@@ -187,7 +203,10 @@ export function ShiftTab() {
             {last && (
               <button
                 type="button"
-                onClick={() => removeLastShiftEntry().then(setShift)}
+                onClick={() => {
+                  track('shift_action', 'undo');
+                  void removeLastShiftEntry().then(setShift);
+                }}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-line text-sm font-semibold text-slate-300 active:bg-card"
               >
                 <Undo2 size={18} aria-hidden /> Сүүлийн бичилтийг буцаах (

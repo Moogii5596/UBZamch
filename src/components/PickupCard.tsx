@@ -146,7 +146,7 @@ export function PickupCard({ pickup: p, now }: { pickup: Pickup; now: number }) 
         {p.is_my_job && active && (
           <>
             {p.requester_phone && <CallButton phone={p.requester_phone} label="Зорчигч руу залгах" />}
-            <button type="button" className={btnGhost} onClick={() => openDirections(p.pickup_lat, p.pickup_lng)}>
+            <button type="button" className={btnGhost} onClick={() => openDirections(p.pickup_lat, p.pickup_lng, { name: 'Хүргэлтийн дуудлага', category: 'pickup' })}>
               <Navigation size={18} aria-hidden /> Авах цэг рүү чиглэх
             </button>
             {p.status === 'accepted' && (

@@ -99,7 +99,7 @@ function EventCard({ e, now, showDate, onShowOnMap }: { e: UBEvent; now: number;
         </button>
         <button
           type="button"
-          onClick={() => openDirections(e.lat, e.lng)}
+          onClick={() => openDirections(e.lat, e.lng, { name: e.venue, category: 'event' })}
           className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-taxi px-5 text-[15px] font-extrabold text-ink active:brightness-90"
         >
           <Navigation size={19} aria-hidden /> Очих

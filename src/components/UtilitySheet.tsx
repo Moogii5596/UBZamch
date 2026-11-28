@@ -1,6 +1,5 @@
 import { Check, Navigation, AlertTriangle, X } from './Icons';
 import { SPOT_CATEGORY_META, confirmedAgoText, isMaybeClosed, spotDistanceText, spotLogo, type DriverSpot } from '../../shared/driverSpots';
-import { openDirections } from '../lib/util';
 import { MetricRow, SheetClose, SheetGrabber, sheetChip, sheetCls, sheetCta } from './ui';
 
 interface Props {
@@ -11,10 +10,12 @@ interface Props {
   vote: 'open' | 'closed' | null;
   onVote: (status: 'open' | 'closed') => void;
   onClose: () => void;
+  /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
+  onNavigate: () => void;
 }
 
 /** 24ц үйлчилгээний цэгийн карт: юу, хаана, нээлттэй эсэх, яаж очих. */
-export function UtilitySheet({ spot, now, gps, vote, onVote, onClose }: Props) {
+export function UtilitySheet({ spot, now, gps, vote, onVote, onClose, onNavigate }: Props) {
   const meta = SPOT_CATEGORY_META[spot.category];
   const distance = spotDistanceText(spot, gps ? { lat: gps[0], lng: gps[1] } : null);
   const confirmed = confirmedAgoText(spot.lastConfirmedAt, now);
@@ -77,7 +78,7 @@ export function UtilitySheet({ spot, now, gps, vote, onVote, onClose }: Props) {
           Хаасан ({spot.closedReports})
         </button>
       </div>
-      <button type="button" onClick={() => openDirections(spot.lat, spot.lng)} aria-label="Google Maps-аар чиглэх" className={`mt-2.5 w-full ${sheetCta}`}>
+      <button type="button" onClick={onNavigate} aria-label="Google Maps-аар чиглэх" className={`mt-2.5 w-full ${sheetCta}`}>
         <Navigation size={18} strokeWidth={2} aria-hidden />
         Чиглэх
       </button>

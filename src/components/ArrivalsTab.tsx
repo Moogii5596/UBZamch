@@ -15,7 +15,7 @@ function NavButton({ label, pos }: { label: string; pos: [number, number] }) {
   return (
     <button
       type="button"
-      onClick={() => openDirections(pos[0], pos[1])}
+      onClick={() => openDirections(pos[0], pos[1], { name: label, category: 'hub' })}
       className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-taxi px-3 text-[15px] font-extrabold text-ink active:brightness-90"
     >
       <Navigation size={20} aria-hidden /> {label}

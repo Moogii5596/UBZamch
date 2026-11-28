@@ -1,6 +1,6 @@
 import { Check, Clock, Navigation } from './Icons';
 import type { Pin } from '../types';
-import { CATEGORY_META, DEMAND_LABEL, distanceText, eventCountdown, openDirections, timeAgo } from '../lib/util';
+import { CATEGORY_META, DEMAND_LABEL, distanceText, eventCountdown, timeAgo } from '../lib/util';
 import { MetricRow, SheetClose, SheetGrabber, sheetChip, sheetCls, sheetCta, sheetSecondary, type Tone } from './ui';
 
 const DEMAND_TONE: Record<Pin['demand'], Tone> = { high: 'peak', medium: 'surge', low: 'idle' };
@@ -11,9 +11,11 @@ interface Props {
   gps: [number, number] | null;
   onClose: () => void;
   onConfirm: (id: string) => void;
+  /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
+  onNavigate: () => void;
 }
 
-export function PinSheet({ pin, now, gps, onClose, onConfirm }: Props) {
+export function PinSheet({ pin, now, gps, onClose, onConfirm, onNavigate }: Props) {
   const meta = CATEGORY_META[pin.category];
   const countdown = pin.endsAt ? eventCountdown(pin.endsAt, now) : null;
 
@@ -50,7 +52,7 @@ export function PinSheet({ pin, now, gps, onClose, onConfirm }: Props) {
           <Check size={18} strokeWidth={2} aria-hidden />
           {pin.confirmedByMe ? 'Баталсан' : 'Үнэн байна'} ({pin.confirmations})
         </button>
-        <button type="button" onClick={() => openDirections(pin.lat, pin.lng)} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
+        <button type="button" onClick={onNavigate} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
           <Navigation size={18} strokeWidth={2} aria-hidden />
           Чиглэх
         </button>

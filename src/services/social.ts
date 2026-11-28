@@ -5,6 +5,7 @@
  * дуудлага түгжих, 5К/7К/10К хязгаар, багийн гишүүнчлэл) сервер талд
  * хэрэгждэг. Энд зөвхөн дуудах, session хадгалах логик бий.
  */
+import { normalizeBehaviorStats, type BehaviorStats } from '../../shared/betaEvents';
 import type { TransportRow } from '../../shared/transportHubs';
 import type { DriverSpotRow } from '../../shared/driverSpots';
 import type { UserStats } from '../../shared/presence';
@@ -584,4 +585,11 @@ export async function adminZoneHistory(pin: string, days: HistoryDays, period: H
   });
   if (!r.ok) throw new Error(r.error ?? OFFLINE);
   return r as ZoneHistory;
+}
+
+/** /admin → «Зан төлөв»: хаалттай туршилтын жолооч нарын үйлдлийн тойм (сүүлийн `days` хоног, 1 = өнөөдөр). */
+export async function adminBehaviorStats(pin: string, days: number): Promise<BehaviorStats> {
+  const r = await rpc<{ ok: boolean; error?: string }>('ubzamch_admin_behavior_stats', { p_pin: pin, p_days: days });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+  return normalizeBehaviorStats(r);
 }

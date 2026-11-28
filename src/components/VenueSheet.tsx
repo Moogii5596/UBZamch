@@ -1,7 +1,7 @@
 import { Check, Navigation } from './Icons';
 import { VENUE_CATEGORY_LABEL } from '../../shared/venues';
 import { radarStatusText, ubClock, ubDayLabel, type VenuePin } from '../../shared/venueRadar';
-import { distanceText, openDirections } from '../lib/util';
+import { distanceText } from '../lib/util';
 import { MetricRow, SheetClose, SheetGrabber, TONE_DOT, TONE_TEXT, sheetChip, sheetCls, sheetCta, sheetSecondary } from './ui';
 
 interface Props {
@@ -12,10 +12,12 @@ interface Props {
   voted: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
+  onNavigate: () => void;
 }
 
 /** Газрын цэгийн карт — зөвхөн таксины эрэлтэд хамаатай зүйлс: хэзээ тарах, хэдэн хүн, яаж очих. */
-export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose }: Props) {
+export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose, onNavigate }: Props) {
   const schedule = venue.events.slice(0, 6);
   const more = venue.events.length - schedule.length;
   // Сүүлийн 30 минутын нийт жолооч нарын баталгаажуулалт (Supabase-ийн хамтын тоолуур).
@@ -73,7 +75,7 @@ export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose }: Props
           {voted ? 'Баталсан' : 'Үнэн байна'}
           {count > 0 ? ` (${count})` : ''}
         </button>
-        <button type="button" onClick={() => openDirections(venue.lat, venue.lng)} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
+        <button type="button" onClick={onNavigate} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
           <Navigation size={18} strokeWidth={2} aria-hidden />
           Чиглэх
         </button>

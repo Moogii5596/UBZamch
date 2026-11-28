@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DemandLevel, FilterKey, PinCategory } from '../types';
 import { EVENT_EXIT_WINDOW } from '../services/dataService';
 import { fmtKm, haversineKm } from '../../shared/topBanner';
+import { track } from './telemetry';
 
 export const UB_CENTER: [number, number] = [47.9188, 106.9176];
 export const AIRPORT: [number, number] = [47.6469, 106.8198];
@@ -41,7 +42,9 @@ export function distanceText(gps: [number, number] | null, lat: number, lng: num
   return gps ? fmtKm(haversineKm({ lat: gps[0], lng: gps[1] }, { lat, lng })) : '—';
 }
 
-export function openDirections(lat: number, lng: number): void {
+/** Google Maps-аар чиглүүлнэ. `meta` — зан төлөвийн бүртгэлд («Очих» дарсан цэгийн нэр, ангилал; координат биш). */
+export function openDirections(lat: number, lng: number, meta?: { name?: string | null; category?: string | null }): void {
+  track('navigate_click', meta?.name ?? null, meta?.category ?? null);
   window.open(directionsUrl(lat, lng), '_blank', 'noopener');
 }
 

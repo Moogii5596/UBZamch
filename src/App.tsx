@@ -41,6 +41,9 @@ import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './servi
 import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
 import { getPinOverrides } from './services/pinOverrides';
+import { BetaConsent } from './components/BetaConsent';
+import { getConsent, setConsent, setTelemetryUser, startTelemetry, track } from './lib/telemetry';
+import { betaUserLabel, shouldAskConsent } from '../shared/betaEvents';
 import { applyHubOverrides, applyPinOverrides, applyZoneOverrides, overrideMap, type PinOverride } from '../shared/pinOverrides';
 import { usePresenceHeartbeat } from './hooks/usePresenceHeartbeat';
 import { ubHeatmap } from '../shared/ubHeatmap';
@@ -58,6 +61,8 @@ function loadHeatPref(): boolean {
 }
 
 const NO_HEAT: never[] = [];
+/** Зан төлөвийн бүртгэл дэх табын нэр. */
+const TAB_EVENT_ID: Record<TabKey, string> = { map: 'radar', pickup: 'delivery', chat: 'chat', schedule: 'schedule', shift: 'shift' };
 
 /** 24ц дэд шүүлтүүрийн нэр (emoji-гүй). */
 const UTIL_SUB_LABEL: Record<SpotSubFilter, string> = { all: 'Бүгд', tire: 'Дугуй', food_coffee: 'Хоол/Кофе' };
@@ -101,6 +106,18 @@ export default function App() {
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
+
+  // Хаалттай туршилт: анхны удаа ил тод зөвшөөрөл асууна; зөвшөөрсөн бол л үйлдлийн бүртгэл ажиллана.
+  const [askConsent, setAskConsent] = useState(() => shouldAskConsent(getConsent(), window.location.pathname));
+  useEffect(() => {
+    startTelemetry();
+  }, []);
+  useEffect(() => {
+    setTelemetryUser(betaUserLabel(profile?.full_name));
+  }, [profile]);
+  useEffect(() => {
+    track('tab_view', TAB_EVENT_ID[tab]);
+  }, [tab, askConsent]);
 
   // Идэвхтэй хэрэглэгчийн heartbeat (/admin → Хэрэглэгчид). Координат илгээгдэхгүй — зөвхөн бүдүүн бүсийн нэр.
   usePresenceHeartbeat({ tab, profile, gps: userPos });
@@ -320,14 +337,38 @@ export default function App() {
   const heatPoints = heatOn && heatAllowed ? heat.points : NO_HEAT;
 
   function toggleHeat() {
-    setHeatOn((on) => {
-      try {
-        localStorage.setItem(HEAT_KEY, on ? 'off' : 'on');
-      } catch {
-        /* хадгалах боломжгүй бол зөвхөн энэ удаад */
-      }
-      return !on;
-    });
+    const next = !heatOn;
+    try {
+      localStorage.setItem(HEAT_KEY, next ? 'on' : 'off');
+    } catch {
+      /* хадгалах боломжгүй бол зөвхөн энэ удаад */
+    }
+    track('heatmap_toggle', next ? 'on' : 'off');
+    setHeatOn(next);
+  }
+
+  /** Цэгийн нэр, ангилал — зан төлөвийн бүртгэлд (координат биш). */
+  function pinMeta(id: string): { name: string; category: string } | null {
+    const v = venuePins.find((x) => x.id === id);
+    if (v) return { name: v.name, category: v.official ? v.category : 'event' };
+    const h = hubPins.find((x) => x.id === id);
+    if (h) return { name: h.hub.name, category: 'hub' };
+    const z = zonePins.find((x) => x.id === id);
+    if (z) return { name: z.zone.name, category: 'demand' };
+    const s = liveSignals.find((x) => `sig:${x.id}` === id);
+    if (s) return { name: s.title, category: 'signal' };
+    const u = driverSpots.find((x) => x.id === id);
+    if (u) return { name: u.name, category: '24h' };
+    const p = pins.find((x) => x.id === id);
+    return p ? { name: p.name, category: p.category } : null;
+  }
+  function trackPin(event: 'pin_open' | 'verify_click', id: string) {
+    const m = pinMeta(id);
+    track(event, m?.name ?? null, m?.category ?? null);
+  }
+  /** «Очих» / «Чиглэх»: Google Maps нээж, аль цэг рүү очсоныг бүртгэнэ. */
+  function navigateTo(id: string, lat: number, lng: number) {
+    openDirections(lat, lng, pinMeta(id) ?? undefined);
   }
 
   const utilityMarkers = useMemo<UtilityMarker[]>(
@@ -346,6 +387,7 @@ export default function App() {
   const selectedUtility = driverSpots.find((s) => s.id === selectedUtilityId) ?? null;
 
   function selectUtility(id: string) {
+    trackPin('pin_open', id);
     setSelectedId(null);
     setSelectedPickupId(null);
     setSelectedVenueId(null);
@@ -356,6 +398,7 @@ export default function App() {
   }
 
   async function handleUtilityVote(id: string, status: 'open' | 'closed') {
+    track('verify_click', pinMeta(id)?.name ?? null, status === 'open' ? '24h_open' : '24h_closed');
     try {
       const res = await verifyDriverSpot(id, status);
       setDriverSpots(await getDriverSpots());
@@ -372,6 +415,7 @@ export default function App() {
       const spot = await addDriverSpot({ ...input, lat, lng });
       setDriverSpots(await getDriverSpots());
       setAddSpotOpen(false);
+      track('report_submit', '24h_spot', input.category);
       setFilter('utility');
       setUtilSub('all');
       selectUtility(spot.id);
@@ -385,6 +429,7 @@ export default function App() {
   function openBanner() {
     if (!banner) return;
     const c = banner.candidate;
+    trackPin('pin_open', c.id);
     setFilter('all');
     setSelectedId(null);
     setSelectedPickupId(null);
@@ -396,6 +441,7 @@ export default function App() {
 
   /** «Үнэн байна» — venue / буудал / бүс (нийтийн 30 минутын тоолуур) эсвэл амьд дохио (`sig:`). */
   async function handleShared(target: { id: string; name: string; lat: number; lng: number }) {
+    trackPin('verify_click', target.id);
     try {
       const res = target.id.startsWith('sig:') ? await upvoteSignal(target.id.slice(4)) : await confirmTarget(target);
       await reload();
@@ -408,6 +454,7 @@ export default function App() {
   const heatCaption = heatOn && heatAllowed ? `Нягтаршил: ${heat.periodLabel}` : null;
 
   function selectSpot(id: string) {
+    trackPin('pin_open', id);
     setSelectedUtilityId(null);
     setSelectedId(null);
     setSelectedPickupId(null);
@@ -418,6 +465,7 @@ export default function App() {
   }
 
   function selectVenue(id: string) {
+    trackPin('pin_open', id);
     setSelectedUtilityId(null);
     setSelectedSpotId(null);
     setSelectedId(null);
@@ -429,6 +477,7 @@ export default function App() {
   const insight = demandInsight(new Date(now));
 
   function selectPickup(id: string) {
+    track('pin_open', 'Хүргэлтийн дуудлага', 'pickup');
     setSelectedUtilityId(null);
     setSelectedSpotId(null);
     setSelectedId(null);
@@ -439,6 +488,7 @@ export default function App() {
   }
 
   function selectPin(id: string) {
+    trackPin('pin_open', id);
     setSelectedUtilityId(null);
     setSelectedSpotId(null);
     setSelectedPickupId(null);
@@ -449,6 +499,7 @@ export default function App() {
   }
 
   async function handleConfirm(id: string) {
+    trackPin('verify_click', id);
     try {
       const res = await confirmPin(id);
       await reload();
@@ -479,6 +530,7 @@ export default function App() {
     try {
       const [lat, lng] = userPos ?? (await getPosition(4000)) ?? getMapCenter();
       const signal = await submitSignal(type, note, lat, lng);
+      track('report_submit', type, 'signal');
       await reload();
       setReportOpen(false);
       setFilter('all');
@@ -617,6 +669,7 @@ export default function App() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => {
+                        track('filter_click', f.key);
                         setFilter(f.key);
                         setSelectedId(null);
                         setSelectedPickupId(null);
@@ -693,6 +746,7 @@ export default function App() {
                   gps={userPos}
                   vote={myVote(selectedUtility.id, now)}
                   onVote={(status) => handleUtilityVote(selectedUtility.id, status)}
+                  onNavigate={() => navigateTo(selectedUtility.id, selectedUtility.lat, selectedUtility.lng)}
                   onClose={() => setSelectedUtilityId(null)}
                 />
               </div>
@@ -704,6 +758,7 @@ export default function App() {
                   gps={userPos}
                   voted={hasVoted(selectedSpot.id.startsWith('sig:') ? selectedSpot.id.slice(4) : selectedSpot.id, now)}
                   onConfirm={() => handleShared(selectedSpot)}
+                  onNavigate={() => navigateTo(selectedSpot.id, selectedSpot.lat, selectedSpot.lng)}
                   onClose={() => setSelectedSpotId(null)}
                 />
               </div>
@@ -716,6 +771,7 @@ export default function App() {
                   gps={userPos}
                   voted={hasVoted(selectedVenue.id, now)}
                   onConfirm={() => handleShared(selectedVenue)}
+                  onNavigate={() => navigateTo(selectedVenue.id, selectedVenue.lat, selectedVenue.lng)}
                   onClose={() => setSelectedVenueId(null)}
                 />
               </div>
@@ -738,6 +794,7 @@ export default function App() {
                   gps={userPos}
                   onClose={() => setSelectedId(null)}
                   onConfirm={handleConfirm}
+                  onNavigate={() => navigateTo(selected.id, selected.lat, selected.lng)}
                 />
               </div>
             ) : (
@@ -770,7 +827,11 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => (filter === 'utility' ? setAddSpotOpen(true) : setReportOpen(true))}
+                      onClick={() => {
+                        track('report_open', filter === 'utility' ? '24h_spot' : 'signal');
+                        if (filter === 'utility') setAddSpotOpen(true);
+                        else setReportOpen(true);
+                      }}
                       aria-label={filter === 'utility' ? '24ц цэг нэмэх' : 'Мэдээлэл оруулах'}
                       className="pointer-events-auto grid h-12 w-12 place-items-center rounded-full bg-taxi text-ink shadow-[0_2px_8px_rgba(0,0,0,0.5)] active:brightness-90"
                     >
@@ -783,7 +844,7 @@ export default function App() {
                   calmTitle={filter === 'utility' ? '24ц үйлчилгээний цэгүүд' : insight.title}
                   heatCaption={heatCaption}
                   onOpen={openBanner}
-                  onGo={() => banner && openDirections(banner.candidate.lat, banner.candidate.lng)}
+                  onGo={() => banner && navigateTo(banner.candidate.id, banner.candidate.lat, banner.candidate.lng)}
                   onCalm={() => setToast(filter === 'utility' ? 'Дугуй засвар, хоол / кофе — 24 цаг ажилладаг цэгүүд. Шинэ цэгийг + товчоор нэмнэ.' : `${insight.title}\n${insight.text}`)}
                 />
               </div>
@@ -828,6 +889,18 @@ export default function App() {
           }}
           onClose={() => setReportOpen(false)}
           onSubmit={handleReport}
+        />
+      )}
+      {askConsent && (
+        <BetaConsent
+          onAccept={() => {
+            setConsent('accepted');
+            setAskConsent(false);
+          }}
+          onDecline={() => {
+            setConsent('minimal');
+            setAskConsent(false);
+          }}
         />
       )}
       {addSpotOpen && <AddSpotModal hasGps={userPos !== null} onClose={() => setAddSpotOpen(false)} onSubmit={handleAddSpot} />}

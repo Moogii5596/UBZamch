@@ -4,7 +4,7 @@ import { FLIGHT_BUFFER_MIN, TRANSPORT_TYPE_LABEL, arrivalLabel, type HubPin } fr
 import { CONFIRMED_TEXT, SIGNAL_META, signalMinutesLeft, type LiveSignal, type ReportSignalType } from '../../shared/liveSignals';
 import type { SurgeState } from '../../shared/ubTime';
 import { ubClock } from '../../shared/venueRadar';
-import { distanceText, openDirections } from '../lib/util';
+import { distanceText } from '../lib/util';
 import { MetricRow, SheetClose, SheetGrabber, TONE_DOT, TONE_TEXT, sheetChip, sheetCls, sheetCta, sheetSecondary, type Tone } from './ui';
 
 const metricOf = (state: SurgeState, minutes: number | null | undefined) =>
@@ -117,10 +117,12 @@ interface Props {
   voted: boolean;
   onConfirm: () => void;
   onClose: () => void;
+  /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
+  onNavigate: () => void;
 }
 
 /** Буудал / бүсийн карт — жолоочид хэрэгтэй зүйл л: юу болж байна, хэзээ, хэдэн хүн, яаж очих. */
-export function SpotSheet({ spot, gps, voted, onConfirm, onClose }: Props) {
+export function SpotSheet({ spot, gps, voted, onConfirm, onClose, onNavigate }: Props) {
   const tone: Tone = spot.live ? 'live' : spot.state;
   return (
     <section role="dialog" aria-label={spot.name} className={sheetCls}>
@@ -173,7 +175,7 @@ export function SpotSheet({ spot, gps, voted, onConfirm, onClose }: Props) {
           {voted ? 'Баталсан' : 'Үнэн байна'}
           {spot.confirmCount > 0 ? ` (${spot.confirmCount})` : ''}
         </button>
-        <button type="button" onClick={() => openDirections(spot.lat, spot.lng)} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
+        <button type="button" onClick={onNavigate} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
           <Navigation size={18} strokeWidth={2} aria-hidden />
           Чиглэх
         </button>
