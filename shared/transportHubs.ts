@@ -1,0 +1,307 @@
+/**
+ * Тээврийн зангилааны ирэлтийн радар: вокзал, хот хоорондын автобусны буудлууд, Хөшигийн хөндийн нисэх буудал.
+ * Скрэйпинг байхгүй — админы засдаг `ubzamch_transport_schedules`-ийн мөрүүдийг Улаанбаатарын (+08:00) цагаар
+ * радарын төлөв болгоно. Цэвэр функцүүд (сүлжээ, DOM хэрэглэхгүй).
+ */
+import { DAY_MS, MIN_MS, SURGE_ORDER, fmtHHMM, parseHHMM, ubDateOfDay, ubDayNumber, type SurgeState } from './ubTime.js';
+
+export type HubId = 'vokzal' | 'dragon_bus' | 'tenger_bus' | 'airport';
+export type TransportType = 'train' | 'bus' | 'flight';
+
+export interface TransportHub {
+  id: HubId;
+  name: string;
+  shortName: string;
+  /** Энэ зангилаанд анхдагчаар сонгогдох тээврийн төрөл. */
+  defaultType: TransportType;
+  lat: number;
+  lng: number;
+}
+
+export const TRANSPORT_HUBS: TransportHub[] = [
+  { id: 'vokzal', name: 'Улаанбаатар өртөө (Вокзал)', shortName: 'Вокзал', defaultType: 'train', lat: 47.9073, lng: 106.8838 },
+  { id: 'dragon_bus', name: 'Драгон авто вокзал', shortName: 'Драгон', defaultType: 'bus', lat: 47.9112, lng: 106.8217 },
+  { id: 'tenger_bus', name: 'Тэнгэр плаза авто вокзал', shortName: 'Тэнгэр', defaultType: 'bus', lat: 47.9131, lng: 106.9785 },
+  { id: 'airport', name: 'Чингис хаан ОУНБ (Хөшигийн хөндий)', shortName: 'Нисэх', defaultType: 'flight', lat: 47.6469, lng: 106.8198 },
+];
+
+export const HUB_IDS: HubId[] = TRANSPORT_HUBS.map((h) => h.id);
+export const TRANSPORT_TYPES: TransportType[] = ['train', 'bus', 'flight'];
+export const TRANSPORT_TYPE_LABEL: Record<TransportType, string> = { train: 'Галт тэрэг', bus: 'Автобус', flight: 'Нислэг' };
+
+export function hubById(id: string): TransportHub | null {
+  return TRANSPORT_HUBS.find((h) => h.id === id) ?? null;
+}
+
+export interface TransportSchedule {
+  id: string;
+  hubId: HubId;
+  transportType: TransportType;
+  label: string;
+  /** "HH:MM", УБ-ын цаг. */
+  startTime: string;
+  /** null = яг ирэх цаг (галт тэрэг, нислэг); утгатай = ирэлтийн цонх (автобус). */
+  endTime: string | null;
+  /** 1 = Даваа … 7 = Ням */
+  daysOfWeek: number[];
+  crowd: number;
+  demand: 'high' | 'medium';
+  isEstimated: boolean;
+  isActive: boolean;
+  notes: string | null;
+}
+
+/** Буухаас хэдэн минутын өмнө улбар шар асах · буусны дараа хэдэн минут «гааль» · оргил хэдэн минут үргэлжлэх. */
+export interface WaveTiming {
+  preMin: number;
+  bufferMin: number;
+  peakMin: number;
+}
+
+/** Олон улсын нислэг: гааль, ачаа тээшээр гарахад ~35 минут. */
+export const FLIGHT_BUFFER_MIN = 35;
+export const WAVE_TIMING: Record<TransportType, WaveTiming> = {
+  flight: { preMin: 5, bufferMin: FLIGHT_BUFFER_MIN, peakMin: 40 },
+  train: { preMin: 30, bufferMin: 0, peakMin: 25 },
+  bus: { preMin: 30, bufferMin: 0, peakMin: 25 },
+};
+
+export interface WaveStatus {
+  state: SurgeState;
+  /** Ирэх / буух цаг (ms). */
+  arrivalAt: number;
+  peakFrom: number;
+  /** Оргилын сүүлийн минут (багтана). */
+  peakTo: number;
+  /** Буух цагаас хойших минут (өмнө бол сөрөг). */
+  minutesSinceArrival: number;
+  /** Оргил эхлэх хүртэлх минут (оргил үед 0). */
+  minutesToPeak: number;
+  text: string;
+}
+
+function windowOf(s: TransportSchedule, midnight: number): { arrivalAt: number; peakFrom: number; peakTo: number; surgeFrom: number } | null {
+  const start = parseHHMM(s.startTime);
+  if (start === null) return null;
+  let end = parseHHMM(s.endTime);
+  if (end !== null && end <= start) end += 1440; // шөнө дунд давсан цонх
+  const t = WAVE_TIMING[s.transportType];
+  const arrivalAt = midnight + start * MIN_MS;
+  const peakFromMin = start + t.bufferMin;
+  // Цонхтой бол цонхны турш (нислэгт сүүлийн буултын дараах гааль + гарах хугацаа нэмэгдэнэ); үгүй бол тогтмол хугацаа.
+  const peakToMin = end === null ? peakFromMin + t.peakMin : end + t.bufferMin + (t.bufferMin > 0 ? t.peakMin : 0);
+  return {
+    arrivalAt,
+    surgeFrom: midnight + (start - t.preMin) * MIN_MS,
+    peakFrom: midnight + peakFromMin * MIN_MS,
+    peakTo: midnight + peakToMin * MIN_MS,
+  };
+}
+
+function waveText(s: TransportSchedule, state: SurgeState, sinceArrival: number): string {
+  const range = s.endTime ? `${s.startTime}–${s.endTime}` : s.startTime;
+  if (s.transportType === 'flight') {
+    if (state === 'peak') return 'Зорчигчид гарч ирж байна · Холын дуудлага';
+    return sinceArrival < 0 ? `${-sinceArrival} мин дараа бууна · ${s.startTime}` : 'Буусан · гаалиар гарч байна';
+  }
+  if (s.transportType === 'train') {
+    if (state === 'peak') return 'Галт тэрэг ирлээ · Зорчигчид бууж байна';
+    return `${-sinceArrival} мин дараа ирнэ · ${s.startTime}`;
+  }
+  if (state === 'peak') return s.endTime ? `Автобус бууж байна · ${range}` : 'Автобус ирлээ · Зорчигчид бууж байна';
+  return `${-sinceArrival} мин дараа буулт эхэлнэ · ${s.startTime}`;
+}
+
+/**
+ * Нэг мөрийн одоогийн төлөв. Өчигдөр / өнөөдөр / маргаашийн давталтыг шалгана (01:15-ын буултын оргил,
+ * 23:50-д ирэх галт тэрэгний өмнөх анхааруулга зэрэг шөнө дунд давсан тохиолдлууд).
+ * Идэвхгүй мөр, тухайн гарагт явдаггүй давталт → null.
+ */
+export function waveStatus(s: TransportSchedule, now: number): WaveStatus | null {
+  if (!s.isActive) return null;
+  const today = ubDayNumber(now);
+  let best: WaveStatus | null = null;
+  for (const day of [today - 1, today, today + 1]) {
+    const d = ubDateOfDay(day);
+    if (!s.daysOfWeek.includes(d.dow)) continue;
+    const w = windowOf(s, d.midnight);
+    if (!w) return null;
+    const since = Math.floor((now - w.arrivalAt) / MIN_MS);
+    const sincePeak = Math.floor((now - w.peakFrom) / MIN_MS);
+    let state: SurgeState = 'idle';
+    if (sincePeak >= 0 && now < w.peakTo + MIN_MS) state = 'peak';
+    else if (now >= w.surgeFrom && sincePeak < 0) state = 'surge';
+    if (state === 'idle') continue;
+    const status: WaveStatus = {
+      state,
+      arrivalAt: w.arrivalAt,
+      peakFrom: w.peakFrom,
+      peakTo: w.peakTo,
+      minutesSinceArrival: since,
+      minutesToPeak: state === 'peak' ? 0 : Math.max(1, Math.ceil((w.peakFrom - now) / MIN_MS)),
+      text: waveText(s, state, since),
+    };
+    if (!best || SURGE_ORDER[status.state] < SURGE_ORDER[best.state]) best = status;
+  }
+  return best;
+}
+
+/** Мөрийн дараагийн ирэх цаг (одооноос хойш), 8 хоногийн дотор. */
+export function nextArrival(s: TransportSchedule, now: number): number | null {
+  const start = parseHHMM(s.startTime);
+  if (!s.isActive || start === null) return null;
+  const today = ubDayNumber(now);
+  for (let day = today; day <= today + 7; day++) {
+    const d = ubDateOfDay(day);
+    if (!s.daysOfWeek.includes(d.dow)) continue;
+    const at = d.midnight + start * MIN_MS;
+    if (at > now) return at;
+  }
+  return null;
+}
+
+export interface HubArrival {
+  schedule: TransportSchedule;
+  at: number;
+}
+
+export interface HubPin {
+  id: string;
+  hub: TransportHub;
+  state: SurgeState;
+  /** Картын үндсэн мөр. */
+  text: string;
+  /** Одоо идэвхтэй (улбар шар / ногоон) давалгаа. */
+  active: { schedule: TransportSchedule; status: WaveStatus } | null;
+  /** Удахгүй ирэх давалгаанууд, цагаар эрэмбэлсэн. */
+  upcoming: HubArrival[];
+  /** Идэвхтэй давалгааны, эсвэл дараагийн ирэлтийн хүний тоо. */
+  crowd: number | null;
+  scheduleCount: number;
+  /** Сүүлийн 30 минутын «Үнэн байна» тоо; ≥ 2 бол тайван цэг ногоон болно (shared/liveSignals.ts). */
+  confirmCount?: number;
+  driverConfirmed?: boolean;
+}
+
+function ubDayLabel(ms: number, now: number): string {
+  const diff = ubDayNumber(ms) - ubDayNumber(now);
+  if (diff <= 0) return 'Өнөөдөр';
+  if (diff === 1) return 'Маргааш';
+  const d = ubDateOfDay(ubDayNumber(ms));
+  return `${d.month}/${String(d.date).padStart(2, '0')}`;
+}
+
+export function arrivalLabel(a: HubArrival, now: number): string {
+  const day = ubDayLabel(a.at, now);
+  const end = a.schedule.endTime ? `–${a.schedule.endTime}` : '';
+  return `${day} · ${fmtHHMM((a.at - ubDateOfDay(ubDayNumber(a.at)).midnight) / MIN_MS)}${end}`;
+}
+
+/**
+ * Зангилаа бүрийн радарын цэг. Идэвхтэй мөргүй зангилаа буцахгүй (газрын зурагт хоосон цэг гаргахгүй).
+ * Идэвхтэй нь түрүүнд эрэмбэлэгдэнэ.
+ */
+export function buildHubPins(schedules: TransportSchedule[], now: number): HubPin[] {
+  const pins: HubPin[] = [];
+  for (const hub of TRANSPORT_HUBS) {
+    const rows = schedules.filter((s) => s.hubId === hub.id && s.isActive);
+    if (rows.length === 0) continue;
+    let active: HubPin['active'] = null;
+    for (const schedule of rows) {
+      const status = waveStatus(schedule, now);
+      if (!status) continue;
+      const better =
+        !active ||
+        SURGE_ORDER[status.state] < SURGE_ORDER[active.status.state] ||
+        (status.state === active.status.state && schedule.crowd > active.schedule.crowd);
+      if (better) active = { schedule, status };
+    }
+    const upcoming = rows
+      .map((schedule) => ({ schedule, at: nextArrival(schedule, now) }))
+      .filter((a): a is HubArrival => a.at !== null && a.at - now <= 2 * DAY_MS)
+      .sort((a, b) => a.at - b.at);
+    const next = upcoming[0] ?? null;
+    pins.push({
+      id: `hub:${hub.id}`,
+      hub,
+      state: active?.status.state ?? 'idle',
+      text: active ? active.status.text : next ? `Дараагийн ирэлт: ${arrivalLabel(next, now)}` : 'Ойрын хуваарь бүртгэгдээгүй',
+      active,
+      upcoming,
+      crowd: active?.schedule.crowd ?? next?.schedule.crowd ?? null,
+      scheduleCount: rows.length,
+    });
+  }
+  return pins.sort((a, b) => SURGE_ORDER[a.state] - SURGE_ORDER[b.state]);
+}
+
+// ---------------------------------------------------------------------------
+// DB мөр ↔ TransportSchedule
+// ---------------------------------------------------------------------------
+
+export interface TransportRow {
+  id: string;
+  hub_id: string;
+  transport_type: string;
+  label: string;
+  start_time: string;
+  end_time: string | null;
+  days_of_week: number[] | null;
+  crowd_estimate: number | null;
+  demand_level: string | null;
+  is_estimated: boolean | null;
+  is_active: boolean | null;
+  notes: string | null;
+}
+
+/** Танигдахгүй зангилаа / төрөл / цагтай мөрийг алгасна (null). */
+export function rowToSchedule(row: TransportRow): TransportSchedule | null {
+  if (!HUB_IDS.includes(row.hub_id as HubId) || !TRANSPORT_TYPES.includes(row.transport_type as TransportType)) return null;
+  if (parseHHMM(row.start_time) === null) return null;
+  const days = (row.days_of_week ?? []).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+  return {
+    id: row.id,
+    hubId: row.hub_id as HubId,
+    transportType: row.transport_type as TransportType,
+    label: row.label,
+    startTime: row.start_time,
+    endTime: parseHHMM(row.end_time) === null ? null : row.end_time,
+    daysOfWeek: days.length > 0 ? days : [1, 2, 3, 4, 5, 6, 7],
+    crowd: row.crowd_estimate ?? 300,
+    demand: row.demand_level === 'medium' ? 'medium' : 'high',
+    isEstimated: row.is_estimated ?? true,
+    isActive: row.is_active ?? true,
+    notes: row.notes,
+  };
+}
+
+const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
+const seed = (id: string, hubId: HubId, transportType: TransportType, label: string, startTime: string, endTime: string | null, crowd: number, demand: 'high' | 'medium', notes: string | null = null): TransportSchedule => ({
+  id: `default:${id}`, hubId, transportType, label, startTime, endTime, daysOfWeek: ALL_DAYS, crowd, demand, isEstimated: true, isActive: true, notes,
+});
+
+/** Олон улсын нислэгийн анхдагч 3 давалгаа (тооцоолсон; /admin → Буудал-аас засна). */
+export const DEFAULT_AIRPORT_WAVES: TransportSchedule[] = [
+  seed('airport-1', 'airport', 'flight', 'Оройн олон улсын нислэгүүд (Сөүл / Токио)', '17:45', null, 350, 'high'),
+  seed('airport-2', 'airport', 'flight', 'Шөнийн олон улсын буулт (Сөүл / Бээжин)', '22:30', null, 400, 'high'),
+  seed('airport-3', 'airport', 'flight', 'Шөнө дундын олон улсын буулт', '01:15', null, 300, 'high'),
+];
+
+/** Тэнгэр плаза авто вокзалын анхдагч 2 цонх (тооцоолсон; migration 0013-ийн seed-тэй ижил). */
+export const DEFAULT_TENGER_WINDOWS: TransportSchedule[] = [
+  seed('tenger-1', 'tenger_bus', 'bus', 'Зүүн ба говийн шөнийн автобус', '06:00', '09:00', 250, 'high'),
+  seed('tenger-2', 'tenger_bus', 'bus', 'Хэнтий, Дорнод, говийн оройн буулт', '18:00', '21:30', 250, 'high'),
+];
+
+/** Supabase холбогдоогүй үед (демо горим) ашиглах анхдагч хуваарь — migration-ийн seed-тэй ижил. */
+export const DEFAULT_TRANSPORT_SCHEDULES: TransportSchedule[] = [
+  seed('vokzal-1', 'vokzal', 'train', 'Хойд чиглэл (Сүхбаатар, Дархан, Эрдэнэт)', '06:15', null, 400, 'high'),
+  seed('vokzal-2', 'vokzal', 'train', 'Өмнөд чиглэл (Замын-Үүд, Сайншанд)', '07:25', null, 500, 'high'),
+  seed('vokzal-3', 'vokzal', 'train', 'Өглөөний нэмэлт буулт', '08:30', null, 350, 'medium'),
+  seed('vokzal-4', 'vokzal', 'train', 'Оройн галт тэрэгний буулт', '19:40', null, 350, 'high'),
+  seed('dragon-1', 'dragon_bus', 'bus', 'Баруун аймгуудын шөнийн автобус', '06:00', '09:00', 300, 'high', 'Даваа өглөө ачаалал өндөр'),
+  seed('dragon-2', 'dragon_bus', 'bus', 'Ойрын аймгуудын өдрийн буулт', '13:00', '16:00', 200, 'medium'),
+  seed('dragon-3', 'dragon_bus', 'bus', 'Дархан, Эрдэнэт, Булган оройн буулт', '18:30', '22:00', 350, 'high'),
+  ...DEFAULT_TENGER_WINDOWS,
+  ...DEFAULT_AIRPORT_WAVES,
+];

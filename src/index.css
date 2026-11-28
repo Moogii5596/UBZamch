@@ -1,9 +1,22 @@
 @import 'tailwindcss';
 
 @theme {
-  --color-ink: #0b1120;
-  --color-card: #1e293b;
-  --color-line: #334155;
+  /* «Matte Cockpit Night Mode» — шөнийн жолоодлогод нүд амраах, намуухан палитр. */
+  --color-ink: #0b0c0e;
+  --color-card: #14161b;
+  --color-pill: #1a1d24;
+  --color-line: #262a33;
+  --color-paper: #f4f5f7;
+  /* Хөхөвтөр slate-ийн оронд саармаг саарал — бичвэр, хүрээ. */
+  --color-slate-100: #f4f5f7;
+  --color-slate-200: #e5e7eb;
+  --color-slate-300: #d1d5db;
+  --color-slate-400: #9ca3af;
+  --color-slate-500: #6b7280;
+  --color-slate-600: #4b5563;
+  --color-slate-700: #374151;
+  --color-slate-800: #1a1d24;
+  --color-slate-900: #14161b;
   --color-taxi: #f59e0b;
   --color-hot: #10b981;
   --color-alert: #ef4444;
@@ -22,8 +35,8 @@ html {
 
 body {
   margin: 0;
-  background: #0b1120;
-  color: #f1f5f9;
+  background: #0b0c0e;
+  color: #f4f5f7;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
@@ -39,6 +52,40 @@ button {
 .no-scrollbar {
   scrollbar-width: none;
 }
+
+/* Гараар (Tab) шилжихэд фокус тод харагдана; хуруугаар товшиход гарахгүй. */
+:focus-visible {
+  outline: 2px solid var(--color-paper);
+  outline-offset: 2px;
+}
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* Товшилтын хариу: бүх товч дарахад бага зэрэг шахагдана. */
+button {
+  transition:
+    transform 0.12s ease,
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    filter 0.15s ease;
+}
+button:not(:disabled):active {
+  transform: scale(0.97);
+}
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Хэвтээ гүйдэг chip мөр: баруун / зүүн ирмэг бүдгэрч, цааш үргэлжилдгийг илтгэнэ. */
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 16px, #000 calc(100% - 32px), transparent 100%);
+  scroll-padding-inline: 16px;
+}
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -50,199 +97,211 @@ button {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+/* ---------- Гадаргуу ---------- */
+/* Газрын зураг дээр хөвөх самбар: царцсан шил, 1px нарийн хүрээ — өнгөт сүүдэргүй. */
+.glass {
+  background: rgba(20, 22, 27, 0.9);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+/* Доод хуудас */
+.glass-sheet {
+  background: rgba(20, 22, 27, 0.96);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.45);
+}
+/* Доод самбарын төлөвийн цэг: ганц, намуухан лугшилт. */
+.dock-pulse {
+  animation: ubz-pulse 2s ease-out infinite;
+}
+/* Нарийн (32px) товчны товших талбайг 44px болгоно. */
+.hit-44 {
+  position: relative;
+}
+.hit-44::after {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+
 /* ---------- Leaflet ---------- */
 .leaflet-container {
-  background: #0b1120;
+  background: #0b0c0e;
   font-family: inherit;
 }
-/* OSM-ийн цайвар tile-ийг шөнийн горимд хувиргана. */
+/* OSM-ийн цайвар tile-ийг шөнийн горимд хувиргана: саармаг, намуухан — цэгүүд л тод үлдэнэ. */
 .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%);
+  filter: invert(100%) hue-rotate(180deg) brightness(88%) contrast(88%) saturate(55%);
 }
 .leaflet-control-attribution {
-  background: rgba(11, 17, 32, 0.7) !important;
-  color: #64748b !important;
+  background: rgba(11, 12, 14, 0.7) !important;
+  color: #6b7280 !important;
   font-size: 9px !important;
 }
 .leaflet-control-attribution a {
-  color: #94a3b8 !important;
+  color: #9ca3af !important;
 }
 
 /* ---------- Газрын зургийн цэг ---------- */
-.ubz-pin {
+/*
+ * Нэг загвар: 30px царцсан дугуй, 2px утгат цагираг (--c), дотор нь 15px цагаан дүрс.
+ * Ногоон = яг одоо · Улбар шар = удахгүй · Улаан = амьд дохио / анхааруулга · Саарал = тайван.
+ */
+.ubz-m {
   position: relative;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 9999px;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--c) 28%, #0b1120);
-  border: 2px solid var(--c);
-  font-size: 16px;
-  line-height: 1;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  background: #14161b;
+  border: 2px solid var(--c, #6b7280);
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
   transition: transform 0.15s ease;
 }
-/* Харагдах хэмжээ 34px хэвээр, харин товших талбай 48px. */
-.ubz-pin::after {
+.ubz-m svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+}
+/* Харагдах хэмжээ 30px, товших талбай 48px. */
+.ubz-m::after {
   content: '';
   position: absolute;
-  inset: -9px;
+  inset: -11px;
   border-radius: 9999px;
 }
-.ubz-pin.ubz-sel {
-  transform: scale(1.25);
-  border-color: #fff;
+.ubz-m.ubz-sel {
+  transform: scale(1.2);
+  box-shadow:
+    0 0 0 2px #f4f5f7,
+    0 2px 6px rgba(0, 0, 0, 0.6);
 }
-.ubz-pin.ubz-pulse::before {
+/* Тайван цэг: жижиг, бүдэг — дарж болно, гэхдээ анхаарал татахгүй. */
+.ubz-m-dim {
+  width: 22px;
+  height: 22px;
+  border-width: 1.5px;
+  color: #9ca3af;
+  opacity: 0.8;
+}
+.ubz-m-dim svg {
+  width: 11px;
+  height: 11px;
+}
+.ubz-m-dim.ubz-sel {
+  opacity: 1;
+  color: #fff;
+}
+/* Ганц, намуухан лугшилт — зөвхөн «яг одоо» (ногоон) ба амьд дохио (улаан). */
+.ubz-m-pulse::before {
   content: '';
   position: absolute;
   inset: -2px;
   border-radius: inherit;
-  border: 2px solid var(--c);
-  animation: ubz-pulse 1.8s ease-out infinite;
+  border: 1.5px solid var(--c);
+  animation: ubz-pulse 2s ease-out infinite;
   pointer-events: none;
 }
 @keyframes ubz-pulse {
   0% {
     transform: scale(1);
-    opacity: 0.9;
+    opacity: 0.7;
   }
   100% {
-    transform: scale(1.9);
+    transform: scale(1.75);
     opacity: 0;
   }
 }
-
-/* Нийтийн хүргэлтийн дуудлага — гэрэлтсэн таксины цэг. */
-.ubz-pin.ubz-taxi {
-  --c: #f59e0b;
-  width: 38px;
-  height: 38px;
-  background: #f59e0b;
-  border-color: #fff7e0;
-  box-shadow:
-    0 0 0 3px rgba(245, 158, 11, 0.35),
-    0 0 18px 4px rgba(245, 158, 11, 0.7);
+/* Анхааруулга (түгжрэл, зогсоол), хаалттай байж магадгүй цэг. */
+.ubz-m-dashed {
+  border-style: dashed;
 }
-.ubz-pin.ubz-taxi b {
+/* Нийтийн хүргэлтийн дуудлага — цул дүүргэлттэй, бусдаас ялгарна. */
+.ubz-m-solid {
+  background: var(--c);
+  border-color: #0b0c0e;
+  color: #0b0c0e;
+}
+/* Бичил шошго: «ОДОО», «14м», «ОРГИЛ», «БУУЖ БН». */
+.ubz-m b {
   position: absolute;
-  bottom: -9px;
+  top: calc(100% + 4px);
   left: 50%;
   transform: translateX(-50%);
   padding: 0 5px;
-  border-radius: 9999px;
-  background: #0b1120;
-  border: 1px solid #f59e0b;
-  color: #f59e0b;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 14px;
-  white-space: nowrap;
-}
-
-/* ---------- Газрын (venue) цэг ---------- */
-.ubz-venue {
-  position: relative;
-  border-radius: 9999px;
-  display: grid;
-  place-items: center;
-  background: #1e293b;
-  border: 2px solid #64748b;
-  font-size: 14px;
-  line-height: 1;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
-  transition: transform 0.15s ease;
-}
-/* 48px товших талбай */
-.ubz-venue::after {
-  content: '';
-  position: absolute;
-  inset: -12px;
-  border-radius: 9999px;
-}
-.ubz-venue.ubz-sel {
-  transform: scale(1.2);
-  border-color: #fff;
-}
-.ubz-venue-dim {
-  opacity: 0.55;
-  font-size: 11px;
-  border-width: 1.5px;
-}
-.ubz-venue-dim.ubz-sel {
-  opacity: 1;
-}
-.ubz-venue-surge {
-  --c: #f59e0b;
-  background: color-mix(in srgb, #f59e0b 30%, #0b1120);
-  border-color: #f59e0b;
-  font-size: 18px;
-  box-shadow: 0 0 14px 2px rgba(245, 158, 11, 0.55);
-}
-.ubz-venue-peak {
-  --c: #10b981;
-  background: color-mix(in srgb, #10b981 38%, #0b1120);
-  border-color: #6ee7b7;
-  font-size: 20px;
-  box-shadow:
-    0 0 0 3px rgba(16, 185, 129, 0.35),
-    0 0 20px 5px rgba(16, 185, 129, 0.75);
-}
-/* Зөвхөн тарах цаг ойртсон үед лугшина. */
-.ubz-venue-surge::before,
-.ubz-venue-peak::before {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  border: 2px solid var(--c);
-  pointer-events: none;
-  animation: ubz-pulse 1.8s ease-out infinite;
-}
-.ubz-venue-peak::before {
-  border-width: 3px;
-  animation-duration: 1.1s;
-}
-.ubz-venue b {
-  position: absolute;
-  top: calc(100% + 3px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 1px 6px;
-  border-radius: 9999px;
-  background: #0b1120;
-  border: 1px solid var(--c);
+  border-radius: 4px;
+  background: #0b0c0e;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   color: var(--c);
   font-size: 10px;
-  font-weight: 800;
-  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 15px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: ubz-fade-in 0.25s ease-out;
 }
-.ubz-venue i {
+/* Тоолуур (бүртгэлтэй эвент, баталгаажуулалт). */
+.ubz-m i {
   position: absolute;
   top: -6px;
   right: -8px;
-  min-width: 16px;
-  padding: 0 4px;
+  min-width: 15px;
+  padding: 0 3px;
   border-radius: 9999px;
-  background: #334155;
-  border: 1px solid #94a3b8;
-  color: #f1f5f9;
-  font-size: 10px;
+  background: #1a1d24;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e5e7eb;
+  font-size: 9px;
   font-style: normal;
-  font-weight: 800;
-  line-height: 14px;
+  font-weight: 700;
+  line-height: 13px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* Төлөвийн жижиг цэг (24ц: нээлттэй гэж батлагдсан). */
+.ubz-m u {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: var(--d, #10b981);
+  border: 2px solid #0b0c0e;
+  pointer-events: none;
+}
+/* Брэндийн логотой цэг (Шөлөндө). */
+.ubz-m-logo {
+  width: 32px;
+  height: 32px;
+  background: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+}
+.leaflet-container .ubz-m-logo img {
+  /* Leaflet marker-pane доторх зурагт `width: auto` тулгадаг тул хэмжээг тодорхой заана. */
+  width: 30px !important;
+  height: 30px !important;
+  max-width: 30px !important;
+  border-radius: 9999px;
+  display: block;
+  pointer-events: none;
 }
 
 .ubz-me {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 9999px;
   background: #3b82f6;
-  border: 3px solid #fff;
-  box-shadow: 0 0 0 6px rgba(59, 130, 246, 0.3);
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.22);
 }
 
 @keyframes ubz-sheet-up {
@@ -254,14 +313,128 @@ button {
   }
 }
 .sheet-up {
-  animation: ubz-sheet-up 0.22s ease-out;
+  animation: ubz-sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ubz-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* Цонхны бараан дэвсгэр */
+.backdrop-in {
+  animation: ubz-fade-in 0.2s ease-out;
+}
+@keyframes ubz-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* Таб солигдоход агуулга зөөлөн гарч ирнэ. */
+.tab-in {
+  animation: ubz-tab-in 0.18s ease-out;
+}
+@keyframes ubz-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.toast-in {
+  animation: ubz-toast-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes ubz-shimmer {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+.skeleton {
+  animation: ubz-shimmer 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ubz-pin.ubz-pulse::before,
-  .ubz-venue-surge::before,
-  .ubz-venue-peak::before,
-  .sheet-up {
+  .ubz-m-pulse::before,
+  .dock-pulse,
+  .ubz-m b,
+  .sheet-up,
+  .backdrop-in,
+  .tab-in,
+  .toast-in,
+  .skeleton {
     animation: none;
   }
+  button:not(:disabled):active {
+    transform: none;
+  }
+}
+
+/* ---------- /admin: бүсийн зураг ---------- */
+.ubz-zone-badge {
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: rgba(11, 12, 14, 0.9);
+  border: 2px solid #f59e0b;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #14161b;
+  color: #e5e7eb;
+}
+.leaflet-popup-content {
+  margin: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.leaflet-container a.leaflet-popup-close-button {
+  color: #9ca3af;
+}
+
+/* ---------- /admin: байршил засах ---------- */
+/* Засварын зураг цайвар хэвээр — орц, зогсоол, барилгын хэлбэр тод харагдана. */
+.ubz-map-light .leaflet-tile-pane {
+  filter: none;
+}
+.ubz-edit-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #14161b;
+  border: 2px solid #f4f5f7;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.ubz-edit-dot-on {
+  border-color: #f59e0b;
+}
+/* Чирэхээс өмнөх (хадгалсан) байршил. */
+.ubz-edit-ghost {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  border: 2px dashed #14161b;
+  background: rgba(20, 22, 27, 0.15);
+}
+.ubz-m-drag {
+  cursor: grab;
 }

@@ -30,7 +30,8 @@ export const UB_CENTER_FALLBACK = { lat: 47.9188, lng: 106.9176 };
 
 export const VENUES: Venue[] = [
   { name: 'Монгол бөхийн өргөө', shortName: 'Бөхийн өргөө', category: 'arena', aliases: ['монгол бөхийн өргөө', 'бөхийн өргөө', 'buhiin urguu', 'wrestling palace'], lat: 47.9177, lng: 106.9422, crowd: 2500 },
-  { name: 'AIC Steppe Arena', shortName: 'Steppe Arena', category: 'arena', aliases: ['aic steppe arena', 'steppe arena', 'степпе арена', 'стэпп арена', 'мөсөн өргөө'], lat: 47.8617, lng: 106.7989, crowd: 2600 },
+  { name: 'AIC Steppe Arena', shortName: 'Steppe Arena', category: 'arena', aliases: ['aic steppe arena', 'steppe arena', 'степпе арена', 'стэпп арена', 'мөсөн өргөө'], lat: 47.8475, lng: 106.7931, crowd: 2600 },
+  { name: 'Спортын төв ордон', shortName: 'Спорт ордон', category: 'arena', aliases: ['спортын төв ордон', 'спортын ордон', 'central sports palace', 'sports central palace'], lat: 47.9206, lng: 106.9204, crowd: 2500 },
   { name: 'UG Arena', shortName: 'UG Arena', category: 'arena', aliases: ['ug arena', 'юу жи арена', 'юүжи арена', 'ug арена'], lat: 47.9096, lng: 106.8835, crowd: 3000 },
   { name: 'UB Palace', shortName: 'UB Palace', category: 'hall', aliases: ['ub palace', 'юу би палас', 'юби палас', 'ub палас'], lat: 47.9154, lng: 106.8669, crowd: 2000 },
   { name: 'Соёлын төв өргөө', shortName: 'СТӨ', category: 'hall', aliases: ['соёлын төв өргөө', 'стө'], lat: 47.9192, lng: 106.9195, crowd: 1300 },
@@ -57,7 +58,7 @@ export const VENUES: Venue[] = [
   { name: 'Тэнгис кино театр', shortName: 'Тэнгис', category: 'cinema', aliases: ['тэнгис кино театр', 'тэнгис кинотеатр', 'тэнгис 1', 'tengis 1', 'tengis cinema', 'tengis'], lat: 47.9228, lng: 106.9048, crowd: 400 },
   { name: 'Тэнгис Гэгээнтэн', shortName: 'Гэгээнтэн', category: 'cinema', aliases: ['тэнгис гэгээнтэн', 'гэгээнтэн кино театр', 'gegeenten', 'tengis gegeenten'], lat: 47.8977, lng: 106.9089, crowd: 300 },
   { name: 'Өргөө 1,5 IMAX Хороолол', shortName: 'Өргөө IMAX', category: 'cinema', aliases: ['өргөө 1', 'өргөө 1,5', 'өргөө хороолол', 'өргөө imax', 'urgoo 1', 'urgoo imax'], lat: 47.9233, lng: 106.8748, crowd: 400 },
-  { name: 'Өргөө 7 Парк-Од', shortName: 'Өргөө 7', category: 'cinema', aliases: ['өргөө 7', 'парк-од', 'парк од', 'park od', 'park-od', 'urgoo 7'], lat: 47.9025, lng: 106.9425, crowd: 400 },
+  { name: 'Өргөө 7 Парк-Од', shortName: 'Өргөө 7', category: 'cinema', aliases: ['өргөө 7', 'парк-од', 'парк од', 'park od', 'park-od', 'urgoo 7'], lat: 47.9027, lng: 106.94, crowd: 400 },
   { name: 'Prime Cineplex Зайсан', shortName: 'Prime Зайсан', category: 'cinema', aliases: ['prime cineplex зайсан', 'zaisan - зайсан', 'prime zaisan', 'прайм зайсан'], lat: 47.8879, lng: 106.9114, crowd: 350 },
   { name: 'Prime Cineplex Энканто', shortName: 'Prime Энканто', category: 'cinema', aliases: ['prime cineplex энканто', 'encanto - энканто', 'prime encanto', 'прайм энканто'], lat: 47.9061, lng: 106.9317, crowd: 350 },
   { name: 'Prime Cineplex Ботаник', shortName: 'Prime Ботаник', category: 'cinema', aliases: ['prime cineplex ботаник', 'botanic - ботаник', 'prime botanic', 'прайм ботаник'], lat: 47.9172, lng: 106.9965, crowd: 300 },

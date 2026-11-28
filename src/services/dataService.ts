@@ -1,10 +1,12 @@
 /**
- * UBZamch өгөгдлийн давхарга.
+ * TaxiUrtuu өгөгдлийн давхарга.
  *
  * UI зөвхөн энэ файлын async функцүүдийг дуудна. Одоогоор seed өгөгдөл +
  * localStorage дээр ажиллаж байгаа; дараа нь функцүүдийн дотор талыг
  * Supabase-ийн query-ээр солиход UI-г өөрчлөх шаардлагагүй.
  */
+import { applyEventOverrides } from '../../shared/pinOverrides';
+import { currentPinOverrides } from './pinOverrides';
 import type {
   Flight,
   NewReport,
@@ -16,6 +18,8 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
+import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
+import type { UbWeather } from '../../shared/weather';
 
 const MIN = 60_000;
 const KEYS = {
@@ -101,8 +105,8 @@ const EVENT_SEEDS: EventSeed[] = [
     id: 'ev-steppe',
     name: 'Өвлийн их тоглолт — Live концерт',
     venue: 'AIC Steppe Arena',
-    lat: 47.8617,
-    lng: 106.7989,
+    lat: 47.8475,
+    lng: 106.7931,
     crowd: 8000,
     endsInMin: 90,
     tip: 'Хотоос хол тул үнэ өндөр. Дуусахаас 20 минутын өмнө очихгүй бол Яармагийн зам бөглөрнө.',
@@ -603,14 +607,54 @@ export async function getEvents(): Promise<UBEvent[]> {
     if (!error && data && data.length > 0) {
       const rows = data as EventRow[];
       eventsLive = rows.some((r) => !r.is_demo);
-      return rows.map(rowToEvent);
+      return applyEventOverrides(rows.map(rowToEvent), currentPinOverrides());
     }
   }
   eventsLive = false;
 
-  return buildEvents()
-    .filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW)
-    .sort((a, b) => a.endsAt - b.endsAt);
+  return applyEventOverrides(
+    buildEvents()
+      .filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW)
+      .sort((a, b) => a.endsAt - b.endsAt),
+    currentPinOverrides(),
+  );
+}
+
+// ---------- Тээврийн зангилаа, цаг агаар ----------
+
+/**
+ * Тээврийн зангилааны идэвхтэй хуваарь (вокзал, автобусны буудал, нисэх буудал).
+ * Supabase холбогдоогүй / хүрэхгүй бол анхдагч тооцоолсон хуваарийг буцаана.
+ */
+export async function getTransportSchedules(): Promise<TransportSchedule[]> {
+  if (supabase) {
+    const { data, error } = await supabase
+      .from('ubzamch_transport_schedules')
+      .select('id, hub_id, transport_type, label, start_time, end_time, days_of_week, crowd_estimate, demand_level, is_estimated, is_active, notes')
+      .eq('is_active', true)
+      .limit(300);
+    if (!error && data) {
+      return (data as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null);
+    }
+  }
+  return DEFAULT_TRANSPORT_SCHEDULES;
+}
+
+/** /api/weather-ээс УБ-ын одоогийн цаг агаар. Хүрэхгүй бол null (апп цаг агааргүйгээр ажиллана). */
+export async function getWeather(): Promise<UbWeather | null> {
+  try {
+    const res = await fetch('/api/weather', { headers: { accept: 'application/json' } });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { ok?: boolean; tempC?: unknown; weatherCode?: unknown; observedAt?: unknown };
+    if (!body.ok || typeof body.tempC !== 'number' || !Number.isFinite(body.tempC)) return null;
+    return {
+      tempC: body.tempC,
+      weatherCode: typeof body.weatherCode === 'number' ? body.weatherCode : null,
+      observedAt: typeof body.observedAt === 'string' ? body.observedAt : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Чингис хаан ОУНБ-д буух нислэгүүд (жишээ хуваарь). */

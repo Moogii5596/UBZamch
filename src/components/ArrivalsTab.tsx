@@ -1,3 +1,4 @@
+import { Lightbulb } from './Icons';
 import { useEffect, useState } from 'react';
 import { Navigation, Plane, TrainFront } from 'lucide-react';
 import type { Flight, FlightStatus, Train } from '../types';
@@ -14,7 +15,7 @@ function NavButton({ label, pos }: { label: string; pos: [number, number] }) {
   return (
     <button
       type="button"
-      onClick={() => openDirections(pos[0], pos[1])}
+      onClick={() => openDirections(pos[0], pos[1], { name: label, category: 'hub' })}
       className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-taxi px-3 text-[15px] font-extrabold text-ink active:brightness-90"
     >
       <Navigation size={20} aria-hidden /> {label}
@@ -72,7 +73,10 @@ export function ArrivalsTab() {
                       {f.delayMin ? ` · +${f.delayMin} мин` : ''}
                     </span>
                   </div>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-300">💡 {f.tip}</p>
+                  <p className="mt-2 flex gap-1.5 text-sm leading-relaxed text-slate-300">
+                    <Lightbulb size={16} className="mt-0.5 shrink-0 text-slate-400" />
+                    {f.tip}
+                  </p>
                 </li>
               );
             })}
@@ -99,7 +103,10 @@ export function ArrivalsTab() {
                     <p className="text-xs text-slate-400">{inTime(t.eta, now)}</p>
                   </div>
                 </div>
-                <p className="mt-2 text-sm leading-relaxed text-slate-300">💡 {t.tip}</p>
+                <p className="mt-2 flex gap-1.5 text-sm leading-relaxed text-slate-300">
+                    <Lightbulb size={16} className="mt-0.5 shrink-0 text-slate-400" />
+                    {t.tip}
+                  </p>
               </li>
             ))}
           </ul>
@@ -108,7 +115,7 @@ export function ArrivalsTab() {
           </div>
         </section>
 
-        <p className="px-2 text-center text-xs text-slate-500">
+        <p className="px-2 text-center text-xs text-slate-400">
           Туршилтын хувилбар — жишээ хуваарь. Бодит цагийг нисэх буудал, УБТЗ-ын самбараас шалгаарай.
         </p>
       </div>

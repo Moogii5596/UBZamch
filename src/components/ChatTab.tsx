@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Send } from 'lucide-react';
+import { MessagesSquare, Send, WifiOff } from 'lucide-react';
 import { useSocial } from '../lib/social-context';
 import { listMessages, type ChatMessage, type ChatScope } from '../services/social';
 import { fmtClock, useNow } from '../lib/util';
@@ -8,7 +8,7 @@ import { AuthCard } from './AuthCard';
 import { Brand } from './Brand';
 import { PickupCard } from './PickupCard';
 import { TeamManager } from './TeamManager';
-import { Notice, Segmented, cardCls } from './ui';
+import { EmptyState, Segmented, SkeletonList, cardCls } from './ui';
 
 export function ChatTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
   const now = useNow(15_000);
@@ -71,14 +71,15 @@ export function ChatTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
     <div className="flex h-full flex-col">
       <header className="pt-safe shrink-0 border-b border-line/60 bg-ink px-4 pb-3 pt-3">
         <Brand compact />
+        <h1 className="sr-only">Чат</h1>
         <div className="mt-3">
           <Segmented<ChatScope>
             label="Чат"
             value={scope}
             onChange={setScope}
             options={[
-              { key: 'public', label: '🌐 Нийтийн чат' },
-              { key: 'team', label: '👥 Багийн чат' },
+              { key: 'public', label: 'Нийтийн чат' },
+              { key: 'team', label: 'Багийн чат' },
             ]}
           />
         </div>
@@ -102,9 +103,13 @@ export function ChatTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
 
       <div ref={listRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain p-4" aria-live="polite">
         {!enabled ? (
-          <Notice>Чат одоогоор холбогдоогүй байна.</Notice>
+          <EmptyState
+            icon={<MessagesSquare size={30} />}
+            title="Чат одоогоор холбогдоогүй"
+            text="Холбогдмогц бусад жолооч нартай эндээс шууд мэдээлэл солилцоно."
+          />
         ) : !ready ? (
-          <p className="py-8 text-center text-slate-400">Ачаалж байна…</p>
+          <SkeletonList />
         ) : needsLogin ? (
           <AuthCard reason="Багийн чат зөвхөн гишүүдэд харагдана. Нэвтэрнэ үү." />
         ) : needsTeam ? (
@@ -118,11 +123,13 @@ export function ChatTab({ onGoTab }: { onGoTab: (t: TabKey) => void }) {
             <TeamManager showList={false} />
           </div>
         ) : messages === null ? (
-          <p className="py-8 text-center text-slate-400">
-            {failed ? 'Мессеж ачаалж чадсангүй. Сүлжээгээ шалгана уу.' : 'Ачаалж байна…'}
-          </p>
+          failed ? (
+            <EmptyState icon={<WifiOff size={30} />} title="Мессеж ачаалж чадсангүй" text="Сүлжээгээ шалгана уу. Холбогдмогц автоматаар дахин оролдоно." />
+          ) : (
+            <SkeletonList />
+          )
         ) : messages.length === 0 ? (
-          <p className="py-8 text-center text-slate-400">Одоогоор мессеж алга. Эхний мессежийг та бичээрэй!</p>
+          <EmptyState icon={<MessagesSquare size={30} />} title="Одоогоор мессеж алга" text="Эхний мессежийг та бичээрэй!" />
         ) : (
           messages.map((m) => {
             const mine = m.sender_id === profile?.id;

@@ -1,6 +1,6 @@
 export type PinCategory = 'hot' | 'event' | 'traffic' | 'late' | 'drivers';
 export type DemandLevel = 'high' | 'medium' | 'low';
-export type FilterKey = 'all' | 'hot' | 'event' | 'traffic' | 'late';
+export type FilterKey = 'all' | 'hot' | 'event' | 'hub' | 'night_market' | 'medical' | 'traffic' | 'utility';
 export type TabKey = 'map' | 'pickup' | 'chat' | 'schedule' | 'shift';
 export type ReportType = 'hot' | 'drivers' | 'traffic' | 'late';
 

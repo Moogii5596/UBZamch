@@ -76,7 +76,7 @@ describe('/api/sync-urgoo', () => {
     const rows = sync().args.p_events as Record<string, unknown>[];
     expect(rows.map((r) => [r.external_id, r.venue, r.title, r.crowd_estimate, r.lat, r.lng])).toEqual([
       // 19:00 + 165 + 10 = 21:55
-      ['urgoo:өргөө-7-парк-од:2026-12-18T21:55+08:00', PARK, 'Avengers: Doomsday', 80, 47.9025, 106.9425],
+      ['urgoo:өргөө-7-парк-од:2026-12-18T21:55+08:00', PARK, 'Avengers: Doomsday', 80, 47.9027, 106.94],
       // 21:10 / 21:15 + 175 = 00:05 / 00:10 → 2 танхим
       ['urgoo:өргөө-1-5-imax-хороолол:2026-12-19T00:05+08:00', IMAX, '2 танхим зэрэг тарна (Avengers: Doomsday)', 160, 47.9233, 106.8748],
       // маргааш 01:30 + 175 = 04:25
@@ -129,7 +129,7 @@ describe('urgoo branches', () => {
     for (const b of [PARK, 'Өргөө 7', 'Парк-Од', 'Park Od', 'Urgoo 7']) expect([b, name(b)]).toEqual([b, PARK]);
     // Хороолол: сайтын яг координат. Парк-Од: сайт Дарханы координат хавсаргасан тул бидний утга хэвээр.
     expect(siteVenue(URGOO, IMAX)).toMatchObject({ category: 'cinema', crowd: 400, lat: 47.9233, lng: 106.8748 });
-    expect(siteVenue(URGOO, PARK)).toMatchObject({ category: 'cinema', crowd: 400, lat: 47.9025, lng: 106.9425 });
+    expect(siteVenue(URGOO, PARK)).toMatchObject({ category: 'cinema', crowd: 400, lat: 47.9027, lng: 106.94 });
     for (const b of ['Бүх салбар', 'Салбар', '0001', 'Тэнгис 1', 'Монгол бөхийн өргөө', 'Өргөө 4 Эрдэнэт Хот', 'Өргөө 6 Дархан Хот', null]) expect([b, name(b)]).toEqual([b, null]);
   });
 

@@ -1,15 +1,13 @@
 import { useState } from 'react';
-import { ChevronLeft, LocateFixed, MapPin, X } from 'lucide-react';
-import type { ReportType } from '../types';
-import { getPosition } from '../lib/util';
+import { SheetClose, SheetGrabber, useEscape } from './ui';
+import { ChevronRight, ParkingCircle, Crosshair, Flame, MapPin, AlertTriangle, Wrench, type IconComponent } from './Icons';
+import { REPORT_SIGNAL_TYPES, SIGNAL_META, type ReportSignalType } from '../../shared/liveSignals';
 
-const TYPES: { key: ReportType; emoji: string; label: string; color: string }[] = [
-  { key: 'hot', emoji: '🔥', label: 'Дуудлага тасрахгүй', color: '#10B981' },
-  { key: 'drivers', emoji: '🚗', label: 'Жолооч дүүрэн', color: '#94A3B8' },
-  { key: 'traffic', emoji: '🚦', label: 'Зам түгжрэлтэй', color: '#EF4444' },
-  { key: 'late', emoji: '☕', label: '24ц Хоол / 00', color: '#38BDF8' },
-];
+const ICON: Record<ReportSignalType, IconComponent> = { surge: Flame, traffic: AlertTriangle, parking: ParkingCircle };
+/** Газрын зургийн цэгтэй ижил: амьд дохио — цул улаан цагираг, анхааруулга — тасархай. */
+const RING: Record<ReportSignalType, string> = { surge: 'border-alert', traffic: 'border-dashed border-alert', parking: 'border-dashed border-alert' };
 
+/** Хүргэлтийн дуудлагын хэсэгт ашиглагддаг бүсүүд. */
 export const DISTRICTS: { name: string; pos: [number, number] }[] = [
   { name: 'Хотын төв', pos: [47.9188, 106.9176] },
   { name: 'Зайсан', pos: [47.888, 106.915] },
@@ -19,137 +17,97 @@ export const DISTRICTS: { name: string; pos: [number, number] }[] = [
   { name: 'Яармаг', pos: [47.87, 106.83] },
 ];
 
-type LocChoice = { kind: 'center' } | { kind: 'gps' } | { kind: 'district'; index: number };
-
 interface Props {
-  getMapCenter: () => [number, number];
+  /** GPS бэлэн эсэх — үгүй бол газрын зургийн төв цэгийг ашиглана. */
+  hasGps: boolean;
   onClose: () => void;
-  onSubmit: (report: { type: ReportType; lat: number; lng: number; area?: string }) => Promise<void>;
+  onSubmit: (type: ReportSignalType, note: string) => Promise<void>;
+  /** «24ц цэг нэмэх» хуудас руу шилжинэ. */
+  onAddSpot: () => void;
 }
 
-export function ReportModal({ getMapCenter, onClose, onSubmit }: Props) {
-  const [type, setType] = useState<ReportType | null>(null);
-  const [loc, setLoc] = useState<LocChoice>({ kind: 'center' });
-  const [busy, setBusy] = useState(false);
+/** «+ Мэдээлэл оруулах» — нэг товшилтоор илгээдэг, жолоочид зориулсан хуудас. */
+export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState<ReportSignalType | null>(null);
+  useEscape(onClose);
 
-  const picked = TYPES.find((t) => t.key === type);
-
-  async function submit() {
-    if (!type || busy) return;
-    setBusy(true);
-    let pos = getMapCenter();
-    let area: string | undefined;
-    if (loc.kind === 'gps') {
-      pos = (await getPosition()) ?? pos;
-    } else if (loc.kind === 'district') {
-      const d = DISTRICTS[loc.index];
-      pos = d.pos;
-      area = d.name;
-    }
-    await onSubmit({ type, lat: pos[0], lng: pos[1], area });
-    setBusy(false);
+  async function send(type: ReportSignalType) {
+    if (busy) return;
+    setBusy(type);
+    await onSubmit(type, note);
+    setBusy(null);
   }
-
-  const locBtn = (active: boolean) =>
-    `flex min-h-14 items-center gap-3 rounded-2xl border px-4 text-left text-[15px] font-semibold ${
-      active ? 'border-taxi bg-taxi/15 text-taxi' : 'border-line bg-ink/50 text-slate-100 active:bg-ink'
-    }`;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label="Мэдээлэл оруулах">
-      <button type="button" aria-label="Хаах" className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="sheet-up pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-card">
-        <div className="flex items-center gap-2 px-4 pb-2 pt-4">
-          {type && (
-            <button
-              type="button"
-              onClick={() => setType(null)}
-              aria-label="Буцах"
-              className="-ml-2 grid h-12 w-12 place-items-center rounded-full text-slate-300 active:bg-ink"
-            >
-              <ChevronLeft size={24} />
-            </button>
-          )}
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-              Алхам {type ? 2 : 1} / 2
-            </p>
-            <h2 className="text-lg font-bold text-white">
-              {type ? 'Хаана байна вэ?' : 'Юу болж байна вэ?'}
-            </h2>
+      <button type="button" aria-label="Хаах" tabIndex={-1} className="backdrop-in absolute inset-0 bg-black/60 !transform-none" onClick={onClose} />
+      <div className="sheet-up glass-sheet pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-[20px]">
+        <div className="px-5 pt-2.5">
+          <SheetGrabber />
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg font-bold leading-snug text-white">Юу болж байна вэ?</h2>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-slate-400">
+                {hasGps ? <Crosshair size={14} strokeWidth={1.75} aria-hidden /> : <MapPin size={14} strokeWidth={1.75} aria-hidden />}
+                {hasGps ? 'Таны одоогийн байршилд (GPS) тэмдэглэнэ' : 'Газрын зургийн төв цэгт тэмдэглэнэ'}
+              </p>
+            </div>
+            <SheetClose onClose={onClose} />
+          </div>
+        </div>
+
+        <div className="px-5 pb-5 pt-4">
+          <label className="block">
+            <span className="sr-only">Нэмэлт тайлбар</span>
+            <input
+              value={note}
+              maxLength={120}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Нэмэлт тайлбар (заавал биш)"
+              className="h-12 w-full rounded-2xl border border-white/10 bg-ink/60 px-4 text-[15px] text-white placeholder:text-slate-500 focus:border-white/40 focus:outline-none"
+            />
+          </label>
+          <div className="mt-3 divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.08] bg-pill">
+            {REPORT_SIGNAL_TYPES.map((type) => {
+              const meta = SIGNAL_META[type];
+              const Icon = ICON[type];
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => send(type)}
+                  className="flex min-h-[72px] w-full items-center gap-4 px-4 text-left active:bg-ink disabled:opacity-60"
+                >
+                  <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 bg-card text-white ${RING[type]}`} aria-hidden>
+                    <Icon size={20} strokeWidth={1.75} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-bold leading-tight text-white">{busy === type ? 'Илгээж байна…' : meta.title}</span>
+                    <span className="mt-0.5 block text-[13px] leading-snug tabular-nums text-slate-400">{meta.hint}</span>
+                  </span>
+                  <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-slate-500" aria-hidden />
+                </button>
+              );
+            })}
           </div>
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Хаах"
-            className="grid h-12 w-12 place-items-center rounded-full bg-ink/60 text-slate-300 active:bg-ink"
+            disabled={busy !== null}
+            onClick={onAddSpot}
+            className="mt-3 flex min-h-14 w-full items-center gap-4 rounded-2xl border border-white/[0.08] px-4 text-left active:bg-ink disabled:opacity-60"
           >
-            <X size={22} />
+            <span className="grid h-11 w-11 shrink-0 place-items-center text-slate-300" aria-hidden>
+              <Wrench size={20} strokeWidth={1.75} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold leading-tight text-slate-100">24ц цэг нэмэх</span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-slate-400">Дугуй засвар, хоол / кофе</span>
+            </span>
+            <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-slate-500" aria-hidden />
           </button>
         </div>
-
-        {!type ? (
-          <div className="grid grid-cols-2 gap-3 p-4">
-            {TYPES.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setType(t.key)}
-                className="flex h-32 flex-col items-center justify-center gap-2 rounded-3xl border-2 bg-ink/50 px-2 text-center active:scale-[0.97]"
-                style={{ borderColor: `${t.color}80` }}
-              >
-                <span className="text-5xl leading-none" aria-hidden>
-                  {t.emoji}
-                </span>
-                <span className="text-[15px] font-bold leading-tight text-white">{t.label}</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="p-4">
-            <p className="mb-3 text-sm text-slate-300">
-              Сонгосон: <span className="font-bold text-white">{picked?.emoji} {picked?.label}</span>
-            </p>
-            <div className="grid gap-2">
-              <button type="button" className={locBtn(loc.kind === 'center')} onClick={() => setLoc({ kind: 'center' })}>
-                <MapPin size={22} aria-hidden /> Газрын зургийн төв цэг
-              </button>
-              <button type="button" className={locBtn(loc.kind === 'gps')} onClick={() => setLoc({ kind: 'gps' })}>
-                <LocateFixed size={22} aria-hidden /> Миний одоогийн байршил (GPS)
-              </button>
-            </div>
-            <p className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">
-              Эсвэл бүс сонгох
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {DISTRICTS.map((d, i) => {
-                const active = loc.kind === 'district' && loc.index === i;
-                return (
-                  <button
-                    key={d.name}
-                    type="button"
-                    onClick={() => setLoc({ kind: 'district', index: i })}
-                    className={`h-12 rounded-xl border px-2 text-sm font-semibold ${
-                      active
-                        ? 'border-taxi bg-taxi/15 text-taxi'
-                        : 'border-line bg-ink/50 text-slate-100 active:bg-ink'
-                    }`}
-                  >
-                    {d.name}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              onClick={submit}
-              disabled={busy}
-              className="mt-5 h-14 w-full rounded-2xl bg-taxi text-base font-extrabold text-ink active:brightness-90 disabled:opacity-60"
-            >
-              {busy ? 'Илгээж байна…' : 'Мэдээлэл илгээх'}
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

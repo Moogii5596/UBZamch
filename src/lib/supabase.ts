@@ -25,3 +25,6 @@ function makeClient(u: string, k: string) {
  * локал жишээ өгөгдөл (seed + localStorage) дээр ажиллана.
  */
 export const supabase: ReturnType<typeof makeClient> | null = url && key ? makeClient(url, key) : null;
+
+/** Түүхий fetch-д (хуудас хаагдах үеийн keepalive хүсэлт) хэрэгтэй холболтын мэдээлэл; тохируулаагүй бол null. */
+export const supabaseRest: { url: string; key: string } | null = url && key ? { url, key } : null;

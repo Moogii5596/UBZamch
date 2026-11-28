@@ -1,5 +1,5 @@
 -- UBZamch: admin-PIN protected removal of one transport schedule row.
--- NOT YET APPLIED to the project: the database tool asks for a confirmation on DELETE statements that the
+-- STILL NOT APPLIED (retried with 0012) to the project: the database tool asks for a confirmation on DELETE statements that the
 -- cloud session cannot show. Run this file once in the Supabase SQL editor.
 
 create function public.ubzamch_admin_delete_transport(p_admin_pin text, p_id uuid)

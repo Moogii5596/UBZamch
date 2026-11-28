@@ -1,7 +1,7 @@
 /**
  * Газарт суурилсан эрэлтийн радар: удахгүй болох эвентүүдийг газраар нь бүлэглэж, газар бүрийн
  * «тарах цаг»-аас радарын төлвийг тооцно. Эх сурвалжаас үл хамаарна (автомат синк, админы гар оруулга,
- * ирээдүйн feed — бүгд адилхан UBZamch-ийн эрэлтийн дохио).
+ * ирээдүйн feed — бүгд адилхан TaxiUrtuu-ийн эрэлтийн дохио).
  */
 import { LANDMARKS, distanceMeters, landmarkOfVenue, matchVenue, type VenueCategory } from './venues.js';
 
@@ -40,6 +40,9 @@ export interface VenuePin {
   /** Тэр хүртэлх минут; дөнгөж тарсан бол сөрөг. Эвентгүй бол null. */
   minutesToEnd: number | null;
   state: RadarState;
+  /** Сүүлийн 30 минутын «Үнэн байна» тоо; ≥ 2 бол тайван цэг ногоон болно (shared/liveSignals.ts). */
+  confirmCount?: number;
+  driverConfirmed?: boolean;
 }
 
 /** Тарснаас хойш радар «оргил» хэвээр байх хугацаа. */
@@ -158,7 +161,8 @@ export function ubDayLabel(ms: number, now: number): string {
 }
 
 /** Радарын үндсэн мөр: «Яг одоо тарж байна», «35 мин дараа тарна · 21:00», «Дараагийн тарах цаг: Өнөөдөр 21:00». */
-export function radarStatusText(pin: Pick<VenuePin, 'state' | 'minutesToEnd' | 'nextEndAt'>, now: number): string {
+export function radarStatusText(pin: Pick<VenuePin, 'state' | 'minutesToEnd' | 'nextEndAt' | 'driverConfirmed'>, now: number): string {
+  if (pin.driverConfirmed) return 'Жолооч нар баталлаа · Хүн их байна';
   if (pin.nextEndAt === null || pin.minutesToEnd === null) return 'Ойрын хуваарь бүртгэгдээгүй';
   if (pin.state === 'peak') return 'Яг одоо тарж байна';
   if (pin.state === 'surge') return `${pin.minutesToEnd} мин дараа тарна · ${ubClock(pin.nextEndAt)}`;

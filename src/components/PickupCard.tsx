@@ -94,7 +94,7 @@ export function PickupCard({ pickup: p, now }: { pickup: Pickup; now: number }) 
       {p.is_mine && active && p.driver && (
         <div className="mt-3 rounded-xl bg-ink/50 p-3 text-sm">
           <p className="font-bold text-white">
-            {p.status === 'arrived' ? '🚕 Жолооч ирлээ' : '🚕 Жолооч ирж явна'} — {p.driver.name}
+            {p.status === 'arrived' ? 'Жолооч ирлээ' : 'Жолооч ирж явна'} — {p.driver.name}
           </p>
           <p className="text-slate-300">
             {[p.driver.car_color, p.driver.car_model].filter(Boolean).join(' ')} ·{' '}
@@ -146,7 +146,7 @@ export function PickupCard({ pickup: p, now }: { pickup: Pickup; now: number }) 
         {p.is_my_job && active && (
           <>
             {p.requester_phone && <CallButton phone={p.requester_phone} label="Зорчигч руу залгах" />}
-            <button type="button" className={btnGhost} onClick={() => openDirections(p.pickup_lat, p.pickup_lng)}>
+            <button type="button" className={btnGhost} onClick={() => openDirections(p.pickup_lat, p.pickup_lng, { name: 'Хүргэлтийн дуудлага', category: 'pickup' })}>
               <Navigation size={18} aria-hidden /> Авах цэг рүү чиглэх
             </button>
             {p.status === 'accepted' && (
@@ -164,7 +164,7 @@ export function PickupCard({ pickup: p, now }: { pickup: Pickup; now: number }) 
                 type="button"
                 disabled={busy}
                 className={btnPrimary}
-                onClick={() => act(() => setPickupStatus(p.id, 'completed', 'Хүргэлт дууслаа 👍'))}
+                onClick={() => act(() => setPickupStatus(p.id, 'completed', 'Хүргэлт дууслаа'))}
               >
                 Хүргэж дууслаа
               </button>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Clock, ExternalLink, Map as MapIcon, MapPin, Navigation, Users } from 'lucide-react';
+import { CalendarOff, Clock, ExternalLink, Map as MapIcon, MapPin, Navigation, Users } from 'lucide-react';
 import type { UBEvent } from '../types';
 import { getEvents, isEventsLive } from '../services/dataService';
+import { EmptyState, SkeletonList } from './ui';
 import { eventCountdown, fmtClock, openDirections, useNow } from '../lib/util';
 
 /** Холбоосын хост (ticket.mn, tengis.mn …) — эх сурвалжийг нэрээр нь хатуу бичихгүй. */
@@ -98,7 +99,7 @@ function EventCard({ e, now, showDate, onShowOnMap }: { e: UBEvent; now: number;
         </button>
         <button
           type="button"
-          onClick={() => openDirections(e.lat, e.lng)}
+          onClick={() => openDirections(e.lat, e.lng, { name: e.venue, category: 'event' })}
           className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-taxi px-5 text-[15px] font-extrabold text-ink active:brightness-90"
         >
           <Navigation size={19} aria-hidden /> Очих
@@ -154,9 +155,13 @@ export function EventsTab({ onShowOnMap, onLiveChange }: Props) {
 
   return (
     <div className="space-y-5 p-4">
-      {events === null && <p className="py-8 text-center text-slate-400">Ачаалж байна…</p>}
+      {events === null && <SkeletonList count={4} />}
       {events?.length === 0 && (
-        <p className="rounded-2xl bg-card p-6 text-center text-slate-300">Одоогоор удахгүй тарах эвент алга байна.</p>
+        <EmptyState
+          icon={<CalendarOff size={30} />}
+          title="Удахгүй тарах эвент алга"
+          text="Шинэ эвент нэмэгдмэгц энд харагдана. Нислэг, галт тэрэгний хуваарийг дээрх табаас үзээрэй."
+        />
       )}
       {events !== null &&
         events.length > 0 &&
@@ -176,7 +181,7 @@ export function EventsTab({ onShowOnMap, onLiveChange }: Props) {
             </section>
           ),
         )}
-      <p className="px-2 pt-1 text-center text-xs text-slate-500">
+      <p className="px-2 pt-1 text-center text-xs text-slate-400">
         {live
           ? 'Эх сурвалж: ticket.mn, кино театрууд (tengis.mn, urgoo.mn, primecineplex.mn) болон админы оруулсан эвент. Тарах цаг нь тооцоолол — бодит байдлаас зөрж болно.'
           : 'Туршилтын хувилбар — эвентийн мэдээлэл жишээ өгөгдөл болно.'}

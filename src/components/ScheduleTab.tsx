@@ -16,7 +16,7 @@ export function ScheduleTab({ onShowOnMap }: { onShowOnMap: (e: UBEvent) => void
       <PageHeader
         demo={!live}
         live={live}
-        liveLabel="🟢 Шууд (Ticket.mn)"
+        liveLabel="Шууд (Ticket.mn)"
         title="Хуваарь"
         subtitle={view === 'events' ? 'Үзэгчид гарах мөчид дуудлага огцом өснө' : 'Өндөр үнийн, холын дуудлагын хуваарь'}
       />
@@ -26,8 +26,8 @@ export function ScheduleTab({ onShowOnMap }: { onShowOnMap: (e: UBEvent) => void
           value={view}
           onChange={setView}
           options={[
-            { key: 'events', label: '🎤 Эвент' },
-            { key: 'arrivals', label: '✈️ Нислэг & Галт тэрэг' },
+            { key: 'events', label: 'Эвент' },
+            { key: 'arrivals', label: 'Нислэг & Галт тэрэг' },
           ]}
         />
       </div>

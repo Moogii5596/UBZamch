@@ -69,7 +69,7 @@ describe('outside-Ulaanbaatar detection', () => {
 
   it('checks the Ulaanbaatar bounding box', () => {
     expect(inUbBounds(47.9188, 106.9176)).toBe(true);
-    expect(inUbBounds(47.8617, 106.7989)).toBe(true); // Steppe Arena
+    expect(inUbBounds(47.8475, 106.7931)).toBe(true); // Steppe Arena
     expect(inUbBounds(49.027, 104.044)).toBe(false); // Эрдэнэт
     expect(inUbBounds(49.4867, 105.9228)).toBe(false); // Дархан
   });
