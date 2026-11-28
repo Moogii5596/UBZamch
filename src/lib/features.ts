@@ -7,3 +7,9 @@ import type { TabKey } from '../types';
 export const HIDDEN_TABS: readonly TabKey[] = ['pickup', 'chat', 'shift'];
 
 export const isTabHidden = (tab: TabKey): boolean => HIDDEN_TABS.includes(tab);
+
+/**
+ * Анхны нээлтийн «Хаалттай туршилт (Beta)» зөвшөөрлийн цонх. Унтраалттай үед цонх гарахгүй бөгөөд
+ * шинэ хэрэглэгчийн зан төлөвийн бүртгэл асахгүй (өмнө нь «Зөвшөөрөөд эхлэх» дарсан төхөөрөмж хэвээр бүртгэгдэнэ).
+ */
+export const SHOW_BETA_CONSENT = false;

@@ -42,7 +42,7 @@ import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
 import { getPinOverrides } from './services/pinOverrides';
 import { BetaConsent } from './components/BetaConsent';
-import { isTabHidden } from './lib/features';
+import { SHOW_BETA_CONSENT, isTabHidden } from './lib/features';
 import { getConsent, setConsent, setTelemetryUser, startTelemetry, track } from './lib/telemetry';
 import { betaUserLabel, shouldAskConsent } from '../shared/betaEvents';
 import { applyHubOverrides, applyPinOverrides, applyZoneOverrides, overrideMap, type PinOverride } from '../shared/pinOverrides';
@@ -109,7 +109,7 @@ export default function App() {
   const [live, setLive] = useState(false);
 
   // Хаалттай туршилт: анхны удаа ил тод зөвшөөрөл асууна; зөвшөөрсөн бол л үйлдлийн бүртгэл ажиллана.
-  const [askConsent, setAskConsent] = useState(() => shouldAskConsent(getConsent(), window.location.pathname));
+  const [askConsent, setAskConsent] = useState(() => SHOW_BETA_CONSENT && shouldAskConsent(getConsent(), window.location.pathname));
   useEffect(() => {
     startTelemetry();
   }, []);
