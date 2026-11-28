@@ -86,7 +86,6 @@ describe('mapUpcomingV3', () => {
       category: 'Бөхийн барилдаан',
       ticket_url: 'https://ticket.mn/event/3353',
       needs_review: false,
-      fill_pct: null,
     });
   });
 
@@ -255,39 +254,5 @@ describe('overseas venues and newly added UB venues', () => {
     expect(asa).toMatchObject({ venue: 'Улсын цирк', lat: 47.9125, lng: 106.9114, crowd_estimate: 1500, needs_review: false });
     const tengis = result.rows.find((r) => r.external_id.startsWith('ticketmn:5:'))!;
     expect(tengis).toMatchObject({ venue: 'Тэнгис кино театр', lat: 47.9244, lng: 106.906, crowd_estimate: 400, needs_review: false });
-  });
-});
-
-describe('seat information carried by upcoming_v3 itself', () => {
-  const payload = {
-    events: [
-      { id: 1, name: 'Суудлын тоотой', duration: 2, duration_by: 'цаг', seatmap_type: 'seatmap' },
-      { id: 2, name: 'Зураглалгүй', duration: 2, duration_by: 'цаг' },
-      { id: 3, name: 'Танхимын багтаамжтай', duration: 2, duration_by: 'цаг' },
-    ],
-    eventdates: [
-      { id: 10, event_id: 1, hall_id: 1, date: '2026-11-28 19:00', palace: 'UB Palace', total_seats: 2000, available_seats: 500 },
-      { id: 11, event_id: 2, hall_id: 1, date: '2026-11-28 20:00', palace: 'UG Arena', seatmap_type: 'no_seatmap' },
-      { id: 12, event_id: 3, hall_id: 2, date: '2026-11-28 21:00', palace: 'Шинэ заал', map_url: 'https://www.google.com/maps?q=47.9050,106.9301' },
-    ],
-    hall: [{ id: 1, name: 'Их танхим' }, { id: 2, name: 'Жижиг', capacity: 350 }],
-  };
-  const result = mapUpcomingV3(payload, NOW);
-  const row = (id: number) => result.rows.find((r) => r.external_id.startsWith(`ticketmn:${id}:`))!;
-  const session = (id: number) => result.sessions.find((x) => x.externalId.startsWith(`ticketmn:${id}:`))!;
-
-  it('uses inline seat totals when the payload already has them', () => {
-    expect(row(1)).toMatchObject({ fill_pct: 75, crowd_estimate: 1500 });
-  });
-
-  it('keeps the venue default for mapless sessions and marks them', () => {
-    expect(row(2)).toMatchObject({ fill_pct: null, crowd_estimate: 3000 });
-    expect(session(2)).toMatchObject({ eventdateId: '11', mapless: true, capacity: 3000 });
-    expect(session(1).mapless).toBe(false);
-  });
-
-  it('falls back to the hall capacity for venues outside the directory', () => {
-    expect(row(3)).toMatchObject({ fill_pct: null, crowd_estimate: 350 });
-    expect(session(3)).toMatchObject({ eventdateId: '12', capacity: 350, startMs: Date.parse('2026-11-28T21:00:00+08:00'), endMs: Date.parse('2026-11-28T23:00:00+08:00') });
   });
 });

@@ -16,7 +16,6 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
-import { demandLevel } from '../../api/_seats';
 
 const MIN = 60_000;
 const KEYS = {
@@ -416,41 +415,14 @@ export function subscribePins(onChange: () => void): () => void {
   };
 }
 
-/** Радар дээр зөвхөн ойрын 18 цагт тарах эвентүүдийг харуулна. */
-const EVENT_PIN_HORIZON = 18 * 60 * MIN;
-
-function eventPins(events: UBEvent[]): Pin[] {
-  const horizon = Date.now() + EVENT_PIN_HORIZON;
-  return events.filter((e) => e.endsAt < horizon).map((e) =>
-    applyConfirmations(
-      {
-        id: e.id,
-        name: `${e.venue} — ${e.name}`,
-        category: 'event' as const,
-        // Суудлын дүүргэлт мэдэгдэж байвал түвшинг түүгээр тодорхойлно; үгүй бол эвент = өндөр.
-        demand: e.fillPct != null ? demandLevel(e.fillPct, e.crowd) : ('high' as const),
-        tip: e.tip,
-        lat: e.lat,
-        lng: e.lng,
-        createdAt: ANCHOR,
-        endsAt: e.endsAt,
-        source: 'seed' as const,
-      },
-      Math.round((e.crowd ?? 0) / 400),
-    ),
-  );
-}
-
 // ---------- Нийтийн API ----------
 
 /**
  * Радарын бүх цэг. Supabase холбогдсон бол жолооч нарын шууд мэдээлэл,
- * үгүй бол локал seed + энэ төхөөрөмжийн мэдээлэл. Эвентийн цэгүүд одоогоор
- * аль ч тохиолдолд жишээ өгөгдлөөс ирнэ.
+ * үгүй бол локал seed + энэ төхөөрөмжийн мэдээлэл. Эвентүүд энд орохгүй — Радар тэдгээрийг
+ * газраар нь бүлэглэн (shared/venueRadar.ts) тусдаа давхаргаар зурна.
  */
 export async function getPins(): Promise<Pin[]> {
-  const events = eventPins(await getEvents());
-
   if (supabase) {
     const { data, error, status } = await supabase
       .from('ubzamch_reports')
@@ -461,7 +433,7 @@ export async function getPins(): Promise<Pin[]> {
     if (!error && data) {
       live = true;
       liveError = null;
-      return [...(data as ReportRow[]).map(rowToPin), ...events];
+      return (data as ReportRow[]).map(rowToPin);
     }
     liveError = `ubzamch_reports · HTTP ${status || '—'}${error?.code ? ` · ${error.code}` : ''}${error?.message ? ` · ${error.message}` : ''}`.slice(0, 220);
   } else {
@@ -482,7 +454,7 @@ export async function getPins(): Promise<Pin[]> {
   if (fresh.length !== stored.length) write(KEYS.reports, fresh);
   const userPins = fresh.map((r) => applyConfirmations(r, 1));
 
-  return [...seedPins, ...events, ...userPins];
+  return [...seedPins, ...userPins];
 }
 
 export class ReportCooldownError extends Error {
@@ -532,6 +504,12 @@ export async function addReport(report: NewReport): Promise<Pin> {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Локал баталгаажуулалтын төлөв (газрын цэг зэрэг сервер дээр тоолуургүй зүйлсэд). */
+export function getConfirmState(id: string, base = 0): { count: number; mine: boolean } {
+  const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
+  return { count: base + (counts[id] ?? 0), mine: read<string[]>(KEYS.confirmedIds, []).includes(id) };
+}
+
 /** «Үнэн байна» — нэг төхөөрөмжөөс нэг цэгт нэг удаа. */
 export async function confirmPin(id: string): Promise<{ added: boolean }> {
   const mine = read<string[]>(KEYS.confirmedIds, []);
@@ -564,7 +542,6 @@ interface EventRow {
   ticket_url: string | null;
   source: string | null;
   is_demo: boolean;
-  fill_pct?: number | null;
 }
 
 const hhmm = (ms: number) => {
@@ -586,11 +563,7 @@ function rowToEvent(row: EventRow): UBEvent {
     endsAt,
     tip: [
       row.category,
-      row.fill_pct != null
-        ? `Дүүргэлт: ~${row.fill_pct}%${crowd ? ` · ~${crowd.toLocaleString('en-US')} хүн` : ''}`
-        : crowd
-          ? `~${crowd.toLocaleString('en-US')} хүн`
-          : null,
+      crowd ? `~${crowd.toLocaleString('en-US')} хүн` : null,
       `${hhmm(endsAt)}-д тарна. 10–15 минутын өмнө очвол зорчигчоо түрүүлж авна.`,
     ]
       .filter(Boolean)
@@ -600,7 +573,6 @@ function rowToEvent(row: EventRow): UBEvent {
     category: row.category ?? undefined,
     ticketUrl: row.ticket_url ?? undefined,
     source: row.source ?? undefined,
-    fillPct: row.fill_pct ?? null,
   };
 }
 
@@ -622,7 +594,7 @@ export async function getEvents(): Promise<UBEvent[]> {
     const { data, error } = await supabase
       .from('ubzamch_events')
       .select(
-        'id, title, venue, lat, lng, crowd_estimate, starts_at, ends_at, duration_minutes, category, ticket_url, source, is_demo, fill_pct',
+        'id, title, venue, lat, lng, crowd_estimate, starts_at, ends_at, duration_minutes, category, ticket_url, source, is_demo',
       )
       .eq('is_active', true)
       .gt('ends_at', new Date(now - EVENT_EXIT_WINDOW).toISOString())

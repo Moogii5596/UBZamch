@@ -78,4 +78,13 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 3. Migration `0008`: `fill_pct`, `fill_checked_at`; `ubzamch_sync_events_v2` ба API view шинэчлэл
 - [x] 4. UI: Эвент карт «Дүүргэлт: ~75% · ~1,600 хүн», Радарын цэгийн «Түвшин»
 - [x] 5. Тест, build, push
-- [ ] 6. Бодит синкээр суудлын endpoint-ийн хариуг батлах (эсвэл `[Суудлын оношилгоо]`-оор схемийг тогтоох)
+- [x] 6. Цуцлагдсан: суудлын дүүргэлтийн polling-ийг бүрэн хассан (Үе шат 8)
+
+## Үе шат 8 — Газарт суурилсан эрэлтийн радар
+- [x] 1. Суудлын polling-ийг хасах — синк дахин яг 1 GET (`upcoming_v3`)
+- [x] 2. `shared/venues.ts`: нэгдсэн лавлах (нэр, богино нэр, ангилал, координат, багтаамж) + давхардалгүй `LANDMARKS`
+- [x] 3. `shared/venueRadar.ts`: эвентийг газраар бүлэглэх, `registeredCount` / `todayCount` / `nextEndAt` / `minutesToEnd`, 3 төлөв
+- [x] 4. Радар: газрын цэгүүд (оргил / радар асах / тайван), «Эвент» ба «Бүгд» шүүлтүүрийн ялгаа
+- [x] 5. Газрын bottom sheet (тарах цаг, хуваарь, чиглэл, «Үнэн байна»)
+- [x] 6. Тест, build, push
+- [ ] 7. Production deploy шалгах

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Eye, EyeOff, Pencil, RefreshCw } from 'lucide-react';
-import { VENUES } from '../../api/_venues';
+import { VENUES } from '../../shared/venues';
 import {
   adminListEvents,
   adminToggleEvent,

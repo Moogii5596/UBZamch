@@ -11,7 +11,6 @@
  * Байршил үзвэрийн өдөр бүр дээр байдаг тул олон газар болдог эвентийн үзвэр бүр өөрийн газартай.
  * Цэвэр функц — сүлжээний дуудлагагүй.
  */
-import { fillPctFromObject, isMapless, occupancyFromPct, occupancyFromStats, seatStatsFromObject } from './_seats.js';
 import { UB_CENTER_FALLBACK, inUbBounds, matchVenue, overseasInVenue, provinceInTitle, provinceInVenue } from './_venues.js';
 
 export type EventCategory = 'Концерт' | 'Жүжиг' | 'Бөхийн барилдаан' | 'Спорт' | 'Цирк' | 'Бусад';
@@ -28,8 +27,6 @@ export interface SyncEventRow {
   category: EventCategory;
   ticket_url: string;
   needs_review: boolean;
-  /** Суудлын дүүргэлт (5-ын үржвэр). Мэдэгдэхгүй бол null. */
-  fill_pct: number | null;
 }
 
 type Json = Record<string, unknown>;
@@ -203,22 +200,8 @@ function latLngOf(o: Json | undefined): { lat: number; lng: number } | null {
 // upcoming_v3 → мөрүүд
 // ---------------------------------------------------------------------------
 
-/** Үзвэр бүрийн суудлын шалгалтад хэрэгтэй мэдээлэл (DB-д бичигдэхгүй). */
-export interface SessionMeta {
-  externalId: string;
-  eventdateId: string;
-  startMs: number;
-  endMs: number;
-  /** Суудлын зураглалгүй (`no_seatmap`, `no_scheme`) эсэх. */
-  mapless: boolean;
-  /** Газрын багтаамж: лавлах эсвэл танхимын `capacity`. */
-  capacity: number | null;
-}
-
 export interface UpcomingResult {
   rows: SyncEventRow[];
-  /** `rows`-той ижил дараалалтай биш — `externalId`-аар холбоно. */
-  sessions: SessionMeta[];
   stats: {
     events: number;
     eventdates: number;
@@ -246,7 +229,6 @@ export function mapUpcomingV3(payload: Json, nowMs: number): UpcomingResult {
   const eventdates = toList(payload.eventdates);
 
   const rows = new Map<string, SyncEventRow>();
-  const sessions = new Map<string, SessionMeta>();
   const unmapped = new Set<string>();
   const outsideVenues = new Set<string>();
   const stats = { events: events.size, eventdates: eventdates.length, outside: 0, past: 0, invalid: 0 };
@@ -299,40 +281,25 @@ export function mapUpcomingV3(payload: Json, nowMs: number): UpcomingResult {
     const needsReview = !known && !point;
     if (needsReview) unmapped.add(venueName ?? `«${title}» (газаргүй)`);
 
-    // Багтаамж: лавлах → танхимын өөрийн талбар. Хариунд суудлын тоо / хувь шууд байвал ашиглана.
+    // Багтаамж: лавлах → танхимын өөрийн `capacity` талбар (байвал).
     const hallCapacity = hall ? num(hall.capacity ?? hall.seat_count ?? hall.seats_count ?? hall.total_seats) : null;
     const capacity = known?.crowd ?? (hallCapacity && hallCapacity > 0 ? Math.round(hallCapacity) : null);
-    const inlineStats = seatStatsFromObject(ed);
-    const inlinePct = fillPctFromObject(ed);
-    const inline = inlineStats ? occupancyFromStats(inlineStats, capacity) : inlinePct !== null ? occupancyFromPct(inlinePct, capacity) : null;
 
     const externalId = `ticketmn:${eventId}:${start.slice(0, 16)}+08:00`;
-    const edId = idOf(ed.id);
-    if (edId) {
-      sessions.set(externalId, {
-        externalId,
-        eventdateId: edId,
-        startMs: Date.parse(start),
-        endMs: Date.parse(start) + duration * 60_000,
-        mapless: isMapless(ed.seatmap_type ?? ev.seatmap_type),
-        capacity,
-      });
-    }
     rows.set(externalId, {
       external_id: externalId,
       title,
       venue: venueName ?? 'Тодорхойгүй газар',
       lat: coords.lat,
       lng: coords.lng,
-      crowd_estimate: inline?.crowd ?? capacity,
+      crowd_estimate: capacity,
       starts_at: start,
       duration_minutes: duration,
       category,
       ticket_url: `https://ticket.mn/event/${eventId}`,
       needs_review: needsReview,
-      fill_pct: inline?.fillPct ?? null,
     });
   }
 
-  return { rows: [...rows.values()].sort((a, b) => a.starts_at.localeCompare(b.starts_at)), sessions: [...sessions.values()], stats, unmapped: [...unmapped], outsideVenues: [...outsideVenues] };
+  return { rows: [...rows.values()].sort((a, b) => a.starts_at.localeCompare(b.starts_at)), stats, unmapped: [...unmapped], outsideVenues: [...outsideVenues] };
 }

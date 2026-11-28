@@ -6,6 +6,7 @@ import {
   ReportCooldownError,
   addReport,
   confirmPin,
+  getEvents,
   getLiveError,
   getPins,
   isLive,
@@ -24,6 +25,8 @@ import { PickupCard } from './components/PickupCard';
 import { ChatTab } from './components/ChatTab';
 import { ScheduleTab } from './components/ScheduleTab';
 import { useSocial } from './lib/social-context';
+import { VenueSheet } from './components/VenueSheet';
+import { buildVenuePins } from '../shared/venueRadar';
 
 const INSIGHT_TONE = {
   hot: 'border-hot/50 text-hot',
@@ -42,12 +45,16 @@ export default function App() {
   const [locating, setLocating] = useState(false);
   const { toast, notify: setToast, pickups } = useSocial();
   const [selectedPickupId, setSelectedPickupId] = useState<string | null>(null);
+  const [events, setEvents] = useState<UBEvent[]>([]);
+  const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
 
   const reload = useCallback(async () => {
-    setPins(await getPins());
+    const [nextPins, nextEvents] = await Promise.all([getPins(), getEvents()]);
+    setPins(nextPins);
+    setEvents(nextEvents);
     setLive(isLive());
   }, []);
 
@@ -83,10 +90,31 @@ export default function App() {
     [pickups, filter, now],
   );
   const selectedPickup = pickups.find((p) => p.id === selectedPickupId) ?? null;
+
+  // Газарт суурилсан радар: эвентүүдийг газраар нь бүлэглэж, тарах цагаас төлвийг тооцно.
+  const venuePins = useMemo(
+    () =>
+      buildVenuePins(
+        events.map((e) => ({ id: e.id, title: e.name, venue: e.venue, lat: e.lat, lng: e.lng, startsAt: e.startsAt, endsAt: e.endsAt, crowd: e.crowd })),
+        now,
+      ),
+    [events, now],
+  );
+  const venueMode = filter === 'event' ? 'full' : filter === 'all' ? 'subtle' : 'hidden';
+  const selectedVenue = venuePins.find((v) => v.id === selectedVenueId) ?? null;
+
+  function selectVenue(id: string) {
+    setSelectedId(null);
+    setSelectedPickupId(null);
+    setSelectedVenueId(id);
+    const v = venuePins.find((x) => x.id === id);
+    if (v) mapRef.current?.panTo([v.lat, v.lng]);
+  }
   const insight = demandInsight(new Date(now));
 
   function selectPickup(id: string) {
     setSelectedId(null);
+    setSelectedVenueId(null);
     setSelectedPickupId(id);
     const p = pickups.find((x) => x.id === id);
     if (p) mapRef.current?.panTo([p.pickup_lat, p.pickup_lng]);
@@ -94,6 +122,7 @@ export default function App() {
 
   function selectPin(id: string) {
     setSelectedPickupId(null);
+    setSelectedVenueId(null);
     setSelectedId(id);
     const pin = pins.find((p) => p.id === id);
     if (pin) mapRef.current?.panTo([pin.lat, pin.lng]);
@@ -150,11 +179,14 @@ export default function App() {
   }
 
   function showEventOnMap(event: UBEvent) {
+    // Эвентийн газрын цэгийг сонгоно (эвент бүр тусдаа цэг биш, газраараа бүлэглэгдсэн).
+    const venue = venuePins.find((v) => v.events.some((e) => e.id === event.id));
     setTab('map');
-    setFilter('all');
+    setFilter('event');
     setSelectedPickupId(null);
-    setSelectedId(event.id);
-    mapRef.current?.flyTo([event.lat, event.lng], 15);
+    setSelectedId(null);
+    setSelectedVenueId(venue?.id ?? null);
+    mapRef.current?.flyTo(venue ? [venue.lat, venue.lng] : [event.lat, event.lng], 15);
   }
 
   const getMapCenter = (): [number, number] => {
@@ -169,6 +201,10 @@ export default function App() {
         <div className="absolute inset-0 z-0" aria-hidden={tab !== 'map'}>
           <MapView
             pins={visiblePins}
+            venues={venuePins}
+            venueMode={venueMode}
+            selectedVenueId={selectedVenueId}
+            onSelectVenue={selectVenue}
             pickups={mapPickups}
             selectedId={selectedId}
             selectedPickupId={selectedPickupId}
@@ -220,6 +256,7 @@ export default function App() {
                         setFilter(f.key);
                         setSelectedId(null);
                         setSelectedPickupId(null);
+                        setSelectedVenueId(null);
                       }}
                       className={`h-12 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${
                         active
@@ -234,7 +271,17 @@ export default function App() {
               </div>
             </div>
 
-            {selectedPickup ? (
+            {selectedVenue ? (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
+                <VenueSheet
+                  key={selectedVenue.id}
+                  venue={selectedVenue}
+                  now={now}
+                  onClose={() => setSelectedVenueId(null)}
+                  onConfirmed={() => setToast('Баярлалаа! Баталгаажууллаа 👍')}
+                />
+              </div>
+            ) : selectedPickup ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
                 <section
                   role="dialog"

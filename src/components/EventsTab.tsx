@@ -2,15 +2,7 @@ import { useEffect, useState } from 'react';
 import { Clock, ExternalLink, Map as MapIcon, MapPin, Navigation, Users } from 'lucide-react';
 import type { UBEvent } from '../types';
 import { getEvents, isEventsLive } from '../services/dataService';
-import { demandLevel, type DemandLevel } from '../../api/_seats';
 import { eventCountdown, fmtClock, openDirections, useNow } from '../lib/util';
-
-const DEMAND_TEXT: Record<DemandLevel, string> = { high: 'Эрэлт өндөр', medium: 'Эрэлт дунд', low: 'Эрэлт бага' };
-const DEMAND_STYLE: Record<DemandLevel, string> = {
-  high: 'bg-hot/15 text-hot',
-  medium: 'bg-taxi/15 text-taxi',
-  low: 'bg-slate-500/20 text-slate-300',
-};
 
 interface Props {
   onShowOnMap: (event: UBEvent) => void;
@@ -78,28 +70,12 @@ function EventCard({ e, now, showDate, onShowOnMap }: { e: UBEvent; now: number;
           <dt className="sr-only">Газар</dt>
           <dd>{e.venue}</dd>
         </div>
-        {e.fillPct != null ? (
+        {e.crowd !== null && e.crowd > 0 && (
           <div className="flex items-center gap-2">
             <Users size={16} className="shrink-0 text-slate-400" aria-hidden />
-            <dt className="sr-only">Дүүргэлт</dt>
-            <dd className="flex flex-wrap items-center gap-2">
-              <span>
-                Дүүргэлт: ~{e.fillPct}%{e.crowd ? ` · ~${e.crowd.toLocaleString('en-US')} хүн` : ''}
-              </span>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${DEMAND_STYLE[demandLevel(e.fillPct, e.crowd)]}`}>
-                {DEMAND_TEXT[demandLevel(e.fillPct, e.crowd)]}
-              </span>
-            </dd>
+            <dt className="sr-only">Хүний тоо</dt>
+            <dd>~{e.crowd.toLocaleString('en-US')} хүн</dd>
           </div>
-        ) : (
-          e.crowd !== null &&
-          e.crowd > 0 && (
-            <div className="flex items-center gap-2">
-              <Users size={16} className="shrink-0 text-slate-400" aria-hidden />
-              <dt className="sr-only">Хүний тоо</dt>
-              <dd>~{e.crowd.toLocaleString('en-US')} хүн</dd>
-            </div>
-          )
         )}
       </dl>
 

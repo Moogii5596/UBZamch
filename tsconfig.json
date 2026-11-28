@@ -23,6 +23,7 @@
   },
   "include": [
     "src",
+    "shared",
     "api",
     "tests",
     "vite.config.ts"

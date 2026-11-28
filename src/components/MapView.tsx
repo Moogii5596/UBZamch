@@ -3,6 +3,8 @@ import L from 'leaflet';
 import { Circle, MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
 import type { Pin } from '../types';
 import { TIER_LABEL, type Pickup } from '../services/social';
+import type { VenueCategory } from '../../shared/venues';
+import type { VenuePin } from '../../shared/venueRadar';
 import { CATEGORY_META, UB_CENTER } from '../lib/util';
 
 const iconCache = new Map<string, L.DivIcon>();
@@ -41,6 +43,56 @@ function taxiIcon(pickup: Pickup, selected: boolean): L.DivIcon {
   return icon;
 }
 
+const VENUE_GLYPH: Record<VenueCategory, string> = {
+  arena: '🏟️',
+  theatre: '🎭',
+  hall: '🏛️',
+  hotel: '🏨',
+  stadium: '🏟️',
+  cinema: '🎬',
+  other: '📍',
+};
+
+/** Газрын цэгийн харагдах горим: 'full' = «Эвент» шүүлтүүр, 'subtle' = «Бүгд» (тайван цэгүүд бүдэг). */
+export type VenueMode = 'full' | 'subtle' | 'hidden';
+
+/**
+ * Газрын цэг. Зөвхөн тарах цаг ойртсон үед л лугшина:
+ *  peak  — тод ногоон цагираг, «Тарж байна»
+ *  surge — улбар шар цагираг, «N мин»
+ *  idle  — намуухан цэг, бүртгэлтэй эвентийн тоо (байвал)
+ */
+function venueIcon(v: VenuePin, mode: VenueMode, selected: boolean): L.DivIcon {
+  const label = v.state === 'peak' ? 'Тарж байна' : v.state === 'surge' ? `${v.minutesToEnd} мин` : '';
+  const count = v.state === 'idle' && v.registeredCount > 0 ? v.registeredCount : 0;
+  const dim = v.state === 'idle' && mode === 'subtle';
+  const key = `venue|${v.category}|${v.state}|${label}|${count}|${dim}|${selected}`;
+  let icon = iconCache.get(key);
+  if (!icon) {
+    const size = v.state === 'peak' ? 42 : v.state === 'surge' ? 38 : dim ? 24 : 30;
+    const cls = ['ubz-venue', `ubz-venue-${v.state}`, dim ? 'ubz-venue-dim' : '', selected ? 'ubz-sel' : ''].filter(Boolean).join(' ');
+    icon = L.divIcon({
+      className: '',
+      html:
+        `<div class="${cls}" style="width:${size}px;height:${size}px"><span>${VENUE_GLYPH[v.category]}</span>` +
+        (label ? `<b>${label}</b>` : '') +
+        (count ? `<i>${count > 99 ? '99+' : count}</i>` : '') +
+        '</div>',
+      iconSize: [size, size],
+      iconAnchor: [size / 2, size / 2],
+    });
+    iconCache.set(key, icon);
+  }
+  return icon;
+}
+
+const VENUE_Z: Record<VenuePin['state'], number> = { peak: 1400, surge: 1300, idle: -400 };
+const VENUE_RING: Record<VenuePin['state'], { color: string; radius: number } | null> = {
+  peak: { color: '#10B981', radius: 380 },
+  surge: { color: '#F59E0B', radius: 280 },
+  idle: null,
+};
+
 const meIcon = L.divIcon({
   className: '',
   html: '<div class="ubz-me"></div>',
@@ -61,6 +113,10 @@ function MapBridge({ onReady }: { onReady: (map: L.Map | null) => void }) {
 
 interface Props {
   pins: Pin[];
+  venues: VenuePin[];
+  venueMode: VenueMode;
+  selectedVenueId: string | null;
+  onSelectVenue: (id: string) => void;
   pickups: Pickup[];
   selectedId: string | null;
   selectedPickupId: string | null;
@@ -72,6 +128,10 @@ interface Props {
 
 export function MapView({
   pins,
+  venues,
+  venueMode,
+  selectedVenueId,
+  onSelectVenue,
   pickups,
   selectedId,
   selectedPickupId,
@@ -113,6 +173,29 @@ export function MapView({
           </Fragment>
         );
       })}
+      {venueMode !== 'hidden' &&
+        venues.map((v) => {
+          const ring = VENUE_RING[v.state];
+          return (
+            <Fragment key={v.id}>
+              {ring && (
+                <Circle
+                  center={[v.lat, v.lng]}
+                  radius={ring.radius}
+                  interactive={false}
+                  pathOptions={{ color: ring.color, weight: 1, opacity: 0.6, fillColor: ring.color, fillOpacity: 0.14 }}
+                />
+              )}
+              <Marker
+                position={[v.lat, v.lng]}
+                icon={venueIcon(v, venueMode, v.id === selectedVenueId)}
+                zIndexOffset={v.id === selectedVenueId ? 1600 : VENUE_Z[v.state]}
+                title={v.name}
+                eventHandlers={{ click: () => onSelectVenue(v.id) }}
+              />
+            </Fragment>
+          );
+        })}
       {pickups.map((p) => (
         <Marker
           key={p.id}
