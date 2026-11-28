@@ -70,7 +70,7 @@ describe('markets', () => {
 });
 
 describe('New Year banquet halls', () => {
-  const HALLS = ['banquet-crocus', 'banquet-shangrila', 'banquet-bluesky', 'banquet-corporate', 'banquet-ubpalace', 'banquet-zaisanhill', 'banquet-riversounds'];
+  const HALLS = ['banquet-crocus', 'banquet-shangrila', 'banquet-bluesky', 'banquet-corporate', 'banquet-ubpalace', 'banquet-ugarena', 'banquet-zaisanhill', 'banquet-riversounds'];
 
   it('are active every night from Dec 1 to Jan 5 (peak 22:15–01:30)', () => {
     for (const id of HALLS) {
@@ -104,6 +104,23 @@ describe('New Year banquet halls', () => {
     expect(state('banquet-crocus', '2026-06-05T01:00')).toBe('idle'); // Пүрэвийн шөнө
     expect(state('banquet-crocus', '2026-06-08T01:00')).toBe('idle'); // Нямын шөнө
     expect(zoneStatus(zone('banquet-crocus'), ub('2026-06-05T23:00')).text).toBe('Хүлээн авалт тарж байна · 22:15–01:30');
+  });
+});
+
+describe('UG Arena banquet hall', () => {
+  it('is in the banquet list next to UB Palace, on its existing venue coordinates', () => {
+    const ug = zone('banquet-ugarena');
+    const lm = landmarkOfVenue('UG Arena')!;
+    expect(ug).toMatchObject({ name: 'UG Arena', category: 'night', kind: 'banquet', landmarkId: lm.id, lat: 47.9096, lng: 106.8835 });
+    expect(zone('banquet-ubpalace').landmarkId).toBe(landmarkOfVenue('UB Palace')!.id);
+    expect(ug.landmarkId).not.toBe(zone('banquet-ubpalace').landmarkId);
+    expect(DEMAND_ZONES.filter((z) => z.kind === 'banquet')).toHaveLength(8);
+  });
+
+  it('follows the Dec 1 – Jan 5 / Fri-Sat rule', () => {
+    expect(state('banquet-ugarena', '2026-12-09T23:00')).toBe('peak'); // Лхагва, улиралд
+    expect(state('banquet-ugarena', '2026-06-06T23:00')).toBe('peak'); // Бямба, улирлын гадна
+    expect(state('banquet-ugarena', '2026-06-03T23:00')).toBe('idle'); // Лхагва, улирлын гадна
   });
 });
 
@@ -241,7 +258,7 @@ describe('map clutter control', () => {
     const pins = buildZonePins(ub('2026-06-02T18:00'), MILD);
     const nightMarket = zonePinsForFilter(pins, 'night_market');
     expect(nightMarket).toHaveLength(DEMAND_ZONES.filter((z) => z.category === 'night' || z.category === 'market').length);
-    expect(nightMarket).toHaveLength(20);
+    expect(nightMarket).toHaveLength(21);
     expect(nightMarket.slice(0, 4).every((p) => p.state === 'peak')).toBe(true);
     expect(nightMarket.some((p) => p.zone.id === 'market-narantuul' && p.state === 'idle')).toBe(true);
     expect(zonePinsForFilter(pins, 'medical').map((p) => p.zone.category)).toEqual(Array(5).fill('medical'));
@@ -260,6 +277,7 @@ describe('zero duplicate pins against shared/venues.ts', () => {
       ['banquet-shangrila', 'Шангри-Ла'],
       ['banquet-corporate', 'Corporate Hotel & Convention Centre'],
       ['banquet-ubpalace', 'UB Palace'],
+      ['banquet-ugarena', 'UG Arena'],
       ['banquet-zaisanhill', 'Zaisan Hill'],
     ];
     for (const [id, venue] of linked) {
@@ -318,7 +336,7 @@ describe('zero duplicate pins against shared/venues.ts', () => {
     // Venue давхарга харагдахгүй шүүлтүүрт («Шөнө/Зах») бүсүүд хэвээр.
     const c = reconcileWithVenues(zonePinsForFilter(buildZonePins(now, MILD), 'night_market'), quietVenues, false);
     expect(c.venues).toEqual([]);
-    expect(c.zones).toHaveLength(20);
+    expect(c.zones).toHaveLength(21);
   });
 
   it('Steppe Arena and Спортын төв ордон are in the venue directory for event matching', () => {

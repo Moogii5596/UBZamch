@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import { LocateFixed, Plus, X } from 'lucide-react';
-import type { FilterKey, NewReport, Pin, TabKey, UBEvent } from './types';
+import { ChevronRight, LocateFixed, Plus, X } from 'lucide-react';
+import type { FilterKey, Pin, TabKey, UBEvent } from './types';
 import {
-  ReportCooldownError,
-  addReport,
   confirmPin,
   getEvents,
   getTransportSchedules,
@@ -12,10 +10,9 @@ import {
   getLiveError,
   getPins,
   isLive,
-  reportCooldownLeft,
   subscribePins,
 } from './services/dataService';
-import { FILTERS, UB_CENTER, demandInsight, getPosition, useNow } from './lib/util';
+import { FILTERS, UB_CENTER, demandInsight, getPosition, openDirections, useNow } from './lib/util';
 import { Brand } from './components/Brand';
 import { BottomNav } from './components/BottomNav';
 import { MapView, type MapSpot } from './components/MapView';
@@ -32,7 +29,13 @@ import { buildVenuePins } from '../shared/venueRadar';
 import { ZONE_KIND_META, buildZonePins, reconcileWithVenues, zonePinsForFilter } from '../shared/demandZones';
 import { buildHubPins, type TransportSchedule } from '../shared/transportHubs';
 import { weatherBadge, type UbWeather } from '../shared/weather';
-import { SpotSheet, hubSpot, zoneSpot } from './components/SpotSheet';
+import { SpotSheet, hubSpot, signalSpot, zoneSpot } from './components/SpotSheet';
+import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
+import { bannerParts, pickTopBanner, type BannerCandidate } from '../shared/topBanner';
+import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
+import { hubById } from '../shared/transportHubs';
+
+const airport = hubById('airport');
 
 const INSIGHT_TONE = {
   hot: 'border-hot/50 text-hot',
@@ -56,14 +59,16 @@ export default function App() {
   const [schedules, setSchedules] = useState<TransportSchedule[]>([]);
   const [weather, setWeather] = useState<UbWeather | null>(null);
   const [selectedSpotId, setSelectedSpotId] = useState<string | null>(null);
+  const [signals, setSignals] = useState<LiveSignal[]>([]);
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
 
   const reload = useCallback(async () => {
-    const [nextPins, nextEvents] = await Promise.all([getPins(), getEvents()]);
+    const [nextPins, nextEvents, nextSignals] = await Promise.all([getPins(), getEvents(), getSignals()]);
     setPins(nextPins);
     setEvents(nextEvents);
+    setSignals(nextSignals);
     setLive(isLive());
   }, []);
 
@@ -95,12 +100,35 @@ export default function App() {
     };
   }, []);
 
+  // Амьд GPS: зөвхөн зөвшөөрөл аль хэдийн өгөгдсөн үед (эсвэл «Миний байршил» дарсны дараа) дагана — өөрөө асуухгүй.
+  const watchRef = useRef<number | null>(null);
+  const startWatch = useCallback(() => {
+    if (watchRef.current !== null || !('geolocation' in navigator)) return;
+    watchRef.current = navigator.geolocation.watchPosition(
+      (pos) => setUserPos([pos.coords.latitude, pos.coords.longitude]),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 30_000, timeout: 20_000 },
+    );
+  }, []);
+  useEffect(() => {
+    navigator.permissions
+      ?.query({ name: 'geolocation' })
+      .then((status) => {
+        if (status.state === 'granted') startWatch();
+      })
+      .catch(() => {});
+    return () => {
+      if (watchRef.current !== null) navigator.geolocation.clearWatch(watchRef.current);
+      watchRef.current = null;
+    };
+  }, [startWatch]);
+
   const onMapReady = useCallback((map: L.Map | null) => {
     mapRef.current = map;
   }, []);
 
   const visiblePins = useMemo(
-    () => (filter === 'all' ? pins : filter === 'hot' || filter === 'event' ? pins.filter((p) => p.category === filter) : []),
+    () => (filter === 'all' ? pins : filter === 'hot' || filter === 'event' || filter === 'traffic' ? pins.filter((p) => p.category === filter) : []),
     [pins, filter],
   );
   const selected = pins.find((p) => p.id === selectedId) ?? null;
@@ -118,7 +146,21 @@ export default function App() {
   const selectedPickup = pickups.find((p) => p.id === selectedPickupId) ?? null;
 
   // Газарт суурилсан радар: эвентүүдийг газраар нь бүлэглэж, тарах цагаас төлвийг тооцно.
-  const venuePins = useMemo(
+  // Сүүлийн 30 минутын нийт жолооч нарын «Үнэн байна» — ≥ 2 бол тайван цэг ногоон радар болно.
+  const confirmCounts = useMemo(() => confirmationCounts(signals, now), [signals, now]);
+  const liveSignals = useMemo(() => mapSignals(signals, now), [signals, now]);
+  const shownSignals = useMemo(
+    () =>
+      filter === 'all'
+        ? liveSignals
+        : filter === 'hot'
+          ? liveSignals.filter((s) => s.type === 'surge')
+          : filter === 'traffic'
+            ? liveSignals.filter((s) => s.type !== 'surge')
+            : [],
+    [liveSignals, filter],
+  );
+  const baseVenuePins = useMemo(
     () =>
       buildVenuePins(
         events.map((e) => ({ id: e.id, title: e.name, venue: e.venue, lat: e.lat, lng: e.lng, startsAt: e.startsAt, endsAt: e.endsAt, crowd: e.crowd })),
@@ -126,12 +168,13 @@ export default function App() {
       ),
     [events, now],
   );
+  const venuePins = useMemo(() => elevateByConfirmations(baseVenuePins, confirmCounts), [baseVenuePins, confirmCounts]);
   const venueMode = filter === 'event' ? 'full' : filter === 'all' ? 'subtle' : 'hidden';
   const selectedVenue = venuePins.find((v) => v.id === selectedVenueId) ?? null;
 
   // Буудал (вокзал, автобусны буудал, нисэх буудал) ба давтагддаг эрэлтийн бүсүүд.
-  const hubPins = useMemo(() => buildHubPins(schedules, now), [schedules, now]);
-  const zonePins = useMemo(() => buildZonePins(now, weather), [now, weather]);
+  const hubPins = useMemo(() => elevateByConfirmations(buildHubPins(schedules, now), confirmCounts), [schedules, now, confirmCounts]);
+  const zonePins = useMemo(() => elevateByConfirmations(buildZonePins(now, weather), confirmCounts), [now, weather, confirmCounts]);
   // «Бүгд»-д бүсүүд зөвхөн идэвхтэй үедээ; лавлахын газартай давхцвал нэг л цэг үлдэнэ.
   const { zones: shownZones, venues: shownVenues } = useMemo(
     () => reconcileWithVenues(zonePinsForFilter(zonePins, filter), venuePins, venueMode !== 'hidden'),
@@ -149,7 +192,7 @@ export default function App() {
           lng: h.hub.lng,
           glyph: h.hub.emoji,
           state: h.state,
-          label: h.state === 'peak' ? (flight ? 'Гарч байна' : 'Бууж байна') : `${h.active?.status.minutesToPeak ?? ''} мин`,
+          label: h.driverConfirmed ? 'Хүн их' : h.state === 'peak' ? (flight ? 'Гарч байна' : 'Бууж байна') : `${h.active?.status.minutesToPeak ?? ''} мин`,
           dim: filter === 'all',
         });
       }
@@ -162,7 +205,7 @@ export default function App() {
         lng: z.lng,
         glyph: ZONE_KIND_META[z.zone.kind].emoji,
         state: z.state,
-        label: z.state === 'peak' ? 'Оргил' : `${z.minutesToStart ?? ''} мин`,
+        label: z.driverConfirmed ? 'Хүн их' : z.state === 'peak' ? 'Оргил' : `${z.minutesToStart ?? ''} мин`,
         dim: false,
       });
     }
@@ -173,8 +216,55 @@ export default function App() {
     const hub = hubPins.find((h) => h.id === selectedSpotId);
     if (hub) return hubSpot(hub, now);
     const zone = zonePins.find((z) => z.id === selectedSpotId);
-    return zone ? zoneSpot(zone) : null;
-  }, [selectedSpotId, hubPins, zonePins, now]);
+    if (zone) return zoneSpot(zone);
+    const signal = liveSignals.find((s) => `sig:${s.id}` === selectedSpotId);
+    return signal ? signalSpot(signal, now) : null;
+  }, [selectedSpotId, hubPins, zonePins, liveSignals, now]);
+
+  // «Ойрхон тарах гэж байна»: ногоон / 35 минутын доторх улбар шар давалгаануудаас GPS-д хамгийн тохирохыг сонгоно.
+  const banner = useMemo(() => {
+    const candidates: BannerCandidate[] = [];
+    for (const v of venuePins) {
+      if (v.state === 'idle') continue;
+      candidates.push({ id: v.id, kind: 'venue', name: v.shortName, lat: v.lat, lng: v.lng, state: v.state, minutes: v.minutesToEnd, crowd: v.crowd, peakLabel: v.driverConfirmed ? 'Жолооч нар баталлаа' : 'Яг тарж байна' });
+    }
+    for (const h of hubPins) {
+      if (h.state === 'idle') continue;
+      const flight = h.active?.schedule.transportType === 'flight';
+      candidates.push({ id: h.id, kind: 'hub', name: h.hub.shortName, lat: h.hub.lat, lng: h.hub.lng, state: h.state, minutes: h.active?.status.minutesToPeak ?? null, crowd: h.crowd, peakLabel: h.driverConfirmed ? 'Жолооч нар баталлаа' : flight ? 'Зорчигчид гарч байна' : 'Зорчигчид бууж байна' });
+    }
+    for (const z of zonePins) {
+      if (z.state === 'idle') continue;
+      candidates.push({ id: z.id, kind: 'zone', name: z.zone.shortName, lat: z.lat, lng: z.lng, state: z.state, minutes: z.minutesToStart, crowd: z.zone.crowd, peakLabel: z.driverConfirmed ? 'Жолооч нар баталлаа' : z.zone.kind === 'transit' ? 'Эрэлт өндөр' : 'Оргил цаг' });
+    }
+    for (const s of liveSignals) {
+      if (s.type !== 'surge') continue;
+      candidates.push({ id: `sig:${s.id}`, kind: 'signal', name: s.note ?? 'Жолоочийн дохио', lat: s.lat, lng: s.lng, state: 'peak', minutes: null, crowd: null, peakLabel: 'Хүн бужигнаж байна', boost: Math.min(30, 15 + 5 * (s.confirmations - 1)) });
+    }
+    return pickTopBanner(candidates, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
+  }, [venuePins, hubPins, zonePins, liveSignals, userPos]);
+
+  function openBanner() {
+    if (!banner) return;
+    const c = banner.candidate;
+    setFilter('all');
+    setSelectedId(null);
+    setSelectedPickupId(null);
+    setSelectedVenueId(c.kind === 'venue' ? c.id : null);
+    setSelectedSpotId(c.kind === 'venue' ? null : c.id);
+    mapRef.current?.flyTo([c.lat, c.lng], 15);
+  }
+
+  /** «Үнэн байна» — venue / буудал / бүс (нийтийн 30 минутын тоолуур) эсвэл амьд дохио (`sig:`). */
+  async function handleShared(target: { id: string; name: string; lat: number; lng: number }) {
+    try {
+      const res = target.id.startsWith('sig:') ? await upvoteSignal(target.id.slice(4)) : await confirmTarget(target);
+      await reload();
+      if (res.added) setToast('Баярлалаа! Баталгаажууллаа 👍');
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : 'Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
+    }
+  }
   const badge = weatherBadge(weather);
 
   function selectSpot(id: string) {
@@ -182,7 +272,7 @@ export default function App() {
     setSelectedPickupId(null);
     setSelectedVenueId(null);
     setSelectedSpotId(id);
-    const s = spots.find((x) => x.id === id);
+    const s = spots.find((x) => x.id === id) ?? liveSignals.find((x) => `sig:${x.id}` === id);
     if (s) mapRef.current?.panTo([s.lat, s.lng]);
   }
 
@@ -231,6 +321,7 @@ export default function App() {
     setLocating(false);
     if (pos) {
       setUserPos(pos);
+      startWatch();
       mapRef.current?.flyTo(pos, 15);
     } else {
       setUserPos(null);
@@ -239,29 +330,23 @@ export default function App() {
     }
   }
 
-  const cooldownToast = (seconds: number) =>
-    setToast(`Дараагийн мэдээллээ ${seconds} секундын дараа оруулна уу.`);
-
-  function openReport() {
-    const wait = reportCooldownLeft();
-    if (wait > 0) cooldownToast(wait);
-    else setReportOpen(true);
-  }
-
-  async function handleReport(report: NewReport) {
+  /** «+ Мэдээлэл оруулах»: GPS (байвал), үгүй бол газрын зургийн төв цэг дээр амьд дохио үүсгэнэ. */
+  async function handleReport(type: ReportSignalType, note: string) {
     try {
-      const pin = await addReport(report);
+      const [lat, lng] = userPos ?? (await getPosition(4000)) ?? getMapCenter();
+      const signal = await submitSignal(type, note, lat, lng);
       await reload();
       setReportOpen(false);
       setFilter('all');
-      setSelectedSpotId(null);
-      setSelectedId(pin.id);
-      mapRef.current?.flyTo([pin.lat, pin.lng], 15);
+      setSelectedId(null);
+      setSelectedPickupId(null);
+      setSelectedVenueId(null);
+      setSelectedSpotId(`sig:${signal.id}`);
+      mapRef.current?.flyTo([signal.lat, signal.lng], 15);
       setToast('Мэдээлэл нэмэгдлээ. Баярлалаа!');
     } catch (err) {
       setReportOpen(false);
-      if (err instanceof ReportCooldownError) cooldownToast(err.secondsLeft);
-      else setToast('Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
+      setToast(err instanceof Error ? err.message : 'Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
     }
   }
 
@@ -293,6 +378,7 @@ export default function App() {
             spots={spots}
             selectedSpotId={selectedSpotId}
             onSelectSpot={selectSpot}
+            signals={shownSignals}
             venueMode={venueMode}
             selectedVenueId={selectedVenueId}
             onSelectVenue={selectVenue}
@@ -330,18 +416,45 @@ export default function App() {
                   }
                 />
               </header>
-              <div
-                className={`pointer-events-auto mx-4 mt-2 flex items-center gap-3 rounded-2xl border bg-card/95 px-3 py-2 ${INSIGHT_TONE[insight.tone]}`}
-                role="status"
-              >
-                <span className="text-2xl leading-none" aria-hidden>
-                  {insight.emoji}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold leading-tight">Одоо: {insight.title}</p>
-                  <p className="text-xs leading-snug text-slate-300">{insight.text}</p>
+              {banner ? (
+                <div
+                  className={`pointer-events-auto mx-4 mt-2 flex h-12 items-stretch overflow-hidden rounded-2xl border bg-card/95 ${
+                    banner.candidate.state === 'peak' ? 'border-hot/60' : 'border-taxi/60'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={openBanner}
+                    aria-label="Газрын зураг дээр харах"
+                    className={`flex min-w-0 flex-1 items-center gap-1.5 px-3 text-left text-sm font-bold ${banner.candidate.state === 'peak' ? 'text-hot' : 'text-taxi'}`}
+                  >
+                    <span aria-hidden>🔥</span>
+                    <span className="min-w-0 truncate">{bannerParts(banner).head}</span>
+                    {bannerParts(banner).crowd && <span className="hidden shrink-0 text-slate-300 min-[430px]:inline">· {bannerParts(banner).crowd}</span>}
+                    {bannerParts(banner).distance && <span className="shrink-0 text-white">· {bannerParts(banner).distance}</span>}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDirections(banner.candidate.lat, banner.candidate.lng)}
+                    className="flex shrink-0 items-center gap-0.5 bg-taxi pl-3 pr-2 text-sm font-extrabold text-ink active:brightness-90"
+                  >
+                    Очих <ChevronRight size={18} strokeWidth={3} aria-hidden />
+                  </button>
                 </div>
-              </div>
+              ) : (
+                <div
+                  className={`pointer-events-auto mx-4 mt-2 flex items-center gap-3 rounded-2xl border bg-card/95 px-3 py-2 ${INSIGHT_TONE[insight.tone]}`}
+                  role="status"
+                >
+                  <span className="text-2xl leading-none" aria-hidden>
+                    {insight.emoji}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold leading-tight">Одоо: {insight.title}</p>
+                    <p className="text-xs leading-snug text-slate-300">{insight.text}</p>
+                  </div>
+                </div>
+              )}
               <div
                 className="no-scrollbar pointer-events-auto mt-2 flex gap-2 overflow-x-auto px-4"
                 role="tablist"
@@ -361,12 +474,13 @@ export default function App() {
                         setSelectedPickupId(null);
                         setSelectedVenueId(null);
                         setSelectedSpotId(null);
-                        // Нисэх буудал хотоос 30 км өмнө — «Буудал»-д бүх зангилааг багтааж харуулна.
-                        if (f.key === 'hub' && hubPins.length > 1) {
-                          mapRef.current?.fitBounds(
-                            hubPins.map((h) => [h.hub.lat, h.hub.lng] as [number, number]),
-                            { paddingTopLeft: [30, 190], paddingBottomRight: [30, 110] },
-                          );
+                        // «Буудал»: зөвхөн хотын зангилаанууд (нисэх буудал 30 км өмнө — тусдаа chip-ээр очно).
+                        if (f.key === 'hub') {
+                          const city: [number, number][] = [
+                            ...hubPins.filter((h) => h.hub.id !== 'airport').map((h) => [h.hub.lat, h.hub.lng] as [number, number]),
+                            ...zonePins.filter((z) => z.zone.category === 'transit_hub').map((z) => [z.lat, z.lng] as [number, number]),
+                          ];
+                          if (city.length > 1) mapRef.current?.fitBounds(city, { paddingTopLeft: [30, 200], paddingBottomRight: [30, 110] });
                         }
                       }}
                       className={`h-12 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold ${
@@ -380,11 +494,31 @@ export default function App() {
                   );
                 })}
               </div>
+              {filter === 'hub' && airport && (
+                <div className="mt-2 flex justify-end px-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mapRef.current?.flyTo([airport.lat, airport.lng], 13);
+                      if (hubPins.some((h) => h.id === 'hub:airport')) selectSpot('hub:airport');
+                    }}
+                    className="pointer-events-auto flex h-10 items-center rounded-full border border-sky-300/50 bg-card/95 px-3 text-xs font-bold text-sky-200 shadow-lg active:bg-card"
+                  >
+                    ✈️ Нисэх (30 км)
+                  </button>
+                </div>
+              )}
             </div>
 
             {selectedSpot ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
-                <SpotSheet key={selectedSpot.id} spot={selectedSpot} onClose={() => setSelectedSpotId(null)} />
+                <SpotSheet
+                  key={selectedSpot.id}
+                  spot={selectedSpot}
+                  voted={hasVoted(selectedSpot.id.startsWith('sig:') ? selectedSpot.id.slice(4) : selectedSpot.id, now)}
+                  onConfirm={() => handleShared(selectedSpot)}
+                  onClose={() => setSelectedSpotId(null)}
+                />
               </div>
             ) : selectedVenue ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
@@ -392,8 +526,9 @@ export default function App() {
                   key={selectedVenue.id}
                   venue={selectedVenue}
                   now={now}
+                  voted={hasVoted(selectedVenue.id, now)}
+                  onConfirm={() => handleShared(selectedVenue)}
                   onClose={() => setSelectedVenueId(null)}
-                  onConfirmed={() => setToast('Баярлалаа! Баталгаажууллаа 👍')}
                 />
               </div>
             ) : selectedPickup ? (
@@ -438,7 +573,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={openReport}
+                  onClick={() => setReportOpen(true)}
                   className="pointer-events-auto flex h-16 items-center gap-2 rounded-full bg-taxi pl-4 pr-5 text-base font-extrabold text-ink shadow-[0_6px_24px_rgba(245,158,11,0.45)] active:brightness-90"
                 >
                   <Plus size={26} strokeWidth={3} aria-hidden />
@@ -478,7 +613,7 @@ export default function App() {
 
       {reportOpen && (
         <ReportModal
-          getMapCenter={getMapCenter}
+          hasGps={userPos !== null}
           onClose={() => setReportOpen(false)}
           onSubmit={handleReport}
         />

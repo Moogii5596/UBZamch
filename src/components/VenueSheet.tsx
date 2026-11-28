@@ -1,8 +1,6 @@
-import { useState } from 'react';
 import { Navigation, Users, X } from 'lucide-react';
 import { VENUE_CATEGORY_LABEL } from '../../shared/venues';
 import { radarStatusText, ubClock, ubDayLabel, type VenuePin } from '../../shared/venueRadar';
-import { confirmPin, getConfirmState } from '../services/dataService';
 import { openDirections } from '../lib/util';
 
 const STATUS_STYLE = {
@@ -14,22 +12,18 @@ const STATUS_STYLE = {
 interface Props {
   venue: VenuePin;
   now: number;
+  /** Энэ төхөөрөмж сүүлийн 30 минутад баталсан эсэх. */
+  voted: boolean;
+  onConfirm: () => void;
   onClose: () => void;
-  onConfirmed: () => void;
 }
 
 /** Газрын цэгийн карт — зөвхөн таксины эрэлтэд хамаатай зүйлс: хэзээ тарах, хэдэн хүн, яаж очих. */
-export function VenueSheet({ venue, now, onClose, onConfirmed }: Props) {
-  const confirmId = `venue:${venue.id}`;
-  const [confirm, setConfirm] = useState(() => getConfirmState(confirmId));
+export function VenueSheet({ venue, now, voted, onConfirm, onClose }: Props) {
   const schedule = venue.events.slice(0, 6);
   const more = venue.events.length - schedule.length;
-
-  async function handleConfirm() {
-    const res = await confirmPin(confirmId);
-    setConfirm(getConfirmState(confirmId));
-    if (res.added) onConfirmed();
-  }
+  // Сүүлийн 30 минутын нийт жолооч нарын баталгаажуулалт (Supabase-ийн хамтын тоолуур).
+  const count = venue.confirmCount ?? 0;
 
   return (
     <section
@@ -89,14 +83,14 @@ export function VenueSheet({ venue, now, onClose, onConfirmed }: Props) {
       <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
         <button
           type="button"
-          onClick={handleConfirm}
-          disabled={confirm.mine}
-          className={`h-14 rounded-2xl px-4 text-[15px] font-bold ${
-            confirm.mine ? 'bg-hot/15 text-hot' : 'border border-line bg-ink/60 text-white active:bg-ink'
+          onClick={onConfirm}
+          disabled={voted}
+          className={`h-14 whitespace-nowrap rounded-2xl px-4 text-[15px] font-bold ${
+            voted ? 'bg-hot/15 text-hot' : 'border border-line bg-ink/60 text-white active:bg-ink'
           }`}
         >
-          👍 {confirm.mine ? 'Баталсан' : 'Үнэн байна'}
-          {confirm.count > 0 ? ` · ${confirm.count}` : ''}
+          👍 {voted ? 'Баталсан' : 'Үнэн байна'}
+          {count > 0 ? ` (${count})` : ''}
         </button>
         <button
           type="button"
@@ -104,7 +98,7 @@ export function VenueSheet({ venue, now, onClose, onConfirmed }: Props) {
           className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-taxi px-3 text-[15px] font-bold text-ink active:brightness-90"
         >
           <Navigation size={20} aria-hidden />
-          Google Maps-аар чиглэх
+          Google Maps
         </button>
       </div>
     </section>

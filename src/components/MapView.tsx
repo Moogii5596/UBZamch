@@ -6,6 +6,7 @@ import { TIER_LABEL, type Pickup } from '../services/social';
 import type { VenueCategory } from '../../shared/venues';
 import type { VenuePin } from '../../shared/venueRadar';
 import type { SurgeState } from '../../shared/ubTime';
+import { SIGNAL_META, type LiveSignal, type ReportSignalType } from '../../shared/liveSignals';
 import { CATEGORY_META, UB_CENTER } from '../lib/util';
 
 const iconCache = new Map<string, L.DivIcon>();
@@ -64,7 +65,7 @@ export type VenueMode = 'full' | 'subtle' | 'hidden';
  *  idle  — намуухан цэг, бүртгэлтэй эвентийн тоо (байвал)
  */
 function venueIcon(v: VenuePin, mode: VenueMode, selected: boolean): L.DivIcon {
-  const label = v.state === 'peak' ? 'Тарж байна' : v.state === 'surge' ? `${v.minutesToEnd} мин` : '';
+  const label = v.driverConfirmed ? 'Хүн их' : v.state === 'peak' ? 'Тарж байна' : v.state === 'surge' ? `${v.minutesToEnd} мин` : '';
   const count = v.state === 'idle' && v.registeredCount > 0 ? v.registeredCount : 0;
   const dim = v.state === 'idle' && mode === 'subtle';
   const key = `venue|${v.category}|${v.state}|${label}|${count}|${dim}|${selected}`;
@@ -120,6 +121,25 @@ function spotIcon(s: MapSpot, selected: boolean): L.DivIcon {
   return icon;
 }
 
+/** Жолоочийн амьд дохио: 🔥 лугшсан улаан-улбар шар цагираг; 🚧 🅿️ шар анхааруулгын тэмдэг. */
+function signalIcon(s: LiveSignal, selected: boolean): L.DivIcon {
+  const many = s.confirmations > 1 ? s.confirmations : 0;
+  const key = `signal|${s.type}|${many}|${selected}`;
+  let icon = iconCache.get(key);
+  if (!icon) {
+    const meta = SIGNAL_META[s.type as ReportSignalType];
+    const cls = ['ubz-pin', s.type === 'surge' ? 'ubz-pulse ubz-live' : 'ubz-warn', selected ? 'ubz-sel' : ''].filter(Boolean).join(' ');
+    icon = L.divIcon({
+      className: '',
+      html: `<div class="${cls}" style="--c:${meta.color}"><span>${meta.emoji}</span>${s.type === 'surge' ? '' : '<b>!</b>'}${many ? `<i>${many > 9 ? '9+' : many}</i>` : ''}</div>`,
+      iconSize: [36, 36],
+      iconAnchor: [18, 18],
+    });
+    iconCache.set(key, icon);
+  }
+  return icon;
+}
+
 const VENUE_Z: Record<VenuePin['state'], number> = { peak: 1400, surge: 1300, idle: -400 };
 const VENUE_RING: Record<VenuePin['state'], { color: string; radius: number } | null> = {
   peak: { color: '#10B981', radius: 380 },
@@ -154,6 +174,8 @@ interface Props {
   spots: MapSpot[];
   selectedSpotId: string | null;
   onSelectSpot: (id: string) => void;
+  /** Жолооч нарын амьд дохио; сонгоход `sig:<id>`-аар onSelectSpot дуудагдана. */
+  signals: LiveSignal[];
   pickups: Pickup[];
   selectedId: string | null;
   selectedPickupId: string | null;
@@ -172,6 +194,7 @@ export function MapView({
   spots,
   selectedSpotId,
   onSelectSpot,
+  signals,
   pickups,
   selectedId,
   selectedPickupId,
@@ -254,6 +277,27 @@ export function MapView({
               zIndexOffset={s.id === selectedSpotId ? 1600 : VENUE_Z[s.state] + 50}
               title={s.name}
               eventHandlers={{ click: () => onSelectSpot(s.id) }}
+            />
+          </Fragment>
+        );
+      })}
+      {signals.map((s) => {
+        const id = `sig:${s.id}`;
+        const color = s.type === 'surge' ? '#EF4444' : '#F59E0B';
+        return (
+          <Fragment key={id}>
+            <Circle
+              center={[s.lat, s.lng]}
+              radius={s.type === 'surge' ? 300 : 160}
+              interactive={false}
+              pathOptions={{ color, weight: 1, opacity: 0.6, fillColor: color, fillOpacity: 0.13 }}
+            />
+            <Marker
+              position={[s.lat, s.lng]}
+              icon={signalIcon(s, id === selectedSpotId)}
+              zIndexOffset={id === selectedSpotId ? 1600 : s.type === 'surge' ? 1450 : 900}
+              title={s.title}
+              eventHandlers={{ click: () => onSelectSpot(id) }}
             />
           </Fragment>
         );

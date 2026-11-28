@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_AIRPORT_WAVES,
+  DEFAULT_TENGER_WINDOWS,
   DEFAULT_TRANSPORT_SCHEDULES,
   FLIGHT_BUFFER_MIN,
   buildHubPins,
@@ -122,7 +123,7 @@ describe('train and bus waves (no buffer)', () => {
 describe('buildHubPins', () => {
   it('returns one pin per hub that has schedules (empty hubs stay off the map)', () => {
     const pins = buildHubPins(DEFAULT_TRANSPORT_SCHEDULES, ub('2026-11-28T12:00'));
-    expect(pins.map((p) => p.hub.id).sort()).toEqual(['airport', 'dragon_bus', 'vokzal']);
+    expect(pins.map((p) => p.hub.id).sort()).toEqual(['airport', 'dragon_bus', 'tenger_bus', 'vokzal']);
     expect(new Set(pins.map((p) => p.id)).size).toBe(pins.length);
     expect(pins.every((p) => p.state === 'idle')).toBe(true);
     const airport = pins.find((p) => p.hub.id === 'airport')!;
@@ -133,7 +134,7 @@ describe('buildHubPins', () => {
   it('lights the airport during the passenger exit wave and sorts active hubs first', () => {
     const pins = buildHubPins(DEFAULT_TRANSPORT_SCHEDULES, ub('2026-11-28T18:30'));
     expect(pins.find((p) => p.id === 'hub:airport')).toMatchObject({ state: 'peak', crowd: 350, text: 'Зорчигчид гарч ирж байна · Холын дуудлага' });
-    expect(pins.map((p) => p.state)).toEqual(['peak', 'peak', 'idle']);
+    expect(pins.map((p) => p.state)).toEqual(['peak', 'peak', 'peak', 'idle']); // нисэх, Драгон, Тэнгэр (18:00–21:30)
     // Драгоны 18:30–22:00 цонх мөн идэвхтэй.
     expect(pins.find((p) => p.hub.id === 'dragon_bus')?.state).toBe('peak');
     expect(pins.find((p) => p.hub.id === 'vokzal')?.state).toBe('idle');
@@ -156,5 +157,33 @@ describe('rowToSchedule', () => {
     expect(rowToSchedule({ ...row, hub_id: 'mars' })).toBeNull();
     expect(rowToSchedule({ ...row, transport_type: 'boat' })).toBeNull();
     expect(rowToSchedule({ ...row, start_time: '25:00' })).toBeNull();
+  });
+});
+
+describe('Тэнгэр плаза bus terminal', () => {
+  it('has the two default estimated arrival windows, every day', () => {
+    expect(DEFAULT_TENGER_WINDOWS.map((w) => [w.hubId, w.transportType, w.startTime, w.endTime, w.label, w.crowd, w.demand, w.isEstimated, w.daysOfWeek])).toEqual([
+      ['tenger_bus', 'bus', '06:00', '09:00', 'Зүүн ба говийн шөнийн автобус', 250, 'high', true, [1, 2, 3, 4, 5, 6, 7]],
+      ['tenger_bus', 'bus', '18:00', '21:30', 'Хэнтий, Дорнод, говийн оройн буулт', 250, 'high', true, [1, 2, 3, 4, 5, 6, 7]],
+    ]);
+    expect(DEFAULT_TRANSPORT_SCHEDULES.filter((s) => s.hubId === 'tenger_bus')).toHaveLength(2);
+  });
+
+  it('puts Тэнгэр плаза on the map and lights it during both windows', () => {
+    const at = (t: string) => buildHubPins(DEFAULT_TRANSPORT_SCHEDULES, ub(t)).find((p) => p.hub.id === 'tenger_bus');
+    expect(at('2026-11-28T12:00')).toMatchObject({ id: 'hub:tenger_bus', state: 'idle', scheduleCount: 2, crowd: 250 });
+    expect(at('2026-11-28T05:40')?.state).toBe('surge');
+    expect(at('2026-11-28T07:00')).toMatchObject({ state: 'peak', text: 'Автобус бууж байна · 06:00–09:00' });
+    expect(at('2026-11-28T21:30')?.state).toBe('peak');
+    expect(at('2026-11-28T21:31')?.state).toBe('idle');
+  });
+
+  it('migration 0013 seeds the same rows only when the hub is empty', () => {
+    const sql = readFileSync(new URL('../supabase/migrations/0013_ubzamch_live_signals.sql', import.meta.url), 'utf8');
+    for (const w of DEFAULT_TENGER_WINDOWS) {
+      expect(sql).toContain(`('tenger_bus', 'bus', '${w.label}', '${w.startTime}', '${w.endTime}', ${w.crowd}, 'high', true)`);
+    }
+    expect(sql).toContain("where not exists (select 1 from public.ubzamch_transport_schedules where hub_id = 'tenger_bus')");
+    expect(sql).not.toMatch(/\bdelete\s+from\b/i);
   });
 });

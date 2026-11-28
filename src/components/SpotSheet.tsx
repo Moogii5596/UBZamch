@@ -1,6 +1,7 @@
 import { Navigation, Users, X } from 'lucide-react';
 import { ZONE_KIND_META, type ZonePin } from '../../shared/demandZones';
 import { FLIGHT_BUFFER_MIN, TRANSPORT_TYPE_LABEL, arrivalLabel, type HubPin } from '../../shared/transportHubs';
+import { CONFIRMED_TEXT, SIGNAL_META, signalMinutesLeft, type LiveSignal, type ReportSignalType } from '../../shared/liveSignals';
 import type { SurgeState } from '../../shared/ubTime';
 import { ubClock } from '../../shared/venueRadar';
 import { openDirections } from '../lib/util';
@@ -30,6 +31,8 @@ export interface Spot {
   rowsTitle: string;
   rows: { key: string; main: string; sub: string }[];
   note: string | null;
+  /** Сүүлийн 30 минутын «Үнэн байна» тоо (нийт жолооч нарынх). */
+  confirmCount: number;
 }
 
 export function hubSpot(pin: HubPin, now: number): Spot {
@@ -47,12 +50,13 @@ export function hubSpot(pin: HubPin, now: number): Spot {
     lat: pin.hub.lat,
     lng: pin.hub.lng,
     state: pin.state,
-    statusText: pin.text,
+    statusText: pin.driverConfirmed ? CONFIRMED_TEXT : pin.text,
     crowd: pin.crowd,
     chips,
     rowsTitle: 'Ирэх цагийн хуваарь',
     rows: pin.upcoming.slice(0, 5).map((a) => ({ key: `${a.schedule.id}@${a.at}`, main: arrivalLabel(a, now), sub: a.schedule.label })),
     note: notes.length > 0 ? notes.join(' · ') : null,
+    confirmCount: pin.confirmCount ?? 0,
   };
 }
 
@@ -69,7 +73,7 @@ export function zoneSpot(pin: ZonePin): Spot {
     lat: pin.lat,
     lng: pin.lng,
     state: pin.state,
-    statusText: pin.text,
+    statusText: pin.driverConfirmed ? CONFIRMED_TEXT : pin.text,
     crowd: zone.crowd,
     chips,
     rowsTitle: 'Оргил цаг',
@@ -79,16 +83,44 @@ export function zoneSpot(pin: ZonePin): Spot {
         ? [{ key: 'all', main: pin.windowsText, sub: zone.daysNote }]
         : [],
     note: null,
+    confirmCount: pin.confirmCount ?? 0,
+  };
+}
+
+/** Жолоочийн амьд дохио (🔥 🚧 🅿️). */
+export function signalSpot(signal: LiveSignal, now: number): Spot {
+  const meta = SIGNAL_META[signal.type as ReportSignalType];
+  const left = signalMinutesLeft(signal, Math.max(now, signal.createdAt));
+  return {
+    id: `sig:${signal.id}`,
+    name: `${meta.emoji} ${signal.title}`,
+    lat: signal.lat,
+    lng: signal.lng,
+    state: signal.type === 'surge' ? 'peak' : 'surge',
+    statusText: signal.type === 'surge' ? `Жолоочийн амьд дохио · ${left} мин үлдсэн` : `Анхааруулга · ${left} мин үлдсэн`,
+    crowd: null,
+    chips: [
+      { text: 'Жолоочийн мэдээлэл', tone: 'calm' },
+      { text: `${ubClock(signal.createdAt)}-д оруулсан`, tone: 'calm' },
+    ],
+    rowsTitle: '',
+    rows: [],
+    note: signal.note,
+    // Оруулсан жолооч өөрөө 1 гэж тоологдоно.
+    confirmCount: signal.confirmations,
   };
 }
 
 interface Props {
   spot: Spot;
+  /** Энэ төхөөрөмж сүүлийн 30 минутад баталсан эсэх. */
+  voted: boolean;
+  onConfirm: () => void;
   onClose: () => void;
 }
 
 /** Буудал / бүсийн карт — жолоочид хэрэгтэй зүйл л: юу болж байна, хэзээ, хэдэн хүн, яаж очих. */
-export function SpotSheet({ spot, onClose }: Props) {
+export function SpotSheet({ spot, voted, onConfirm, onClose }: Props) {
   return (
     <section
       role="dialog"
@@ -142,14 +174,27 @@ export function SpotSheet({ spot, onClose }: Props) {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => openDirections(spot.lat, spot.lng)}
-        className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-taxi px-3 text-[15px] font-bold text-ink active:brightness-90"
-      >
-        <Navigation size={20} aria-hidden />
-        Google Maps-аар чиглэх
-      </button>
+      <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
+        <button
+          type="button"
+          onClick={onConfirm}
+          disabled={voted}
+          className={`h-14 whitespace-nowrap rounded-2xl px-4 text-[15px] font-bold ${
+            voted ? 'bg-hot/15 text-hot' : 'border border-line bg-ink/60 text-white active:bg-ink'
+          }`}
+        >
+          👍 {voted ? 'Баталсан' : 'Үнэн байна'}
+          {spot.confirmCount > 0 ? ` (${spot.confirmCount})` : ''}
+        </button>
+        <button
+          type="button"
+          onClick={() => openDirections(spot.lat, spot.lng)}
+          className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-taxi px-3 text-[15px] font-bold text-ink active:brightness-90"
+        >
+          <Navigation size={20} aria-hidden />
+          Google Maps
+        </button>
+      </div>
     </section>
   );
 }

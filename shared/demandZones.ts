@@ -124,6 +124,7 @@ export const DEMAND_ZONES: DemandZone[] = [
   zone('banquet-bluesky', 'Blue Sky Tower', 'Blue Sky', 'banquet', { lat: 47.9158, lng: 106.9195 }, 500, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-corporate', 'Corporate Convention', 'Corporate', 'banquet', { venue: 'Corporate Hotel & Convention Centre' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-ubpalace', 'UB Palace', 'UB Palace', 'banquet', { venue: 'UB Palace' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
+  zone('banquet-ugarena', 'UG Arena', 'UG Arena', 'banquet', { venue: 'UG Arena' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-zaisanhill', 'Zaisan Hill', 'Zaisan Hill', 'banquet', { venue: 'Zaisan Hill' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-riversounds', 'River Sounds', 'River Sounds', 'banquet', { lat: 47.9131, lng: 106.921 }, 400, BANQUET_WINDOWS, BANQUET_NOTE),
   // a) Шөнийн цэнгээний бүсүүд
@@ -212,6 +213,9 @@ export interface ZonePin {
   nextStartAt: number | null;
   /** «22:15–01:30», хэд хэдэн цонхтой бол таслалаар. */
   windowsText: string;
+  /** Сүүлийн 30 минутын «Үнэн байна» тоо; ≥ 2 бол тайван цэг ногоон болно (shared/liveSignals.ts). */
+  confirmCount?: number;
+  driverConfirmed?: boolean;
 }
 
 const windowRange = (w: ZoneWindow) => `${fmtHHMM(w.startMin)}–${fmtHHMM(w.endMin)}`;
@@ -291,7 +295,7 @@ export function buildZonePins(now: number, weather?: UbWeather | null): ZonePin[
 // Газрын зургийг цэгцтэй байлгах дүрэм
 // ---------------------------------------------------------------------------
 
-export type RadarFilter = 'all' | 'hot' | 'event' | 'hub' | 'night_market' | 'medical';
+export type RadarFilter = 'all' | 'hot' | 'event' | 'hub' | 'night_market' | 'medical' | 'traffic';
 
 const FILTER_CATEGORIES: Partial<Record<RadarFilter, ZoneCategory[]>> = {
   night_market: ['night', 'market'],

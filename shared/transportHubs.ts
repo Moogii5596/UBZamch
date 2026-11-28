@@ -179,6 +179,9 @@ export interface HubPin {
   /** Идэвхтэй давалгааны, эсвэл дараагийн ирэлтийн хүний тоо. */
   crowd: number | null;
   scheduleCount: number;
+  /** Сүүлийн 30 минутын «Үнэн байна» тоо; ≥ 2 бол тайван цэг ногоон болно (shared/liveSignals.ts). */
+  confirmCount?: number;
+  driverConfirmed?: boolean;
 }
 
 function ubDayLabel(ms: number, now: number): string {
@@ -285,6 +288,12 @@ export const DEFAULT_AIRPORT_WAVES: TransportSchedule[] = [
   seed('airport-3', 'airport', 'flight', 'Шөнө дундын олон улсын буулт', '01:15', null, 300, 'high'),
 ];
 
+/** Тэнгэр плаза авто вокзалын анхдагч 2 цонх (тооцоолсон; migration 0013-ийн seed-тэй ижил). */
+export const DEFAULT_TENGER_WINDOWS: TransportSchedule[] = [
+  seed('tenger-1', 'tenger_bus', 'bus', 'Зүүн ба говийн шөнийн автобус', '06:00', '09:00', 250, 'high'),
+  seed('tenger-2', 'tenger_bus', 'bus', 'Хэнтий, Дорнод, говийн оройн буулт', '18:00', '21:30', 250, 'high'),
+];
+
 /** Supabase холбогдоогүй үед (демо горим) ашиглах анхдагч хуваарь — migration-ийн seed-тэй ижил. */
 export const DEFAULT_TRANSPORT_SCHEDULES: TransportSchedule[] = [
   seed('vokzal-1', 'vokzal', 'train', 'Хойд чиглэл (Сүхбаатар, Дархан, Эрдэнэт)', '06:15', null, 400, 'high'),
@@ -294,5 +303,6 @@ export const DEFAULT_TRANSPORT_SCHEDULES: TransportSchedule[] = [
   seed('dragon-1', 'dragon_bus', 'bus', 'Баруун аймгуудын шөнийн автобус', '06:00', '09:00', 300, 'high', 'Даваа өглөө ачаалал өндөр'),
   seed('dragon-2', 'dragon_bus', 'bus', 'Ойрын аймгуудын өдрийн буулт', '13:00', '16:00', 200, 'medium'),
   seed('dragon-3', 'dragon_bus', 'bus', 'Дархан, Эрдэнэт, Булган оройн буулт', '18:30', '22:00', 350, 'high'),
+  ...DEFAULT_TENGER_WINDOWS,
   ...DEFAULT_AIRPORT_WAVES,
 ];
