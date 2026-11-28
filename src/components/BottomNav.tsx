@@ -1,5 +1,6 @@
 import { CalendarClock, CarTaxiFront, MessagesSquare, Radar, Wallet } from 'lucide-react';
 import type { TabKey } from '../types';
+import { isTabHidden } from '../lib/features';
 
 const TABS: { key: TabKey; label: string; Icon: typeof Radar }[] = [
   { key: 'map', label: 'Радар', Icon: Radar },
@@ -16,11 +17,13 @@ interface Props {
   pickupDot?: boolean;
 }
 
+const VISIBLE_TABS = TABS.filter((t) => !isTabHidden(t.key));
+
 export function BottomNav({ tab, onChange, pickupDot = false }: Props) {
   return (
     <nav className="pb-safe shrink-0 border-t border-white/[0.08] bg-ink" aria-label="Үндсэн цэс">
-      <div className="grid grid-cols-5">
-        {TABS.map(({ key, label, Icon }) => {
+      <div className="grid" style={{ gridTemplateColumns: `repeat(${VISIBLE_TABS.length}, minmax(0, 1fr))` }}>
+        {VISIBLE_TABS.map(({ key, label, Icon }) => {
           const active = tab === key;
           return (
             <button

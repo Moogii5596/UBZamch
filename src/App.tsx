@@ -42,6 +42,7 @@ import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
 import { getPinOverrides } from './services/pinOverrides';
 import { BetaConsent } from './components/BetaConsent';
+import { isTabHidden } from './lib/features';
 import { getConsent, setConsent, setTelemetryUser, startTelemetry, track } from './lib/telemetry';
 import { betaUserLabel, shouldAskConsent } from '../shared/betaEvents';
 import { applyHubOverrides, applyPinOverrides, applyZoneOverrides, overrideMap, type PinOverride } from '../shared/pinOverrides';
@@ -209,7 +210,7 @@ export default function App() {
   // Радар дээр зөвхөн нээлттэй, нийтийн дуудлагууд таксины цэгээр харагдана.
   const mapPickups = useMemo(
     () =>
-      filter === 'all'
+      filter === 'all' && !isTabHidden('pickup')
         ? pickups.filter(
             (p) => p.scope === 'public' && p.status === 'open' && new Date(p.expires_at).getTime() > now,
           )
