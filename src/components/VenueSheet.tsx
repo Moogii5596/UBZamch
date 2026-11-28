@@ -1,17 +1,13 @@
-import { Navigation, Users, X } from 'lucide-react';
+import { Check, Navigation } from 'lucide-react';
 import { VENUE_CATEGORY_LABEL } from '../../shared/venues';
 import { radarStatusText, ubClock, ubDayLabel, type VenuePin } from '../../shared/venueRadar';
-import { openDirections } from '../lib/util';
-
-const STATUS_STYLE = {
-  peak: 'border-hot bg-hot/15 text-hot',
-  surge: 'border-taxi bg-taxi/15 text-taxi',
-  idle: 'border-line bg-ink/50 text-slate-200',
-} as const;
+import { distanceText, openDirections } from '../lib/util';
+import { MetricRow, SheetClose, SheetGrabber, TONE_DOT, TONE_TEXT, sheetChip, sheetCls, sheetCta, sheetSecondary } from './ui';
 
 interface Props {
   venue: VenuePin;
   now: number;
+  gps: [number, number] | null;
   /** Энэ төхөөрөмж сүүлийн 30 минутад баталсан эсэх. */
   voted: boolean;
   onConfirm: () => void;
@@ -19,86 +15,67 @@ interface Props {
 }
 
 /** Газрын цэгийн карт — зөвхөн таксины эрэлтэд хамаатай зүйлс: хэзээ тарах, хэдэн хүн, яаж очих. */
-export function VenueSheet({ venue, now, voted, onConfirm, onClose }: Props) {
+export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose }: Props) {
   const schedule = venue.events.slice(0, 6);
   const more = venue.events.length - schedule.length;
   // Сүүлийн 30 минутын нийт жолооч нарын баталгаажуулалт (Supabase-ийн хамтын тоолуур).
   const count = venue.confirmCount ?? 0;
+  const status = venue.state === 'peak' ? 'ОДОО' : venue.state === 'surge' ? `${venue.minutesToEnd} мин` : 'Тайван';
 
   return (
-    <section
-      role="dialog"
-      aria-label={venue.name}
-      className="sheet-up pointer-events-auto max-h-[72dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-card px-4 pb-4 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]"
-    >
-      <div className="mx-auto mb-2 h-1.5 w-10 rounded-full bg-slate-600" aria-hidden />
+    <section role="dialog" aria-label={venue.name} className={sheetCls}>
+      <SheetGrabber />
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-bold leading-snug text-white">{venue.name}</h2>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm font-semibold">
-            {venue.crowd ? (
-              <span className="flex items-center gap-1 text-slate-200">
-                <Users size={15} aria-hidden /> ~{venue.crowd.toLocaleString('en-US')} хүн
-              </span>
-            ) : null}
-            <span className="rounded-full bg-ink/60 px-2.5 py-1 text-xs text-slate-300">{VENUE_CATEGORY_LABEL[venue.category]}</span>
-            <span className="rounded-full bg-ink/60 px-2.5 py-1 text-xs text-slate-200">Бүртгэлтэй: {venue.registeredCount}</span>
-            {venue.todayCount > 0 && (
-              <span className="rounded-full bg-taxi/15 px-2.5 py-1 text-xs text-taxi">Өнөөдөр: {venue.todayCount}</span>
-            )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 tabular-nums">
+            <span className={sheetChip}>{VENUE_CATEGORY_LABEL[venue.category]}</span>
+            <span className={sheetChip}>Бүртгэлтэй: {venue.registeredCount}</span>
+            {venue.todayCount > 0 && <span className={sheetChip}>Өнөөдөр: {venue.todayCount}</span>}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Хаах"
-          className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-ink/60 text-slate-300 active:bg-ink"
-        >
-          <X size={22} />
-        </button>
+        <SheetClose onClose={onClose} />
       </div>
 
-      <p role="status" className={`mt-3 rounded-2xl border px-4 py-3 text-lg font-extrabold leading-snug ${STATUS_STYLE[venue.state]}`}>
-        {venue.state === 'peak' && <span aria-hidden>🔥 </span>}
+      <MetricRow
+        items={[
+          { label: 'Төлөв', value: status, tone: venue.state },
+          { label: 'Зай', value: distanceText(gps, venue.lat, venue.lng) },
+          { label: 'Хүмүүс', value: venue.crowd ? `~${venue.crowd.toLocaleString('en-US')}` : '—' },
+        ]}
+      />
+
+      <p role="status" className={`mt-4 flex items-start gap-2.5 text-[15px] font-semibold leading-snug tabular-nums ${TONE_TEXT[venue.state]}`}>
+        <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${TONE_DOT[venue.state]}`} aria-hidden />
         {radarStatusText(venue, now)}
       </p>
 
       {schedule.length > 0 && (
-        <div className="mt-3">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Тарах цагийн хуваарь</h3>
-          <ul className="mt-1.5 space-y-1.5">
+        <div className="mt-4">
+          <h3 className="text-[11px] font-medium uppercase tracking-wider text-slate-400">Тарах цагийн хуваарь</h3>
+          <ul className="mt-1 divide-y divide-white/[0.06]">
             {schedule.map((e) => (
-              <li key={e.id} className="flex items-baseline gap-3 rounded-xl bg-ink/40 px-3 py-2">
-                <span className="shrink-0 text-[15px] font-bold tabular-nums text-white">
+              <li key={e.id} className="flex items-baseline gap-3 py-2">
+                <span className="shrink-0 text-[15px] font-semibold tabular-nums text-white">
                   {ubDayLabel(e.endsAt, now)} · {ubClock(e.endsAt)}
                 </span>
-                <span className="min-w-0 truncate text-xs text-slate-400">{e.title}</span>
+                <span className="min-w-0 truncate text-[13px] text-slate-400">{e.title}</span>
               </li>
             ))}
           </ul>
-          {more > 0 && <p className="mt-1 px-1 text-xs text-slate-400">+ өөр {more} хуваарь</p>}
+          {more > 0 && <p className="mt-1 text-xs tabular-nums text-slate-400">+ өөр {more} хуваарь</p>}
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-[auto_1fr] gap-2">
-        <button
-          type="button"
-          onClick={onConfirm}
-          disabled={voted}
-          className={`h-14 whitespace-nowrap rounded-2xl px-4 text-[15px] font-bold ${
-            voted ? 'bg-hot/15 text-hot' : 'border border-line bg-ink/60 text-white active:bg-ink'
-          }`}
-        >
-          👍 {voted ? 'Баталсан' : 'Үнэн байна'}
+      <div className="mt-5 grid grid-cols-[auto_1fr] gap-2.5">
+        <button type="button" onClick={onConfirm} disabled={voted} className={sheetSecondary}>
+          <Check size={18} strokeWidth={2} aria-hidden />
+          {voted ? 'Баталсан' : 'Үнэн байна'}
           {count > 0 ? ` (${count})` : ''}
         </button>
-        <button
-          type="button"
-          onClick={() => openDirections(venue.lat, venue.lng)}
-          className="flex h-14 items-center justify-center gap-2 rounded-2xl bg-taxi px-3 text-[15px] font-bold text-ink active:brightness-90"
-        >
-          <Navigation size={20} aria-hidden />
-          Google Maps
+        <button type="button" onClick={() => openDirections(venue.lat, venue.lng)} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
+          <Navigation size={18} strokeWidth={2} aria-hidden />
+          Чиглэх
         </button>
       </div>
     </section>

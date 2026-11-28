@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { useEscape } from './ui';
-import { LocateFixed, MapPin, X } from 'lucide-react';
+import { SheetClose, SheetGrabber, sheetCta, useEscape } from './ui';
+import { Crosshair, MapPin, Utensils, Wrench, type LucideIcon } from 'lucide-react';
 import { NAME_MAX, NOTE_MAX, SPOT_CATEGORIES, SPOT_CATEGORY_META, type SpotCategory } from '../../shared/driverSpots';
+
+const ICON: Record<SpotCategory, LucideIcon> = { tire: Wrench, food_coffee: Utensils };
+const inputCls =
+  'h-12 w-full rounded-2xl border border-white/10 bg-ink/60 px-4 text-[15px] text-white placeholder:text-slate-500 focus:border-white/40 focus:outline-none';
 
 interface Props {
   /** GPS бэлэн эсэх — үгүй бол газрын зургийн төв цэгийг ашиглана. */
@@ -39,24 +43,26 @@ export function AddSpotModal({ hasGps, onClose, onSubmit }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label="24ц цэг нэмэх">
       <button type="button" aria-label="Хаах" tabIndex={-1} className="backdrop-in absolute inset-0 bg-black/60 !transform-none" onClick={onClose} />
-      <form onSubmit={submit} className="sheet-up pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-card">
-        <div className="flex items-center gap-2 px-4 pb-1 pt-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold text-white">🛠️ 24ц цэг нэмэх</h2>
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
-              {hasGps ? <LocateFixed size={14} aria-hidden /> : <MapPin size={14} aria-hidden />}
-              {hasGps ? 'Таны одоогийн байршилд (GPS) тэмдэглэнэ' : 'Газрын зургийн төв цэгт тэмдэглэнэ'}
-            </p>
+      <form onSubmit={submit} className="sheet-up glass-sheet pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-[20px]">
+        <div className="px-5 pt-2.5">
+          <SheetGrabber />
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg font-bold leading-snug text-white">24ц цэг нэмэх</h2>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-slate-400">
+                {hasGps ? <Crosshair size={14} strokeWidth={1.75} aria-hidden /> : <MapPin size={14} strokeWidth={1.75} aria-hidden />}
+                {hasGps ? 'Таны одоогийн байршилд (GPS) тэмдэглэнэ' : 'Газрын зургийн төв цэгт тэмдэглэнэ'}
+              </p>
+            </div>
+            <SheetClose onClose={onClose} />
           </div>
-          <button type="button" onClick={onClose} aria-label="Хаах" className="grid h-12 w-12 place-items-center rounded-full bg-ink/60 text-slate-300 active:bg-ink">
-            <X size={22} />
-          </button>
         </div>
 
-        <div className="space-y-3 p-4 pt-3">
-          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Төрөл">
+        <div className="space-y-3 px-5 pb-5 pt-4">
+          <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="Төрөл">
             {SPOT_CATEGORIES.map((c) => {
               const meta = SPOT_CATEGORY_META[c];
+              const Icon = ICON[c];
               const on = category === c;
               return (
                 <button
@@ -64,13 +70,11 @@ export function AddSpotModal({ hasGps, onClose, onSubmit }: Props) {
                   type="button"
                   aria-pressed={on}
                   onClick={() => pick(c)}
-                  className={`flex min-h-16 items-center gap-3 rounded-2xl border-2 px-3 text-left text-[15px] font-bold ${
-                    on ? 'border-taxi bg-taxi/15 text-taxi' : 'border-line bg-ink/50 text-white active:bg-ink'
+                  className={`flex min-h-14 items-center gap-3 rounded-2xl border px-4 text-left text-[15px] font-semibold ${
+                    on ? 'border-paper bg-paper text-ink' : 'border-white/10 bg-pill text-slate-100 active:bg-ink'
                   }`}
                 >
-                  <span className="text-3xl leading-none" aria-hidden>
-                    {meta.emoji}
-                  </span>
+                  <Icon size={20} strokeWidth={1.75} aria-hidden />
                   {meta.label}
                 </button>
               );
@@ -82,7 +86,7 @@ export function AddSpotModal({ hasGps, onClose, onSubmit }: Props) {
             onChange={(e) => setName(e.target.value)}
             placeholder="Нэр — жишээ: 24ц Дугуй засвар — Нарны зам"
             aria-label="Нэр"
-            className="h-12 w-full rounded-2xl border border-line bg-ink/60 px-4 text-[15px] font-semibold text-white placeholder:font-normal placeholder:text-slate-500 focus:border-taxi focus:outline-none"
+            className={`${inputCls} font-semibold placeholder:font-normal`}
           />
           <input
             value={note}
@@ -90,13 +94,13 @@ export function AddSpotModal({ hasGps, onClose, onSubmit }: Props) {
             onChange={(e) => setNote(e.target.value)}
             placeholder="Тайлбар (заавал биш) — жишээ: 24 цаг, газтай"
             aria-label="Тайлбар"
-            className="h-12 w-full rounded-2xl border border-line bg-ink/60 px-4 text-[15px] text-white placeholder:text-slate-500 focus:border-taxi focus:outline-none"
+            className={inputCls}
           />
-          <label className="flex min-h-12 items-center gap-3 text-[15px] font-semibold text-slate-200">
-            <input type="checkbox" className="h-5 w-5 accent-amber-500" checked={is24h} onChange={(e) => setIs24h(e.target.checked)} />
+          <label className="flex min-h-12 items-center gap-3 text-[15px] font-medium text-slate-200">
+            <input type="checkbox" className="h-5 w-5 accent-white" checked={is24h} onChange={(e) => setIs24h(e.target.checked)} />
             24 цаг ажилладаг
           </label>
-          <button type="submit" disabled={!valid || busy} className="h-14 w-full rounded-2xl bg-taxi text-base font-extrabold text-ink active:brightness-90 disabled:opacity-50">
+          <button type="submit" disabled={!valid || busy} className={`w-full ${sheetCta}`}>
             {busy ? 'Нэмж байна…' : category ? 'Цэг нэмэх' : 'Төрлөө сонгоно уу'}
           </button>
         </div>

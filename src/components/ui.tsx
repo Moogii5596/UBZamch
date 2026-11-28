@@ -128,3 +128,60 @@ export function SkeletonList({ count = 3 }: { count?: number }) {
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Доод хуудас (Радар): бариул, хэмжүүрийн мөр, эрхий хурууны бүсийн үйлдлүүд
+// ---------------------------------------------------------------------------
+
+export const sheetCls = 'sheet-up glass-sheet pointer-events-auto max-h-[72dvh] overflow-y-auto rounded-t-[20px] px-5 pb-5 pt-2.5';
+/** Үндсэн үйлдэл: өндөр ялгаралтай цагаан — «Чиглэх». */
+export const sheetCta =
+  'flex h-14 items-center justify-center gap-2 rounded-2xl bg-paper px-4 text-base font-bold text-ink active:brightness-90 disabled:opacity-50';
+/** Хоёрдогч үйлдэл: «Үнэн байна (N)». */
+export const sheetSecondary =
+  'flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-2xl border border-white/10 bg-pill px-4 text-[15px] font-semibold text-slate-100 tabular-nums active:bg-ink disabled:border-hot/30 disabled:bg-hot/10 disabled:text-hot';
+export const sheetChip = 'rounded-md border border-white/[0.08] bg-pill px-2 py-0.5 text-xs font-medium text-slate-300';
+
+export function SheetGrabber() {
+  return <div className="mx-auto mb-3 h-1 w-9 rounded-full bg-white/20" aria-hidden />;
+}
+
+export function SheetClose({ onClose }: { onClose: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Хаах"
+      className="-mr-1.5 -mt-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-slate-400 active:bg-white/10"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M18 6 6 18" />
+        <path d="m6 6 12 12" />
+      </svg>
+    </button>
+  );
+}
+
+export type Tone = 'peak' | 'surge' | 'live' | 'idle';
+export const TONE_TEXT: Record<Tone, string> = { peak: 'text-hot', surge: 'text-taxi', live: 'text-alert', idle: 'text-white' };
+export const TONE_DOT: Record<Tone, string> = { peak: 'bg-hot', surge: 'bg-taxi', live: 'bg-alert', idle: 'bg-slate-500' };
+
+export interface Metric {
+  label: string;
+  value: string;
+  tone?: Tone;
+}
+
+/** 2–3 баганатай хэмжүүрийн мөр: Төлөв / Зай / Хүмүүс. Тоо тогтвортой өргөнтэй (tabular-nums). */
+export function MetricRow({ items }: { items: Metric[] }) {
+  return (
+    <dl className="mt-4 grid auto-cols-fr grid-flow-col divide-x divide-white/[0.08] border-y border-white/[0.08] py-3">
+      {items.map((m) => (
+        <div key={m.label} className="min-w-0 px-3 first:pl-0 last:pr-0">
+          <dt className="text-[11px] font-medium uppercase tracking-wider text-slate-400">{m.label}</dt>
+          <dd className={`mt-0.5 truncate text-[17px] font-bold tabular-nums ${TONE_TEXT[m.tone ?? 'idle']}`}>{m.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

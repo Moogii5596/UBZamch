@@ -1,13 +1,11 @@
 import { useState } from 'react';
-import { useEscape } from './ui';
-import { ChevronRight, LocateFixed, MapPin, X } from 'lucide-react';
+import { SheetClose, SheetGrabber, useEscape } from './ui';
+import { ChevronRight, CircleParking, Crosshair, Flame, MapPin, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 import { REPORT_SIGNAL_TYPES, SIGNAL_META, type ReportSignalType } from '../../shared/liveSignals';
 
-const BORDER: Record<ReportSignalType, string> = {
-  surge: 'border-red-500/70 bg-red-500/10',
-  traffic: 'border-amber-500/70 bg-amber-500/10',
-  parking: 'border-amber-500/70 bg-amber-500/10',
-};
+const ICON: Record<ReportSignalType, LucideIcon> = { surge: Flame, traffic: TriangleAlert, parking: CircleParking };
+/** Газрын зургийн цэгтэй ижил: амьд дохио — цул улаан цагираг, анхааруулга — тасархай. */
+const RING: Record<ReportSignalType, string> = { surge: 'border-alert', traffic: 'border-dashed border-alert', parking: 'border-dashed border-alert' };
 
 /** Хүргэлтийн дуудлагын хэсэгт ашиглагддаг бүсүүд. */
 export const DISTRICTS: { name: string; pos: [number, number] }[] = [
@@ -44,26 +42,22 @@ export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end" role="dialog" aria-modal="true" aria-label="Мэдээлэл оруулах">
       <button type="button" aria-label="Хаах" tabIndex={-1} className="backdrop-in absolute inset-0 bg-black/60 !transform-none" onClick={onClose} />
-      <div className="sheet-up pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-card">
-        <div className="flex items-center gap-2 px-4 pb-1 pt-4">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-lg font-bold text-white">Юу болж байна вэ?</h2>
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
-              {hasGps ? <LocateFixed size={14} aria-hidden /> : <MapPin size={14} aria-hidden />}
-              {hasGps ? 'Таны одоогийн байршилд (GPS) тэмдэглэнэ' : 'Газрын зургийн төв цэгт тэмдэглэнэ'}
-            </p>
+      <div className="sheet-up glass-sheet pb-safe relative max-h-[92dvh] overflow-y-auto rounded-t-[20px]">
+        <div className="px-5 pt-2.5">
+          <SheetGrabber />
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg font-bold leading-snug text-white">Юу болж байна вэ?</h2>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-slate-400">
+                {hasGps ? <Crosshair size={14} strokeWidth={1.75} aria-hidden /> : <MapPin size={14} strokeWidth={1.75} aria-hidden />}
+                {hasGps ? 'Таны одоогийн байршилд (GPS) тэмдэглэнэ' : 'Газрын зургийн төв цэгт тэмдэглэнэ'}
+              </p>
+            </div>
+            <SheetClose onClose={onClose} />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Хаах"
-            className="grid h-12 w-12 place-items-center rounded-full bg-ink/60 text-slate-300 active:bg-ink"
-          >
-            <X size={22} />
-          </button>
         </div>
 
-        <div className="grid gap-2.5 p-4 pt-3">
+        <div className="px-5 pb-5 pt-4">
           <label className="block">
             <span className="sr-only">Нэмэлт тайлбар</span>
             <input
@@ -71,43 +65,47 @@ export function ReportModal({ hasGps, onClose, onSubmit, onAddSpot }: Props) {
               maxLength={120}
               onChange={(e) => setNote(e.target.value)}
               placeholder="Нэмэлт тайлбар (заавал биш)"
-              className="h-12 w-full rounded-2xl border border-line bg-ink/60 px-4 text-[15px] text-white placeholder:text-slate-500 focus:border-taxi focus:outline-none"
+              className="h-12 w-full rounded-2xl border border-white/10 bg-ink/60 px-4 text-[15px] text-white placeholder:text-slate-500 focus:border-white/40 focus:outline-none"
             />
           </label>
-          {REPORT_SIGNAL_TYPES.map((type) => {
-            const meta = SIGNAL_META[type];
-            return (
-              <button
-                key={type}
-                type="button"
-                disabled={busy !== null}
-                onClick={() => send(type)}
-                className={`flex min-h-[76px] items-center gap-4 rounded-3xl border-2 px-4 text-left active:scale-[0.98] disabled:opacity-60 ${BORDER[type]}`}
-              >
-                <span className="text-4xl leading-none" aria-hidden>
-                  {meta.emoji}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[17px] font-extrabold leading-tight text-white">{busy === type ? 'Илгээж байна…' : meta.title}</span>
-                  <span className="block text-xs leading-snug text-slate-300">{meta.hint}</span>
-                </span>
-              </button>
-            );
-          })}
+          <div className="mt-3 divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.08] bg-pill">
+            {REPORT_SIGNAL_TYPES.map((type) => {
+              const meta = SIGNAL_META[type];
+              const Icon = ICON[type];
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => send(type)}
+                  className="flex min-h-[72px] w-full items-center gap-4 px-4 text-left active:bg-ink disabled:opacity-60"
+                >
+                  <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 bg-card text-white ${RING[type]}`} aria-hidden>
+                    <Icon size={20} strokeWidth={1.75} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-bold leading-tight text-white">{busy === type ? 'Илгээж байна…' : meta.title}</span>
+                    <span className="mt-0.5 block text-[13px] leading-snug tabular-nums text-slate-400">{meta.hint}</span>
+                  </span>
+                  <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-slate-500" aria-hidden />
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
             disabled={busy !== null}
             onClick={onAddSpot}
-            className="mt-1 flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-ink/50 px-4 py-2 text-left active:bg-ink disabled:opacity-60"
+            className="mt-3 flex min-h-14 w-full items-center gap-4 rounded-2xl border border-white/[0.08] px-4 text-left active:bg-ink disabled:opacity-60"
           >
-            <span className="text-2xl leading-none" aria-hidden>
-              🛠️
+            <span className="grid h-11 w-11 shrink-0 place-items-center text-slate-300" aria-hidden>
+              <Wrench size={20} strokeWidth={1.75} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-bold leading-tight text-slate-100">24ц цэг нэмэх</span>
-              <span className="block text-xs leading-snug text-slate-400">Дугуй засвар, хоол / кофе</span>
+              <span className="block text-[15px] font-semibold leading-tight text-slate-100">24ц цэг нэмэх</span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-slate-400">Дугуй засвар, хоол / кофе</span>
             </span>
-            <ChevronRight size={20} className="shrink-0 text-slate-400" aria-hidden />
+            <ChevronRight size={18} strokeWidth={1.75} className="shrink-0 text-slate-500" aria-hidden />
           </button>
         </div>
       </div>

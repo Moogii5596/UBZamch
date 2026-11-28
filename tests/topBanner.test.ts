@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bannerText, fmtKm, haversineKm, isBannerCandidate, pickTopBanner, type BannerCandidate } from '../shared/topBanner';
+import { bannerText, dockParts, fmtKm, haversineKm, isBannerCandidate, pickTopBanner, type BannerCandidate } from '../shared/topBanner';
 
 const SQUARE = { lat: 47.9188, lng: 106.9176 }; // Сүхбаатарын талбай
 const AIRPORT = { lat: 47.6469, lng: 106.8198 };
@@ -130,5 +130,13 @@ describe('banner text', () => {
     expect(fmtKm(0.04)).toBe('100 м дотор');
     expect(fmtKm(1.94)).toBe('1.9 км');
     expect(fmtKm(31.2)).toBe('31 км');
+  });
+
+  it('splits the thumb-zone dock into title, status and details (distance before crowd)', () => {
+    const peak = cand({ name: 'Бөхийн өргөө', crowd: 240, ...north(1.9) });
+    expect(dockParts(pickTopBanner([peak], SQUARE)!)).toEqual({ title: 'Бөхийн өргөө', status: 'Яг тарж байна', details: ['1.9 км', '~240 хүн'] });
+    const amber = cand({ name: 'Өргөө Хороолол', state: 'surge', minutes: 14, crowd: null, ...north(2.4) });
+    expect(dockParts(pickTopBanner([amber], SQUARE)!)).toEqual({ title: 'Өргөө Хороолол', status: '14 мин', details: ['2.4 км'] });
+    expect(dockParts(pickTopBanner([amber], null)!).details).toEqual([]);
   });
 });

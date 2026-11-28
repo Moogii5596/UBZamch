@@ -119,3 +119,23 @@ export function bannerText(pick: BannerPick): string {
   const p = bannerParts(pick);
   return [p.head, p.crowd, p.distance].filter(Boolean).join(' · ');
 }
+
+export interface DockParts {
+  /** Газрын / бүсийн нэр — тод гарчиг. */
+  title: string;
+  /** Төлөв: «Яг тарж байна» эсвэл «14 мин» — утгат өнгөөр будагдана. */
+  status: string;
+  /** Нэмэлт: зай (GPS-тэй бол), хүний тоо — энэ дарааллаар. */
+  details: string[];
+}
+
+/** Доод самбарын (эрхий хурууны бүс) бичвэр: «Бөхийн өргөө» + «Яг тарж байна · 1.9 км · ~240 хүн». */
+export function dockParts(pick: BannerPick): DockParts {
+  const c = pick.candidate;
+  const p = bannerParts(pick);
+  return {
+    title: c.name,
+    status: c.state === 'peak' ? c.peakLabel : `${c.minutes} мин`,
+    details: [p.distance, p.crowd].filter((x): x is string => x !== null),
+  };
+}

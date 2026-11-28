@@ -67,7 +67,7 @@ describe('clutter isolation', () => {
     const expected: RadarFilter[] = ['all', 'hot', 'event', 'hub', 'night_market', 'medical', 'traffic', 'utility'];
     expect(keys).toEqual(expected);
     expect(expected.slice(0, -1)).toEqual(DEMAND_FILTERS);
-    expect(FILTERS.find((f) => f.key === 'utility')?.label).toBe('🛠️ 24ц');
+    expect(FILTERS.find((f) => f.key === 'utility')?.label).toBe('24ц');
   });
 });
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import { ChevronRight, LocateFixed, Plus, X } from 'lucide-react';
+import { CloudSnow, Crosshair, Layers, Plane, Plus, Snowflake } from 'lucide-react';
 import type { FilterKey, Pin, TabKey, UBEvent } from './types';
 import {
   confirmPin,
@@ -13,7 +13,9 @@ import {
   subscribePins,
 } from './services/dataService';
 import { FILTERS, UB_CENTER, demandInsight, getPosition, openDirections, useNow } from './lib/util';
-import { Brand } from './components/Brand';
+import { DriverDock } from './components/DriverDock';
+import { SheetClose, SheetGrabber, sheetCls } from './components/ui';
+import { HUB_ICON, UTILITY_ICON, ZONE_ICON } from './lib/markerSvg';
 import { BottomNav } from './components/BottomNav';
 import { MapView, type MapSpot, type UtilityMarker } from './components/MapView';
 import { PinSheet } from './components/PinSheet';
@@ -26,20 +28,20 @@ import { ScheduleTab } from './components/ScheduleTab';
 import { useSocial } from './lib/social-context';
 import { VenueSheet } from './components/VenueSheet';
 import { buildVenuePins } from '../shared/venueRadar';
-import { ZONE_KIND_META, buildZonePins, reconcileWithVenues, zonePinsForFilter } from '../shared/demandZones';
+import { buildZonePins, reconcileWithVenues, zonePinsForFilter } from '../shared/demandZones';
 import { buildHubPins, type TransportSchedule } from '../shared/transportHubs';
-import { weatherBadge, type UbWeather } from '../shared/weather';
+import { fmtTemp, isSevereCold, isSevereWeather, type UbWeather } from '../shared/weather';
 import { SpotSheet, hubSpot, signalSpot, zoneSpot } from './components/SpotSheet';
 import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
-import { bannerParts, pickTopBanner, type BannerCandidate } from '../shared/topBanner';
+import { pickTopBanner, type BannerCandidate } from '../shared/topBanner';
 import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
 import { hubById } from '../shared/transportHubs';
-import { SPOT_CATEGORIES, SPOT_CATEGORY_META, driverSpotsForFilter, spotLogo, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
+import { SPOT_CATEGORIES, driverSpotsForFilter, spotLogo, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
 import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
 import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
 import { usePresenceHeartbeat } from './hooks/usePresenceHeartbeat';
-import { heatLegend, ubHeatmap } from '../shared/ubHeatmap';
+import { ubHeatmap } from '../shared/ubHeatmap';
 
 const HEAT_KEY = 'ubz.heatmap.v1';
 /** Нягтаршлын тойм харагдах шүүлтүүрүүд (24ц болон ангиллын шүүлтүүрт нуугдана). */
@@ -56,11 +58,16 @@ function loadHeatPref(): boolean {
 const airport = hubById('airport');
 const NO_HEAT: never[] = [];
 
-const INSIGHT_TONE = {
-  hot: 'border-hot/50 text-hot',
-  primary: 'border-taxi/50 text-taxi',
-  calm: 'border-line text-slate-200',
-} as const;
+/** 24ц дэд шүүлтүүрийн нэр (emoji-гүй). */
+const UTIL_SUB_LABEL: Record<SpotSubFilter, string> = { all: 'Бүгд', tire: 'Дугуй', food_coffee: 'Хоол/Кофе' };
+
+/** Шүүлтүүрийн нарийн (32px) товч: идэвхтэй нь өндөр ялгаралтай цагаан. */
+const pillCls = (active: boolean) =>
+  `hit-44 h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold ${
+    active ? 'border-paper bg-paper text-ink' : 'border-white/[0.08] bg-pill/95 text-slate-200 active:bg-pill'
+  }`;
+/** Баруун ирмэгийн дугуй товч (42px). */
+const mapBtnCls = 'glass pointer-events-auto grid h-[42px] w-[42px] place-items-center rounded-full text-slate-200 active:bg-ink';
 
 export default function App() {
   const now = useNow(10_000);
@@ -153,6 +160,19 @@ export default function App() {
     };
   }, [startWatch]);
 
+  /**
+   * Цэгийг доод хуудсанд дарагдахгүй байхаар харуулна: газрын зургийн төвөөс дээш,
+   * харагдах хэсгийн голд (хуудас дэлгэцийн доод ~хагасыг эзэлдэг).
+   */
+  const focusOn = useCallback((lat: number, lng: number, zoom?: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const z = zoom ?? map.getZoom();
+    const target = map.unproject(map.project([lat, lng], z).add([0, map.getSize().y * 0.22]), z);
+    if (zoom === undefined) map.panTo(target);
+    else map.flyTo(target, z);
+  }, []);
+
   const onMapReady = useCallback((map: L.Map | null) => {
     mapRef.current = map;
   }, []);
@@ -220,9 +240,13 @@ export default function App() {
           name: h.hub.name,
           lat: h.hub.lat,
           lng: h.hub.lng,
-          glyph: h.hub.emoji,
+          icon: HUB_ICON[h.hub.defaultType],
+          kind: 'hub',
           state: h.state,
-          label: h.driverConfirmed ? 'Хүн их' : h.state === 'peak' ? (flight ? 'Гарч байна' : 'Бууж байна') : `${h.active?.status.minutesToPeak ?? ''} мин`,
+          minutes: h.active?.status.minutesToPeak ?? null,
+          crowd: h.crowd,
+          flight,
+          driverConfirmed: h.driverConfirmed,
           dim: filter === 'all',
         });
       }
@@ -233,9 +257,12 @@ export default function App() {
         name: z.zone.name,
         lat: z.lat,
         lng: z.lng,
-        glyph: ZONE_KIND_META[z.zone.kind].emoji,
+        icon: ZONE_ICON[z.zone.kind],
+        kind: 'zone',
         state: z.state,
-        label: z.driverConfirmed ? 'Хүн их' : z.state === 'peak' ? 'Оргил' : `${z.minutesToStart ?? ''} мин`,
+        minutes: z.minutesToStart,
+        crowd: z.zone.crowd,
+        driverConfirmed: z.driverConfirmed,
         dim: false,
       });
     }
@@ -298,9 +325,8 @@ export default function App() {
         name: s.name,
         lat: s.lat,
         lng: s.lng,
-        emoji: SPOT_CATEGORY_META[s.category].emoji,
+        icon: UTILITY_ICON[s.category],
         logo: spotLogo(s.name),
-        color: SPOT_CATEGORY_META[s.category].color,
         status: spotStatus(s, now),
       })),
     [driverSpots, filter, utilSub, now],
@@ -314,14 +340,14 @@ export default function App() {
     setSelectedSpotId(null);
     setSelectedUtilityId(id);
     const u = driverSpots.find((x) => x.id === id);
-    if (u) mapRef.current?.panTo([u.lat, u.lng]);
+    if (u) focusOn(u.lat, u.lng);
   }
 
   async function handleUtilityVote(id: string, status: 'open' | 'closed') {
     try {
       const res = await verifyDriverSpot(id, status);
       setDriverSpots(await getDriverSpots());
-      setToast(res.added ? 'Баярлалаа! Тэмдэглэлээ 👍' : 'Та энэ цэгт саяхан санал өгсөн байна.');
+      setToast(res.added ? 'Баярлалаа! Тэмдэглэлээ.' : 'Та энэ цэгт саяхан санал өгсөн байна.');
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
     }
@@ -337,7 +363,7 @@ export default function App() {
       setFilter('utility');
       setUtilSub('all');
       selectUtility(spot.id);
-      mapRef.current?.flyTo([spot.lat, spot.lng], 15);
+      focusOn(spot.lat, spot.lng, 15);
       setToast('Цэг нэмэгдлээ. Админ баталгаажуулна. Баярлалаа!');
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
@@ -353,7 +379,7 @@ export default function App() {
     setSelectedVenueId(c.kind === 'venue' ? c.id : null);
     setSelectedSpotId(c.kind === 'venue' ? null : c.id);
     setSelectedUtilityId(null);
-    mapRef.current?.flyTo([c.lat, c.lng], 15);
+    focusOn(c.lat, c.lng, 15);
   }
 
   /** «Үнэн байна» — venue / буудал / бүс (нийтийн 30 минутын тоолуур) эсвэл амьд дохио (`sig:`). */
@@ -361,12 +387,13 @@ export default function App() {
     try {
       const res = target.id.startsWith('sig:') ? await upvoteSignal(target.id.slice(4)) : await confirmTarget(target);
       await reload();
-      if (res.added) setToast('Баярлалаа! Баталгаажууллаа 👍');
+      if (res.added) setToast('Баярлалаа! Баталгаажууллаа.');
     } catch (err) {
       setToast(err instanceof Error ? err.message : 'Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
     }
   }
-  const badge = weatherBadge(weather);
+  const severeWeather = isSevereWeather(weather);
+  const heatCaption = heatOn && heatAllowed ? `Нягтаршил: ${heat.periodLabel}` : null;
 
   function selectSpot(id: string) {
     setSelectedUtilityId(null);
@@ -375,7 +402,7 @@ export default function App() {
     setSelectedVenueId(null);
     setSelectedSpotId(id);
     const s = spots.find((x) => x.id === id) ?? liveSignals.find((x) => `sig:${x.id}` === id);
-    if (s) mapRef.current?.panTo([s.lat, s.lng]);
+    if (s) focusOn(s.lat, s.lng);
   }
 
   function selectVenue(id: string) {
@@ -385,7 +412,7 @@ export default function App() {
     setSelectedPickupId(null);
     setSelectedVenueId(id);
     const v = venuePins.find((x) => x.id === id);
-    if (v) mapRef.current?.panTo([v.lat, v.lng]);
+    if (v) focusOn(v.lat, v.lng);
   }
   const insight = demandInsight(new Date(now));
 
@@ -396,7 +423,7 @@ export default function App() {
     setSelectedVenueId(null);
     setSelectedPickupId(id);
     const p = pickups.find((x) => x.id === id);
-    if (p) mapRef.current?.panTo([p.pickup_lat, p.pickup_lng]);
+    if (p) focusOn(p.pickup_lat, p.pickup_lng);
   }
 
   function selectPin(id: string) {
@@ -406,14 +433,14 @@ export default function App() {
     setSelectedVenueId(null);
     setSelectedId(id);
     const pin = pins.find((p) => p.id === id);
-    if (pin) mapRef.current?.panTo([pin.lat, pin.lng]);
+    if (pin) focusOn(pin.lat, pin.lng);
   }
 
   async function handleConfirm(id: string) {
     try {
       const res = await confirmPin(id);
       await reload();
-      if (res.added) setToast('Баярлалаа! Баталгаажууллаа 👍');
+      if (res.added) setToast('Баярлалаа! Баталгаажууллаа.');
     } catch {
       setToast('Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
     }
@@ -447,7 +474,7 @@ export default function App() {
       setSelectedPickupId(null);
       setSelectedVenueId(null);
       setSelectedSpotId(`sig:${signal.id}`);
-      mapRef.current?.flyTo([signal.lat, signal.lng], 15);
+      focusOn(signal.lat, signal.lng, 15);
       setToast('Мэдээлэл нэмэгдлээ. Баярлалаа!');
     } catch (err) {
       setReportOpen(false);
@@ -464,7 +491,7 @@ export default function App() {
     setSelectedId(null);
     setSelectedSpotId(null);
     setSelectedVenueId(venue?.id ?? null);
-    mapRef.current?.flyTo(venue ? [venue.lat, venue.lng] : [event.lat, event.lng], 15);
+    focusOn(venue?.lat ?? event.lat, venue?.lng ?? event.lng, 15);
   }
 
   // Escape: нээлттэй доод хуудсыг хаана (цонх нээлттэй үед цонх өөрөө хаагдана).
@@ -529,70 +556,45 @@ export default function App() {
 
         {tab === 'map' && (
           <>
-            <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10 bg-gradient-to-b from-ink via-ink/85 to-transparent pb-4">
-              <header className="px-4 pt-3">
-                <Brand
-                  demo={!live}
-                  live={live}
-                  right={
-                    badge && (
-                      <span
-                        title="Улаанбаатарын одоогийн цаг агаар (Open-Meteo)"
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                          badge.severe ? 'border-sky-300/60 bg-sky-400/15 text-sky-200' : 'border-line bg-card/80 text-slate-300'
-                        }`}
-                      >
-                        {badge.text}
-                      </span>
-                    )
-                  }
-                  onDemoClick={() =>
-                    setToast(`Шууд өгөгдөлд холбогдоогүй тул жишээ өгөгдөл харуулж байна.\n[${getLiveError() ?? 'шалтгаан тодорхойгүй'}]`)
-                  }
-                />
+            <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10">
+              {/* 1-р мөр (44px): нэр · температур · шууд / демо төлөв. Газрын зургийг хаах цул хана байхгүй. */}
+              <header className="glass pointer-events-auto mx-3 mt-2 flex h-11 items-center gap-2 rounded-2xl pl-3.5 pr-3">
+                <span className="h-3.5 w-[3px] rounded-full bg-taxi" aria-hidden />
+                <span className="text-[17px] font-bold tracking-tight text-white">
+                  UB<span className="font-medium text-slate-400">Zamch</span>
+                </span>
+                <span className="ml-auto flex items-center gap-3">
+                  {weather && (
+                    <span
+                      title={severeWeather ? (isSevereCold(weather.tempC) ? 'Хүйтний эрэлт өндөр' : 'Цасны эрэлт өндөр') : 'Улаанбаатарын одоогийн цаг агаар (Open-Meteo)'}
+                      className={`flex items-center gap-1 text-[13px] font-semibold tabular-nums ${severeWeather ? 'text-sky-200' : 'text-slate-300'}`}
+                    >
+                      {severeWeather && (isSevereCold(weather.tempC) ? <Snowflake size={14} strokeWidth={1.75} aria-hidden /> : <CloudSnow size={14} strokeWidth={1.75} aria-hidden />)}
+                      {fmtTemp(weather.tempC)}
+                    </span>
+                  )}
+                  {weather && <span className="h-4 w-px bg-white/10" aria-hidden />}
+                  {live ? (
+                    <span className="flex items-center gap-1.5 text-[13px] font-medium text-slate-300" title="Жолооч нарын мэдээлэл шууд шинэчлэгдэж байна">
+                      <span className="h-1.5 w-1.5 rounded-full bg-hot" aria-hidden />
+                      Шууд
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label="Демо дата — шалтгааныг харах"
+                      onClick={() => setToast(`Шууд өгөгдөлд холбогдоогүй тул жишээ өгөгдөл харуулж байна.\n[${getLiveError() ?? 'шалтгаан тодорхойгүй'}]`)}
+                      className="hit-44 flex h-8 items-center gap-1.5 text-[13px] font-medium text-slate-300"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-taxi" aria-hidden />
+                      Демо
+                    </button>
+                  )}
+                </span>
               </header>
-              {banner ? (
-                <div
-                  className={`pointer-events-auto mx-4 mt-2 flex h-12 items-stretch overflow-hidden rounded-2xl border bg-card/95 ${
-                    banner.candidate.state === 'peak' ? 'border-hot/60' : 'border-taxi/60'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={openBanner}
-                    aria-label="Газрын зураг дээр харах"
-                    className={`flex min-w-0 flex-1 items-center gap-1.5 px-3 text-left text-sm font-bold ${banner.candidate.state === 'peak' ? 'text-hot' : 'text-taxi'}`}
-                  >
-                    <span aria-hidden>🔥</span>
-                    <span className="min-w-0 truncate">{bannerParts(banner).head}</span>
-                    {bannerParts(banner).crowd && <span className="hidden shrink-0 text-slate-300 min-[430px]:inline">· {bannerParts(banner).crowd}</span>}
-                    {bannerParts(banner).distance && <span className="shrink-0 text-white">· {bannerParts(banner).distance}</span>}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openDirections(banner.candidate.lat, banner.candidate.lng)}
-                    className="flex shrink-0 items-center gap-0.5 bg-taxi pl-3 pr-2 text-sm font-extrabold text-ink active:brightness-90"
-                  >
-                    Очих <ChevronRight size={18} strokeWidth={3} aria-hidden />
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className={`pointer-events-auto mx-4 mt-2 flex items-center gap-3 rounded-2xl border bg-card/95 px-3 py-2 ${INSIGHT_TONE[insight.tone]}`}
-                  role="status"
-                >
-                  <span className="text-2xl leading-none" aria-hidden>
-                    {insight.emoji}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold leading-tight">Одоо: {insight.title}</p>
-                    <p className="text-xs leading-snug text-slate-300">{insight.text}</p>
-                  </div>
-                </div>
-              )}
               <div
                 ref={chipRowRef}
-                className="no-scrollbar scroll-fade-x pointer-events-auto mt-2 flex gap-2 overflow-x-auto pl-4 pr-8"
+                className="no-scrollbar scroll-fade-x pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto py-1 pl-3 pr-8"
                 role="tablist"
                 aria-label="Шүүлтүүр"
               >
@@ -613,7 +615,7 @@ export default function App() {
                         setSelectedUtilityId(null);
                         if (f.key === 'utility') {
                           const pts = driverSpotsForFilter(driverSpots, 'utility', utilSub).map((u) => [u.lat, u.lng] as [number, number]);
-                          if (pts.length > 1) mapRef.current?.fitBounds(pts, { paddingTopLeft: [30, 230], paddingBottomRight: [30, 110], maxZoom: 15 });
+                          if (pts.length > 1) mapRef.current?.fitBounds(pts, { paddingTopLeft: [30, 150], paddingBottomRight: [64, 130], maxZoom: 15 });
                         }
                         // «Буудал»: зөвхөн хотын зангилаанууд (нисэх буудал 30 км өмнө — тусдаа chip-ээр очно).
                         if (f.key === 'hub') {
@@ -621,14 +623,10 @@ export default function App() {
                             ...hubPins.filter((h) => h.hub.id !== 'airport').map((h) => [h.hub.lat, h.hub.lng] as [number, number]),
                             ...zonePins.filter((z) => z.zone.category === 'transit_hub').map((z) => [z.lat, z.lng] as [number, number]),
                           ];
-                          if (city.length > 1) mapRef.current?.fitBounds(city, { paddingTopLeft: [30, 200], paddingBottomRight: [30, 110] });
+                          if (city.length > 1) mapRef.current?.fitBounds(city, { paddingTopLeft: [30, 150], paddingBottomRight: [64, 130] });
                         }
                       }}
-                      className={`h-11 shrink-0 whitespace-nowrap rounded-full border px-4 text-sm font-bold shadow-md shadow-black/30 ${
-                        active
-                          ? 'border-taxi bg-taxi text-ink'
-                          : 'border-line bg-card/95 text-slate-100 active:bg-card'
-                      }`}
+                      className={pillCls(active)}
                     >
                       {f.label}
                     </button>
@@ -636,7 +634,7 @@ export default function App() {
                 })}
               </div>
               {filter === 'utility' && (
-                <div className="no-scrollbar scroll-fade-x pointer-events-auto mt-2 flex gap-1.5 overflow-x-auto pl-4 pr-8" role="tablist" aria-label="Үйлчилгээний төрөл">
+                <div className="no-scrollbar scroll-fade-x pointer-events-auto flex gap-1.5 overflow-x-auto py-1 pl-3 pr-8" role="tablist" aria-label="Үйлчилгээний төрөл">
                   {(['all', ...SPOT_CATEGORIES] as const).map((c) => {
                     const active = utilSub === c;
                     return (
@@ -649,27 +647,28 @@ export default function App() {
                           setUtilSub(c);
                           setSelectedUtilityId(null);
                         }}
-                        className={`h-10 shrink-0 whitespace-nowrap rounded-full border px-3 text-xs font-bold ${
-                          active ? 'border-white bg-white text-ink' : 'border-line bg-card/95 text-slate-200 active:bg-card'
-                        }`}
+                        className={pillCls(active)}
                       >
-                        {c === 'all' ? 'Бүгд' : SPOT_CATEGORY_META[c].chip}
+                        {UTIL_SUB_LABEL[c]}
                       </button>
                     );
                   })}
                 </div>
               )}
               {filter === 'hub' && airport && (
-                <div className="mt-2 flex justify-end px-4">
+                <div className="flex py-1 pl-3">
                   <button
                     type="button"
                     onClick={() => {
-                      mapRef.current?.flyTo([airport.lat, airport.lng], 13);
-                      if (hubPins.some((h) => h.id === 'hub:airport')) selectSpot('hub:airport');
+                      if (hubPins.some((h) => h.id === 'hub:airport')) {
+                        selectSpot('hub:airport');
+                        focusOn(airport.lat, airport.lng, 13);
+                      } else mapRef.current?.flyTo([airport.lat, airport.lng], 13);
                     }}
-                    className="pointer-events-auto flex h-10 items-center rounded-full border border-sky-300/50 bg-card/95 px-3 text-xs font-bold text-sky-200 shadow-lg active:bg-card"
+                    className={`pointer-events-auto flex items-center gap-1.5 tabular-nums ${pillCls(false)}`}
                   >
-                    ✈️ Нисэх (30 км)
+                    <Plane size={14} strokeWidth={1.75} aria-hidden />
+                    Нисэх (30 км)
                   </button>
                 </div>
               )}
@@ -692,6 +691,7 @@ export default function App() {
                 <SpotSheet
                   key={selectedSpot.id}
                   spot={selectedSpot}
+                  gps={userPos}
                   voted={hasVoted(selectedSpot.id.startsWith('sig:') ? selectedSpot.id.slice(4) : selectedSpot.id, now)}
                   onConfirm={() => handleShared(selectedSpot)}
                   onClose={() => setSelectedSpotId(null)}
@@ -703,6 +703,7 @@ export default function App() {
                   key={selectedVenue.id}
                   venue={selectedVenue}
                   now={now}
+                  gps={userPos}
                   voted={hasVoted(selectedVenue.id, now)}
                   onConfirm={() => handleShared(selectedVenue)}
                   onClose={() => setSelectedVenueId(null)}
@@ -710,21 +711,11 @@ export default function App() {
               </div>
             ) : selectedPickup ? (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20">
-                <section
-                  role="dialog"
-                  aria-label="Хүргэлтийн дуудлага"
-                  className="sheet-up pointer-events-auto max-h-[70dvh] overflow-y-auto rounded-t-3xl border-t border-line bg-ink px-4 pb-4 pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.5)]"
-                >
-                  <div className="mb-1 flex items-center justify-between">
-                    <h2 className="text-base font-bold text-white">🚕 Хүргэлтийн дуудлага</h2>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPickupId(null)}
-                      aria-label="Хаах"
-                      className="grid h-12 w-12 place-items-center rounded-full bg-card text-slate-300"
-                    >
-                      <X size={22} />
-                    </button>
+                <section role="dialog" aria-label="Хүргэлтийн дуудлага" className={sheetCls}>
+                  <SheetGrabber />
+                  <div className="mb-3 flex items-start justify-between gap-3">
+                    <h2 className="text-lg font-bold leading-snug text-white">Хүргэлтийн дуудлага</h2>
+                    <SheetClose onClose={() => setSelectedPickupId(null)} />
                   </div>
                   <PickupCard pickup={selectedPickup} now={now} />
                 </section>
@@ -734,52 +725,57 @@ export default function App() {
                 <PinSheet
                   pin={selected}
                   now={now}
+                  gps={userPos}
                   onClose={() => setSelectedId(null)}
                   onConfirm={handleConfirm}
                 />
               </div>
             ) : (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-3 p-4 pb-6">
-                {heatAllowed && (
-                  <div className="absolute inset-x-4 bottom-[92px] flex items-center gap-1.5">
+              <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-col gap-2.5">
+                <div className="flex items-end justify-between">
+                  <a
+                    href="https://www.openstreetmap.org/copyright"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="pointer-events-auto rounded bg-ink/70 px-1.5 py-0.5 text-[9px] leading-none text-slate-400"
+                  >
+                    © OpenStreetMap
+                  </a>
+                  {/* Баруун ирмэгийн удирдлага — эрхий хуруунд ойр, доод самбарын яг дээр. */}
+                  <div className="flex flex-col items-center gap-2.5">
+                    {heatAllowed && (
+                      <button
+                        type="button"
+                        onClick={toggleHeat}
+                        aria-pressed={heatOn}
+                        aria-label="Нягтаршлын тойм"
+                        title="Цаг, гарагаар тооцсон ерөнхий чиг — амьд эрэлт биш"
+                        className={`${mapBtnCls} ${heatOn ? '!border-taxi/60 !text-taxi' : ''}`}
+                      >
+                        <Layers size={20} strokeWidth={1.75} aria-hidden />
+                      </button>
+                    )}
+                    <button type="button" onClick={locateMe} aria-label="Миний байршил" className={mapBtnCls}>
+                      <Crosshair size={20} strokeWidth={1.75} className={locating ? 'animate-pulse text-white' : ''} aria-hidden />
+                    </button>
                     <button
                       type="button"
-                      onClick={toggleHeat}
-                      aria-pressed={heatOn}
-                      aria-label="Нягтаршлын тойм"
-                      className={`pointer-events-auto flex h-10 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-bold shadow-lg ${
-                        heatOn ? 'border-orange-400/70 bg-[#3a2410] text-orange-200' : 'border-line bg-card text-slate-300'
-                      }`}
+                      onClick={() => (filter === 'utility' ? setAddSpotOpen(true) : setReportOpen(true))}
+                      aria-label={filter === 'utility' ? '24ц цэг нэмэх' : 'Мэдээлэл оруулах'}
+                      className="pointer-events-auto grid h-12 w-12 place-items-center rounded-full bg-taxi text-ink shadow-[0_2px_8px_rgba(0,0,0,0.5)] active:brightness-90"
                     >
-                      🌡️ Нягтаршил
+                      <Plus size={24} strokeWidth={2.25} aria-hidden />
                     </button>
-                    {heatOn && (
-                      <span
-                        role="note"
-                        title="Цаг, гарагаар тооцсон ерөнхий чиг — амьд эрэлт биш"
-                        className="min-w-0 truncate rounded-full border border-line bg-ink/90 px-2.5 py-1 text-[11px] font-semibold text-slate-300"
-                      >
-                        {heatLegend(heat)}
-                      </span>
-                    )}
                   </div>
-                )}
-                <button
-                  type="button"
-                  onClick={locateMe}
-                  aria-label="Миний байршил"
-                  className="pointer-events-auto grid h-14 w-14 shrink-0 place-items-center rounded-full border border-line bg-card text-white shadow-lg active:bg-ink"
-                >
-                  <LocateFixed size={24} className={locating ? 'animate-pulse text-taxi' : ''} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => (filter === 'utility' ? setAddSpotOpen(true) : setReportOpen(true))}
-                  className="pointer-events-auto flex h-16 items-center gap-2 rounded-full bg-taxi pl-4 pr-5 text-base font-extrabold text-ink shadow-[0_6px_24px_rgba(245,158,11,0.45)] active:brightness-90"
-                >
-                  <Plus size={26} strokeWidth={3} aria-hidden />
-                  {filter === 'utility' ? '24ц цэг нэмэх' : 'Мэдээлэл оруулах'}
-                </button>
+                </div>
+                <DriverDock
+                  pick={filter === 'utility' ? null : banner}
+                  calmTitle={filter === 'utility' ? '24ц үйлчилгээний цэгүүд' : insight.title}
+                  heatCaption={heatCaption}
+                  onOpen={openBanner}
+                  onGo={() => banner && openDirections(banner.candidate.lat, banner.candidate.lng)}
+                  onCalm={() => setToast(filter === 'utility' ? 'Дугуй засвар, хоол / кофе — 24 цаг ажилладаг цэгүүд. Шинэ цэгийг + товчоор нэмнэ.' : `${insight.title}\n${insight.text}`)}
+                />
               </div>
             )}
           </>
@@ -798,7 +794,7 @@ export default function App() {
           <div
             role="status"
             key={toast}
-            className="toast-in pointer-events-none pt-safe absolute inset-x-4 top-3 z-30 whitespace-pre-line break-words rounded-2xl border border-line bg-slate-900/95 px-4 py-3 text-center text-sm font-semibold text-white shadow-xl backdrop-blur"
+            className="toast-in glass pointer-events-none pt-safe absolute inset-x-3 top-2 z-30 whitespace-pre-line break-words rounded-2xl px-4 py-3 text-center text-sm font-semibold text-white"
           >
             {toast}
           </div>

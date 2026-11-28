@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DemandLevel, FilterKey, PinCategory } from '../types';
 import { EVENT_EXIT_WINDOW } from '../services/dataService';
+import { fmtKm, haversineKm } from '../../shared/topBanner';
 
 export const UB_CENTER: [number, number] = [47.9188, 106.9176];
 export const AIRPORT: [number, number] = [47.6469, 106.8198];
@@ -22,17 +23,22 @@ export const DEMAND_LABEL: Record<DemandLevel, string> = {
 
 export const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: 'Бүгд' },
-  { key: 'hot', label: '🔥 Дуудлага их' },
-  { key: 'event', label: '🎤 Эвент' },
-  { key: 'hub', label: '🚉 Буудал' },
-  { key: 'night_market', label: '🌙 Шөнө/Зах' },
-  { key: 'medical', label: '🏥 Эмнэлэг' },
-  { key: 'traffic', label: '🚧 Түгжрэл' },
-  { key: 'utility', label: '🛠️ 24ц' },
+  { key: 'hot', label: 'Дуудлага их' },
+  { key: 'event', label: 'Эвент' },
+  { key: 'hub', label: 'Буудал' },
+  { key: 'night_market', label: 'Шөнө/Зах' },
+  { key: 'medical', label: 'Эмнэлэг' },
+  { key: 'traffic', label: 'Түгжрэл' },
+  { key: 'utility', label: '24ц' },
 ];
 
 export function directionsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+}
+
+/** GPS-ээс цэг хүртэлх зай: «1.9 км»; GPS-гүй бол «—». */
+export function distanceText(gps: [number, number] | null, lat: number, lng: number): string {
+  return gps ? fmtKm(haversineKm({ lat: gps[0], lng: gps[1] }, { lat, lng })) : '—';
 }
 
 export function openDirections(lat: number, lng: number): void {
@@ -96,7 +102,7 @@ export function eventCountdown(endsAt: number, now: number): Countdown {
   const diff = endsAt - now;
   if (diff <= 0) {
     return {
-      text: now - endsAt < EVENT_EXIT_WINDOW ? 'Яг одоо тарж байна 🔥' : 'Тарсан',
+      text: now - endsAt < EVENT_EXIT_WINDOW ? 'Яг одоо тарж байна' : 'Тарсан',
       exiting: true,
       soon: true,
     };
