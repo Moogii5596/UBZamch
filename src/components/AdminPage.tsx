@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { adminListDrivers, adminSetDriverStatus, type AdminDriver, type DriverStatus } from '../services/social';
 import { AdminEvents } from './AdminEvents';
@@ -11,13 +11,36 @@ const GROUPS: { key: DriverStatus; title: string }[] = [
   { key: 'rejected', title: 'Татгалзсан' },
 ];
 
-/** /admin — жолоочийн хүсэлтийг батлах хуудас. PIN зөвхөн санах ойд хадгалагдана. */
+const PIN_KEY = 'ubzamch.adminPin';
+
+function storedPin(): string | null {
+  try {
+    return sessionStorage.getItem(PIN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storePin(pin: string | null) {
+  try {
+    if (pin) sessionStorage.setItem(PIN_KEY, pin);
+    else sessionStorage.removeItem(PIN_KEY);
+  } catch {
+    /* хадгалах боломжгүй бол зөвхөн санах ойд */
+  }
+}
+
+/**
+ * /admin — жолоочийн хүсэлтийг батлах хуудас. PIN нь sessionStorage-д хадгалагдана:
+ * refresh хийхэд дахин асуухгүй, таб хаах эсвэл «Гарах» дарахад арилна.
+ */
 export function AdminPage() {
   const [pinInput, setPinInput] = useState('');
   const [pin, setPin] = useState<string | null>(null);
   const [drivers, setDrivers] = useState<AdminDriver[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [restoring, setRestoring] = useState(() => storedPin() !== null);
   const [view, setView] = useState<'drivers' | 'events'>('drivers');
 
   const load = useCallback(async (p: string) => {
@@ -26,12 +49,21 @@ export function AdminPage() {
     try {
       setDrivers(await adminListDrivers(p));
       setPin(p);
+      storePin(p);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Алдаа гарлаа');
       setPin(null);
+      storePin(null);
     }
     setBusy(false);
   }, []);
+
+  // Refresh-ийн дараа хадгалсан PIN-ээр автоматаар нэвтэрнэ.
+  useEffect(() => {
+    const saved = storedPin();
+    if (!saved) return;
+    void load(saved).finally(() => setRestoring(false));
+  }, [load]);
 
   async function setStatus(id: string, status: 'approved' | 'rejected' | 'pending') {
     if (!pin || busy) return;
@@ -52,7 +84,9 @@ export function AdminPage() {
         <h1 className="mt-3 text-xl font-bold text-white">Админ</h1>
       </header>
 
-      {pin === null ? (
+      {restoring ? (
+        <p className="text-sm text-slate-400">Шалгаж байна…</p>
+      ) : pin === null ? (
         <form
           className={`${cardCls} space-y-3`}
           onSubmit={(e) => {
@@ -97,6 +131,7 @@ export function AdminPage() {
               className={btnGhost}
               onClick={() => {
                 setPin(null);
+                storePin(null);
                 setPinInput('');
                 setDrivers([]);
               }}
