@@ -14,6 +14,15 @@ export const UBN_ARRIVALS_URL = 'https://ulaanbaatar-airport.mn/arrival-flights-
 /** Хэдэн цагийн өмнөх буултыг жагсаах. */
 const FLIGHTS_AHEAD_MIN = 12 * 60;
 
+const WEEKDAYS = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
+
+/** 24 цагаас хол ирэлтийг «Ням гараг · 6 хоногийн дараа» гэж, ойрыг нь цаг минутаар. */
+function trainWhen(eta: number, now: number): string {
+  const days = Math.floor((eta - now) / 86_400_000);
+  if (days < 1) return inTime(eta, now);
+  return `${WEEKDAYS[new Date(eta).getDay()]} гараг · ${days} хоногийн дараа`;
+}
+
 /** Хэсэг бүрийн өгөгдлийн эх сурвалж: бодит (ногоон цэг) эсвэл жишээ (шар цэг). */
 function SourcePill({ live, label }: { live: boolean; label: string }) {
   return (
@@ -150,7 +159,7 @@ export function ArrivalsTab() {
             <TrainFront size={20} className="shrink-0 text-taxi" aria-hidden /> Улаанбаатар өртөө (Вокзал) — ирэх галт тэрэг
             <SourcePill live label={trainsLive ? 'УБТЗ' : 'УБТЗ · офлайн'} />
           </h2>
-          <p className="mt-1 text-sm text-slate-400">Бүгд өдөр бүр явдаг. Хоцролтыг харуулахгүй.</p>
+          <p className="mt-1 text-sm text-slate-400">Дотоодын галт тэрэг өдөр бүр, олон улсынх тодорхой гарагт ирнэ. Хоцролтыг харуулахгүй.</p>
           <ul className="mt-3 space-y-2">
             {trains.map((t) => (
               <li key={t.id} className="rounded-2xl bg-card p-4">
@@ -161,7 +170,7 @@ export function ArrivalsTab() {
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-xl font-extrabold tabular-nums text-white">{fmtClock(t.eta)}</p>
-                    <p className="text-xs text-slate-400">{inTime(t.eta, now)}</p>
+                    <p className="text-xs text-slate-400">{trainWhen(t.eta, now)}</p>
                   </div>
                 </div>
               </li>
