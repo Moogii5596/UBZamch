@@ -11,7 +11,7 @@
  *   − drivers — тийшээ явж буй жолоочийн тоо, хүлээгдэж буй такси хэрэглэгчтэй харьцуулсан торгууль (Үе шат 3)
  *   × noReports — сүүлийн 30 минутад ≥ 2 «Хүн байхгүй» мэдээлэл → оноог бууруулна (Үе шат 4)
  */
-import { haversineKm, type LatLng } from './topBanner.js';
+import { fmtKm, haversineKm, type LatLng } from './topBanner.js';
 
 export type PickKind = 'venue' | 'flight' | 'hub' | 'zone' | 'signal';
 
@@ -26,6 +26,8 @@ export interface PickCandidate extends LatLng {
   driversHeading?: number;
   /** Сүүлийн 30 минутын «Хүн байхгүй» мэдээлэл (Үе шат 4). */
   noReports?: number;
+  /** Жолооч нар «Үнэн байна» гэж баталсан (сүүлийн 30 мин) — шалтгааны бичвэрт. */
+  confirmed?: boolean;
 }
 
 export const PICK_WEIGHTS = {
@@ -142,16 +144,46 @@ export function pickTop(candidates: PickCandidate[], gps: LatLng | null, n = 3, 
   return out;
 }
 
-/** «15 минутын дараа тарна · ~3,000 хүн» */
-export function pickReason(c: Pick<PickCandidate, 'kind' | 'minutesToExit' | 'crowd'>): string {
+/** Төлөвийн богино бичвэр: «15 минутын дараа тарна», «Яг одоо тарж байна», «Жолооч нар баталлаа». */
+export function pickWhen(c: Pick<PickCandidate, 'kind' | 'minutesToExit' | 'confirmed'>): string {
+  if (c.confirmed) return 'Жолооч нар баталлаа';
   const m = Math.ceil(c.minutesToExit);
   const now = m <= 0;
-  const when = {
+  return {
     venue: now ? 'Яг одоо тарж байна' : `${m} минутын дараа тарна`,
     flight: now ? 'Зорчигчид гарч байна' : `${m} минутын дараа зорчигч гарна`,
     hub: now ? 'Зорчигчид бууж байна' : `${m} минутын дараа ирнэ`,
     zone: now ? 'Оргил цаг' : `${m} минутын дараа оргил`,
     signal: 'Жолооч нар: хүн их байна',
   }[c.kind];
-  return c.crowd && c.crowd > 0 ? `${when} · ~${Math.round(c.crowd).toLocaleString('en-US')} хүн` : when;
+}
+
+export function crowdText(crowd: number | null): string | null {
+  return crowd && crowd > 0 ? `~${Math.round(crowd).toLocaleString('en-US')} хүн` : null;
+}
+
+/** «15 минутын дараа тарна · ~3,000 хүн» */
+export function pickReason(c: Pick<PickCandidate, 'kind' | 'minutesToExit' | 'crowd' | 'confirmed'>): string {
+  const crowd = crowdText(c.crowd);
+  return crowd ? `${pickWhen(c)} · ${crowd}` : pickWhen(c);
+}
+
+export interface DockParts {
+  title: string;
+  status: string;
+  /** Зай (GPS-тэй бол), хүний тоо, явж буй жолооч — энэ дарааллаар. */
+  details: string[];
+}
+
+/** Доод самбар: шилдэг 3-ын №1-ийг нэг мөрөнд — «UG Arena» + «20 минутын дараа тарна · 2.7 км · ~3,000 хүн». */
+export function dockParts(p: TopPick): DockParts {
+  const c = p.candidate;
+  const heading = c.driversHeading ?? 0;
+  return {
+    title: c.name,
+    status: pickWhen(c),
+    details: [p.distanceKm === null ? null : fmtKm(p.distanceKm), crowdText(c.crowd), heading > 0 ? `${heading} жолооч явж байна` : null].filter(
+      (x): x is string => x !== null,
+    ),
+  };
 }

@@ -3,6 +3,7 @@ import {
   PICK_WEIGHTS,
   crowdPart,
   distancePart,
+  dockParts,
   driverPenalty,
   kindFactor,
   pickReason,
@@ -156,5 +157,24 @@ describe('pickReason', () => {
     expect(pickReason({ kind: 'flight', minutesToExit: 12, crowd: 150 })).toBe('12 минутын дараа зорчигч гарна · ~150 хүн');
     expect(pickReason({ kind: 'zone', minutesToExit: 0, crowd: 300 })).toBe('Оргил цаг · ~300 хүн');
     expect(pickReason({ kind: 'signal', minutesToExit: 0, crowd: null })).toBe('Жолооч нар: хүн их байна');
+  });
+});
+
+describe('dock uses the top-3 #1 pick (one source of truth)', () => {
+  it('dock #1 equals the card #1, with GPS and without', () => {
+    const list = [c({ id: 'concert', crowd: 3000, minutesToExit: 20, lat: north(3) }), c({ id: 'zone', kind: 'zone', crowd: 500, minutesToExit: 0, lat: north(0.3) })];
+    expect(pickTop(list, ME)[0].candidate.id).toBe('concert');
+    expect(pickTop(list, null)[0].candidate.id).toBe('concert');
+  });
+
+  it('splits #1 into title, status and details (distance, crowd, drivers heading)', () => {
+    const [top] = pickTop([c({ id: 'UG Arena', crowd: 3000, minutesToExit: 20, lat: north(2.7), driversHeading: 4 })], ME);
+    expect(dockParts(top)).toEqual({ title: 'UG Arena', status: '20 минутын дараа тарна', details: ['2.7 км', '~3,000 хүн', '4 жолооч явж байна'] });
+    const [noGps] = pickTop([c({ id: 'UG Arena', crowd: 3000, minutesToExit: 20 })], null);
+    expect(dockParts(noGps).details).toEqual(['~3,000 хүн']);
+  });
+
+  it('says drivers confirmed it when they did', () => {
+    expect(pickReason({ kind: 'venue', minutesToExit: 0, crowd: 2500, confirmed: true })).toBe('Жолооч нар баталлаа · ~2,500 хүн');
   });
 });

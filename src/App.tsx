@@ -36,7 +36,6 @@ import { pickTop, PICK_WEIGHTS, type PickCandidate, type TopPick } from '../shar
 import { fmtTemp, isSevereCold, isSevereWeather, type UbWeather } from '../shared/weather';
 import { SpotSheet, hubSpot, signalSpot, zoneSpot } from './components/SpotSheet';
 import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
-import { pickTopBanner, type BannerCandidate } from '../shared/topBanner';
 import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
 import { SPOT_CATEGORIES, driverSpotsForFilter, spotLogo, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
 import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
@@ -310,35 +309,13 @@ export default function App() {
     return signal ? signalSpot(signal, now) : null;
   }, [selectedSpotId, hubPins, zonePins, liveSignals, now]);
 
-  // «Ойрхон тарах гэж байна»: ногоон / 35 минутын доторх улбар шар давалгаануудаас GPS-д хамгийн тохирохыг сонгоно.
-  const banner = useMemo(() => {
-    const candidates: BannerCandidate[] = [];
-    for (const v of venuePins) {
-      if (v.state === 'idle') continue;
-      candidates.push({ id: v.id, kind: 'venue', name: v.shortName, lat: v.lat, lng: v.lng, state: v.state, minutes: v.minutesToEnd, crowd: v.crowd, peakLabel: v.driverConfirmed ? 'Жолооч нар баталлаа' : 'Яг тарж байна' });
-    }
-    for (const h of hubPins) {
-      if (h.state === 'idle') continue;
-      const flight = h.active?.schedule.transportType === 'flight';
-      candidates.push({ id: h.id, kind: 'hub', name: h.hub.shortName, lat: h.hub.lat, lng: h.hub.lng, state: h.state, minutes: h.active?.status.minutesToPeak ?? null, crowd: h.crowd, peakLabel: h.driverConfirmed ? 'Жолооч нар баталлаа' : flight ? 'Зорчигчид гарч байна' : 'Зорчигчид бууж байна' });
-    }
-    for (const z of zonePins) {
-      if (z.state === 'idle') continue;
-      candidates.push({ id: z.id, kind: 'zone', name: z.zone.shortName, lat: z.lat, lng: z.lng, state: z.state, minutes: z.minutesToStart, crowd: z.zone.crowd, peakLabel: z.driverConfirmed ? 'Жолооч нар баталлаа' : z.zone.kind === 'transit' ? 'Эрэлт өндөр' : 'Оргил цаг' });
-    }
-    for (const s of liveSignals) {
-      if (s.type !== 'surge') continue;
-      candidates.push({ id: `sig:${s.id}`, kind: 'signal', name: s.note ?? 'Жолоочийн дохио', lat: s.lat, lng: s.lng, state: 'peak', minutes: null, crowd: null, peakLabel: 'Хүн бужигнаж байна', boost: Math.min(30, 15 + 5 * (s.confirmations - 1)) });
-    }
-    return pickTopBanner(candidates, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
-  }, [venuePins, hubPins, zonePins, liveSignals, userPos]);
 
   // «Одоо очих шилдэг 3»: эвент тарах, нислэгийн зорчигч гарах, буудал, эрэлтийн бүс (шөнийн амьдрал орно), амьд дохио.
   const topPicks = useMemo<TopPick[]>(() => {
     const list: PickCandidate[] = [];
     for (const v of venuePins) {
-      if (v.state === 'idle' || v.minutesToEnd === null) continue;
-      list.push({ id: v.id, kind: 'venue', name: v.shortName, lat: v.lat, lng: v.lng, crowd: v.crowd, minutesToExit: v.state === 'peak' ? 0 : v.minutesToEnd });
+      if (v.state === 'idle' || (v.minutesToEnd === null && !v.driverConfirmed)) continue;
+      list.push({ id: v.id, kind: 'venue', name: v.shortName, lat: v.lat, lng: v.lng, crowd: v.crowd, minutesToExit: v.state === 'peak' ? 0 : (v.minutesToEnd ?? 0), confirmed: v.driverConfirmed });
     }
     // Нислэг тус бүр: зорчигч гарах цонх (буултаас +30…+45 мин) хүртэлх минут; гарч байх үед ≤ 0.
     if (airport) {
@@ -357,11 +334,11 @@ export default function App() {
     }
     for (const h of hubPins) {
       if (h.hub.id === 'airport' || h.state === 'idle' || !h.active) continue;
-      list.push({ id: h.id, kind: 'hub', name: h.hub.shortName, lat: h.hub.lat, lng: h.hub.lng, crowd: h.crowd, minutesToExit: h.state === 'peak' ? 0 : h.active.status.minutesToPeak });
+      list.push({ id: h.id, kind: 'hub', name: h.hub.shortName, lat: h.hub.lat, lng: h.hub.lng, crowd: h.crowd, minutesToExit: h.state === 'peak' ? 0 : h.active.status.minutesToPeak, confirmed: h.driverConfirmed });
     }
     for (const z of zonePins) {
       if (z.state === 'idle') continue;
-      list.push({ id: z.id, kind: 'zone', name: z.zone.shortName, lat: z.lat, lng: z.lng, crowd: z.zone.crowd, minutesToExit: z.state === 'peak' ? 0 : (z.minutesToStart ?? PICK_WEIGHTS.maxLeadMin) });
+      list.push({ id: z.id, kind: 'zone', name: z.zone.shortName, lat: z.lat, lng: z.lng, crowd: z.zone.crowd, minutesToExit: z.state === 'peak' ? 0 : (z.minutesToStart ?? PICK_WEIGHTS.maxLeadMin), confirmed: z.driverConfirmed });
     }
     for (const sg of liveSignals) {
       if (sg.type !== 'surge') continue;
@@ -466,18 +443,6 @@ export default function App() {
     }
   }
 
-  function openBanner() {
-    if (!banner) return;
-    const c = banner.candidate;
-    trackPin('pin_open', c.id);
-    setFilter('all');
-    setSelectedId(null);
-    setSelectedPickupId(null);
-    setSelectedVenueId(c.kind === 'venue' ? c.id : null);
-    setSelectedSpotId(c.kind === 'venue' ? null : c.id);
-    setSelectedUtilityId(null);
-    focusOn(c.lat, c.lng, 15);
-  }
 
   /** «Үнэн байна» — venue / буудал / бүс (нийтийн 30 минутын тоолуур) эсвэл амьд дохио (`sig:`). */
   async function handleShared(target: { id: string; name: string; lat: number; lng: number }) {
@@ -507,9 +472,10 @@ export default function App() {
   /** Шилдэг 3-ын мөр: тухайн цэгийн дэлгэрэнгүйг нээнэ (нислэг → нисэх буудал). */
   function openTopPick(p: TopPick) {
     const c = p.candidate;
+    setFilter('all');
     if (c.kind === 'venue') selectVenue(c.id);
     else selectSpot(c.kind === 'flight' ? 'hub:airport' : c.id);
-    focusOn(c.lat, c.lng);
+    focusOn(c.lat, c.lng, 15);
   }
 
   function selectVenue(id: string) {
@@ -896,11 +862,11 @@ export default function App() {
                   />
                 )}
                 <DriverDock
-                  pick={filter === 'utility' ? null : banner}
+                  pick={filter === 'utility' ? null : (topPicks[0] ?? null)}
                   calmTitle={filter === 'utility' ? '24ц үйлчилгээний цэгүүд' : insight.title}
                   heatCaption={heatCaption}
-                  onOpen={openBanner}
-                  onGo={() => banner && navigateTo(banner.candidate.id, banner.candidate.lat, banner.candidate.lng)}
+                  onOpen={() => topPicks[0] && openTopPick(topPicks[0])}
+                  onGo={() => topPicks[0] && navigateTo(topPicks[0].candidate.id, topPicks[0].candidate.lat, topPicks[0].candidate.lng)}
                   onCalm={() => setToast(filter === 'utility' ? 'Дугуй засвар, хоол / кофе — 24 цаг ажилладаг цэгүүд. Шинэ цэгийг + товчоор нэмнэ.' : `${insight.title}\n${insight.text}`)}
                 />
               </div>

@@ -75,7 +75,7 @@ export function TopPicksCard({ picks, hasGps, onOpen, onGo }: Props) {
                       <span className="w-4 shrink-0 text-center text-[13px] font-bold tabular-nums text-slate-400">{i + 1}</span>
                       <span className="min-w-0">
                         <span className="block truncate text-[15px] font-bold leading-tight text-white">{c.name}</span>
-                        <span className={`mt-0.5 block text-[13px] font-semibold leading-snug tabular-nums ${TONE_TEXT[c.kind === 'signal' ? 'live' : now ? 'peak' : 'surge']}`}>
+                        <span className={`mt-0.5 block text-[13px] font-semibold leading-snug tabular-nums ${TONE_TEXT[c.kind === 'signal' ? 'live' : now || c.confirmed ? 'peak' : 'surge']}`}>
                           {pickReason(c)}
                         </span>
                         {details.length > 0 && <span className="mt-0.5 block truncate text-[12px] leading-tight tabular-nums text-slate-400">{details.join(' · ')}</span>}
