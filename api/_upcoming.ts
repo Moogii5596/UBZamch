@@ -13,7 +13,7 @@
  */
 import { UB_CENTER_FALLBACK, inUbBounds, matchVenue, overseasInVenue, provinceInTitle, provinceInVenue } from './_venues.js';
 
-export type EventCategory = 'Концерт' | 'Жүжиг' | 'Бөхийн барилдаан' | 'Спорт' | 'Цирк' | 'Бусад';
+export type EventCategory = 'Концерт' | 'Жүжиг' | 'Бөхийн барилдаан' | 'Спорт' | 'Цирк' | 'Кино' | 'Бусад';
 
 export interface SyncEventRow {
   external_id: string;
@@ -131,6 +131,7 @@ export const DEFAULT_DURATION: Record<EventCategory, number> = {
   Концерт: 150,
   Жүжиг: 120,
   Цирк: 120,
+  Кино: 115,
   Бусад: 150,
 };
 

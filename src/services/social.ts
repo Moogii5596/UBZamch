@@ -439,10 +439,12 @@ export interface SyncResult {
   error?: string | null;
 }
 
-/** /api/sync-ticketmn-ийг гараар ажиллуулна (админ PIN-ээр). */
-export async function triggerTicketSync(pin: string): Promise<SyncResult> {
+export type SyncEndpoint = '/api/sync-ticketmn' | '/api/sync-tengis';
+
+/** Синкийн function-ийг гараар ажиллуулна (админ PIN-ээр). */
+export async function triggerSync(endpoint: SyncEndpoint, pin: string): Promise<SyncResult> {
   try {
-    const res = await fetch('/api/sync-ticketmn', {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ adminPin: pin }),
@@ -454,6 +456,6 @@ export async function triggerTicketSync(pin: string): Promise<SyncResult> {
       return { ok: false, error: `Сервер HTTP ${res.status} буцаалаа: ${text.slice(0, 120)}` };
     }
   } catch (err) {
-    return { ok: false, error: `${OFFLINE}\n[/api/sync-ticketmn: ${err instanceof Error ? err.message : String(err)}]` };
+    return { ok: false, error: `${OFFLINE}\n[${endpoint}: ${err instanceof Error ? err.message : String(err)}]` };
   }
 }

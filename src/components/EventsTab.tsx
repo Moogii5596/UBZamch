@@ -4,6 +4,15 @@ import type { UBEvent } from '../types';
 import { getEvents, isEventsLive } from '../services/dataService';
 import { eventCountdown, fmtClock, openDirections, useNow } from '../lib/util';
 
+/** Холбоосын хост (ticket.mn, tengis.mn …) — эх сурвалжийг нэрээр нь хатуу бичихгүй. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'эх сурвалж';
+  }
+}
+
 interface Props {
   onShowOnMap: (event: UBEvent) => void;
   /** Бодит (ticket.mn / админ) өгөгдөл харуулж байгаа эсэхийг дээш мэдэгдэнэ. */
@@ -103,7 +112,7 @@ function EventCard({ e, now, showDate, onShowOnMap }: { e: UBEvent; now: number;
           rel="noopener noreferrer"
           className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-slate-400 underline-offset-2 hover:underline"
         >
-          ticket.mn дээр харах <ExternalLink size={12} aria-hidden />
+          {hostOf(e.ticketUrl)} дээр харах <ExternalLink size={12} aria-hidden />
         </a>
       )}
     </article>

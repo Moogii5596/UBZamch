@@ -5,14 +5,15 @@ import {
   adminListEvents,
   adminToggleEvent,
   adminUpsertEvent,
-  triggerTicketSync,
+  triggerSync,
+  type SyncEndpoint,
   type AdminEvent,
   type SyncLog,
   type SyncResult,
 } from '../services/social';
 import { Field, Notice, btnGhost, btnPrimary, cardCls } from './ui';
 
-const CATEGORIES = ['Концерт', 'Жүжиг', 'Бөхийн барилдаан', 'Спорт', 'Цирк', 'Бусад'];
+const CATEGORIES = ['Концерт', 'Жүжиг', 'Бөхийн барилдаан', 'Спорт', 'Цирк', 'Кино', 'Бусад'];
 const CUSTOM = '__custom__';
 const UB_OFFSET_MS = 8 * 3_600_000;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -103,6 +104,63 @@ function DiagBlock({ text }: { text: string }) {
   );
 }
 
+interface SyncCardProps {
+  title: string;
+  buttonLabel: string;
+  endpoint: SyncEndpoint;
+  /** Энэ эх сурвалжийн сүүлийн синкийн лог (байвал). */
+  last: SyncLog | undefined;
+  pin: string;
+  note: string;
+  onDone: () => Promise<void>;
+}
+
+/** Нэг эх сурвалжийн синкийн карт: товч, үр дүн, хуулж болох оношилгоо, сүүлийн лог. */
+function SyncCard({ title, buttonLabel, endpoint, last, pin, note, onDone }: SyncCardProps) {
+  const [syncing, setSyncing] = useState(false);
+  const [result, setResult] = useState<SyncResult | null>(null);
+
+  async function sync() {
+    if (syncing) return;
+    setSyncing(true);
+    setResult(null);
+    setResult(await triggerSync(endpoint, pin));
+    await onDone();
+    setSyncing(false);
+  }
+
+  return (
+    <section className={`${cardCls} space-y-3`} aria-label={title}>
+      <h2 className="text-base font-bold text-white">{title}</h2>
+      <button type="button" className={`${btnPrimary} w-full`} disabled={syncing} onClick={sync}>
+        <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} aria-hidden />
+        {syncing ? 'Татаж байна…' : buttonLabel}
+      </button>
+      {result && (
+        <div>
+          <p role="status" className={`text-sm font-semibold ${result.ok ? 'text-hot' : 'text-alert'}`}>
+            {result.summary ?? (result.ok ? `Дууслаа: ${result.upserted ?? 0} мөр хадгаллаа.` : 'Амжилтгүй — дэлгэрэнгүйг доороос харна уу.')}
+          </p>
+          {result.error && <DiagBlock text={result.error} />}
+        </div>
+      )}
+      {last ? (
+        <div className="rounded-xl bg-ink/50 p-3 text-sm">
+          <p className="text-slate-300">
+            Сүүлийн синк: <span className="font-semibold tabular-nums text-white">{fmtUb(last.ran_at)}</span> ·{' '}
+            <span className={`font-bold ${STATUS_LABEL[last.status].cls}`}>{STATUS_LABEL[last.status].text}</span>
+          </p>
+          <p className="text-slate-400">Хадгалсан мөр: {last.upserted_count}</p>
+          {last.error_message && last.error_message !== result?.error && <DiagBlock text={last.error_message} />}
+        </div>
+      ) : (
+        <p className="text-sm text-slate-400">Одоогоор синк хийгээгүй байна.</p>
+      )}
+      <p className="text-xs text-slate-500">{note}</p>
+    </section>
+  );
+}
+
 const selectCls =
   'h-14 w-full rounded-2xl border border-line bg-ink/60 px-3 text-base font-semibold text-white focus:border-taxi focus:outline-none';
 
@@ -111,8 +169,6 @@ export function AdminEvents({ pin }: { pin: string }) {
   const [logs, setLogs] = useState<SyncLog[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState(false);
-  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
   const set = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -130,15 +186,6 @@ export function AdminEvents({ pin }: { pin: string }) {
   useEffect(() => {
     void load();
   }, [load]);
-
-  async function sync() {
-    if (syncing) return;
-    setSyncing(true);
-    setSyncResult(null);
-    setSyncResult(await triggerTicketSync(pin));
-    await load();
-    setSyncing(false);
-  }
 
   function pickVenue(key: string) {
     const v = VENUES.find((x) => x.name === key);
@@ -214,42 +261,30 @@ export function AdminEvents({ pin }: { pin: string }) {
     setBusy(false);
   }
 
-  const last = logs[0];
+  const lastOf = (source: string) => logs.find((l) => l.source === source);
 
   return (
     <div className="space-y-5">
       {error && <Notice tone="warn">{error}</Notice>}
 
-      <section className={`${cardCls} space-y-3`} aria-label="Ticket.mn sync">
-        <h2 className="text-base font-bold text-white">Ticket.mn синк</h2>
-        <button type="button" className={`${btnPrimary} w-full`} disabled={syncing} onClick={sync}>
-          <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} aria-hidden />
-          {syncing ? 'Татаж байна…' : '🔄 Ticket.mn-ээс одоо татах'}
-        </button>
-        {syncResult && (
-          <div>
-            <p role="status" className={`text-sm font-semibold ${syncResult.ok ? 'text-hot' : 'text-alert'}`}>
-              {syncResult.summary ?? (syncResult.ok ? `Дууслаа: ${syncResult.upserted ?? 0} үзвэр хадгаллаа.` : 'Амжилтгүй — дэлгэрэнгүйг доороос харна уу.')}
-            </p>
-            {syncResult.error && <DiagBlock text={syncResult.error} />}
-          </div>
-        )}
-        {last ? (
-          <div className="rounded-xl bg-ink/50 p-3 text-sm">
-            <p className="text-slate-300">
-              Сүүлийн синк: <span className="font-semibold tabular-nums text-white">{fmtUb(last.ran_at)}</span> ·{' '}
-              <span className={`font-bold ${STATUS_LABEL[last.status].cls}`}>{STATUS_LABEL[last.status].text}</span>
-            </p>
-            <p className="text-slate-400">
-              Хадгалсан үзвэр: {last.upserted_count}
-            </p>
-            {last.error_message && last.error_message !== syncResult?.error && <DiagBlock text={last.error_message} />}
-          </div>
-        ) : (
-          <p className="text-sm text-slate-400">Одоогоор синк хийгээгүй байна.</p>
-        )}
-        <p className="text-xs text-slate-500">Автомат синк өдөр бүр 09:00 цагт (УБ) ажиллана.</p>
-      </section>
+      <SyncCard
+        title="Ticket.mn синк"
+        buttonLabel="🔄 Ticket.mn-ээс одоо татах"
+        endpoint="/api/sync-ticketmn"
+        last={lastOf('ticket.mn')}
+        pin={pin}
+        note="Тоглолт, жүжиг, барилдаан зэрэг эвентүүд. Автомат синк өдөр бүр 09:00 цагт (УБ)."
+        onDone={load}
+      />
+      <SyncCard
+        title="Tengis.mn синк (кино)"
+        buttonLabel="🎬 Tengis.mn-ээс одоо татах"
+        endpoint="/api/sync-tengis"
+        last={lastOf('tengis.mn')}
+        pin={pin}
+        note="Тэнгис кино театрын өнөөдөр, маргаашийн тарах давалгаа. Автомат синк өдөр бүр 09:00 цагт (УБ)."
+        onDone={load}
+      />
 
       <form onSubmit={save} className={`${cardCls} space-y-3`} aria-label="Эвент нэмэх">
         <h2 className="text-base font-bold text-white">{form.id ? 'Эвент засах' : 'Гараар эвент нэмэх'}</h2>

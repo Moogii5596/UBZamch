@@ -8,67 +8,10 @@
  * Бичилт: `ubzamch_sync_events_v2` RPC (CRON_SECRET-ийн hash-аар хамгаалагдсан). Эх сурвалжаас
  *   алга болсон автомат мөрүүдийг нууна; админы зассан / гараар нэмсэн мөрд хүрэхгүй.
  */
+import { UA, guard, saveSync, type Req, type Res } from './_sync.js';
 import { isUpcomingPayload, mapUpcomingV3 } from './_upcoming.js';
 
 const SOURCE_URL = 'https://ticket.mn/v1/upcoming_v3/';
-const UA =
-  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
-
-interface Req {
-  method?: string;
-  headers: Record<string, string | string[] | undefined>;
-  body?: unknown;
-}
-interface Res {
-  status: (code: number) => Res;
-  json: (body: unknown) => void;
-  setHeader: (name: string, value: string) => void;
-}
-
-async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-  const url = process.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '');
-  const key = process.env.VITE_SUPABASE_ANON_KEY?.trim();
-  if (!url || !key) throw new Error('Supabase env хувьсагч тохируулаагүй байна');
-  const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
-    method: 'POST',
-    // Data API-д зөвхөн ubzamch_api schema нээлттэй.
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      'Content-Profile': 'ubzamch_api',
-    },
-    body: JSON.stringify(args),
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`Supabase ${fn}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
-  return (await res.json()) as T;
-}
-
-async function authorize(req: Req): Promise<string | null> {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return 'CRON_SECRET тохируулаагүй байна';
-  const auth = req.headers.authorization;
-  if (typeof auth === 'string' && auth === `Bearer ${secret}`) return null;
-
-  if (req.method === 'POST') {
-    let body = req.body;
-    if (typeof body === 'string') {
-      try {
-        body = JSON.parse(body);
-      } catch {
-        body = null;
-      }
-    }
-    const pin = (body as { adminPin?: unknown } | null)?.adminPin;
-    if (typeof pin === 'string' && pin.length >= 4 && pin.length <= 12) {
-      const r = await rpc<{ ok: boolean; error?: string }>('ubzamch_admin_ping', { p_admin_pin: pin });
-      return r.ok ? null : (r.error ?? 'Админ PIN буруу байна');
-    }
-  }
-  return 'Зөвшөөрөлгүй';
-}
-
 /** Эх сурвалжийг татна. Амжилтгүй бол алдааны тайлбар буцаана. */
 async function fetchUpcoming(): Promise<{ json: unknown; error: string | null }> {
   try {
@@ -95,20 +38,8 @@ async function fetchUpcoming(): Promise<{ json: unknown; error: string | null }>
 }
 
 export default async function handler(req: Req, res: Res): Promise<void> {
-  res.setHeader('Cache-Control', 'no-store');
-  let denied: string | null;
-  try {
-    denied = await authorize(req);
-  } catch (err) {
-    res.status(502).json({ ok: false, error: err instanceof Error ? err.message : 'Алдаа гарлаа' });
-    return;
-  }
-  if (denied) {
-    res.status(401).json({ ok: false, error: denied });
-    return;
-  }
+  if (!(await guard(req, res))) return;
 
-  const secret = process.env.CRON_SECRET!;
   const source = await fetchUpcoming();
   let fatal = source.error;
   let mapped: ReturnType<typeof mapUpcomingV3> | null = null;
@@ -134,18 +65,8 @@ export default async function handler(req: Req, res: Res): Promise<void> {
   const logText = [fatal, ...notes].filter(Boolean).join(' | ') || null;
 
   try {
-    const saved = await rpc<{ ok: boolean; status: string; upserted: number; skipped: number; deactivated: number }>(
-      'ubzamch_sync_events_v2',
-      {
-        p_secret: secret,
-        p_source: 'ticket.mn',
-        p_events: rows,
-        p_fetched: fatal && !mapped ? 0 : 1,
-        p_error: logText,
-        // Зөвхөн эрүүл хариутай үед хуучирсан мөрүүдийг нууна.
-        p_replace: !fatal,
-      },
-    );
+    // Зөвхөн эрүүл хариутай үед (ticket.mn-ийн) хуучирсан мөрүүдийг нууна.
+    const saved = await saveSync('ticket.mn', rows, fatal && !mapped ? 0 : 1, logText, !fatal);
     const ok = !fatal && saved.status === 'ok';
     res.status(200).json({
       ok,

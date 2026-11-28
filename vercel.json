@@ -4,9 +4,13 @@
   "outputDirectory": "dist",
   "rewrites": [{ "source": "/admin", "destination": "/index.html" }],
   "functions": {
-    "api/sync-ticketmn.ts": { "maxDuration": 60 }
+    "api/sync-ticketmn.ts": { "maxDuration": 60 },
+    "api/sync-tengis.ts": { "maxDuration": 60 }
   },
-  "crons": [{ "path": "/api/sync-ticketmn", "schedule": "0 1 * * *" }],
+  "crons": [
+    { "path": "/api/sync-ticketmn", "schedule": "0 1 * * *" },
+    { "path": "/api/sync-tengis", "schedule": "0 1 * * *" }
+  ],
   "headers": [
     {
       "source": "/sw.js",
