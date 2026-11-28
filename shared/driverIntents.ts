@@ -1,0 +1,56 @@
+/**
+ * «Хэдэн жолооч явж байна» — цэвэр туслахууд (Үе шат 3). Сервер нь зөвхөн цэг тус бүрийн тоог буцаадаг
+ * (`ubzamch_intent_counts`); төхөөрөмжийн дугаар, байршил клиентэд хэзээ ч ирэхгүй.
+ */
+
+/** «Очих» дарснаас хойш санаа хүчинтэй байх хугацаа. */
+export const INTENT_TTL_MIN = 30;
+export const AIRPORT_TARGET = 'hub:airport';
+
+/** Нэр дэвшигч / картын id → санааны цэгийн id. Эрэлтийн цэг биш бол (24ц цэг, жишээ мэдээлэл) null. */
+export function intentTargetFor(id: string): string | null {
+  // Нислэг тус бүр биш, нисэх буудал руу явна.
+  if (id.startsWith('flight:')) return AIRPORT_TARGET;
+  if (id.startsWith('hub:') || id.startsWith('zone:') || id.startsWith('sig:') || id.startsWith('lm:') || id.startsWith('custom:')) {
+    return id.length >= 3 && id.length <= 200 ? id : null;
+  }
+  return null;
+}
+
+export type IntentCounts = ReadonlyMap<string, number>;
+
+/** RPC-ийн хариуг шалгаж Map болгоно. Буруу бол null (сүүлийн мэдэгдэж буй тоог хадгална). */
+export function parseIntentCounts(data: unknown): Map<string, number> | null {
+  if (!data || typeof data !== 'object') return null;
+  const r = data as { ok?: unknown; counts?: unknown };
+  if (r.ok !== true || !r.counts || typeof r.counts !== 'object' || Array.isArray(r.counts)) return null;
+  const out = new Map<string, number>();
+  for (const [k, v] of Object.entries(r.counts as Record<string, unknown>)) {
+    if (typeof v === 'number' && Number.isInteger(v) && v > 0) out.set(k, v);
+  }
+  return out;
+}
+
+/** Нэр дэвшигч / картын id-д харгалзах тоо (нислэг → нисэх буудлын тоо). */
+export function headingFor(counts: IntentCounts, id: string): number {
+  const target = intentTargetFor(id);
+  return target ? (counts.get(target) ?? 0) : 0;
+}
+
+/** «3 жолооч явж байна» / «Одоогоор жолооч явж байгаа гэж бүртгэгдээгүй». */
+export function headingText(n: number): string {
+  return n > 0 ? `${n} жолооч явж байна` : 'Одоогоор тийшээ явж буй жолооч алга';
+}
+
+export interface LocalIntent {
+  targetId: string;
+  expiresAt: number;
+}
+
+/**
+ * Supabase-гүй (демо) горимд энэ төхөөрөмжийн санаагаар тоо гаргана — серверийн дүрэмтэй ижил:
+ * нэг төхөөрөмж нэг л цэг, хугацаа дууссан бол тоологдохгүй.
+ */
+export function localCounts(intent: LocalIntent | null, now: number): Map<string, number> {
+  return intent && intent.expiresAt > now ? new Map([[intent.targetId, 1]]) : new Map();
+}

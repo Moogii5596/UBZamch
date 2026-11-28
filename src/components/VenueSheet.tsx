@@ -1,4 +1,5 @@
 import { Check, Navigation } from './Icons';
+import { DriversHeading } from './DriversHeading';
 import { VENUE_CATEGORY_LABEL } from '../../shared/venues';
 import { radarStatusText, ubClock, ubDayLabel, type VenuePin } from '../../shared/venueRadar';
 import { distanceText } from '../lib/util';
@@ -10,6 +11,10 @@ interface Props {
   gps: [number, number] | null;
   /** Энэ төхөөрөмж сүүлийн 30 минутад баталсан эсэх. */
   voted: boolean;
+  /** Тийшээ явж буй жолоочийн тоо (Үе шат 3); эрэлтийн цэг биш бол null — мөр харагдахгүй. */
+  heading?: number | null;
+  /** Сүүлийн татах алдсан — тоо хуучин байж болно. */
+  headingStale?: boolean;
   onConfirm: () => void;
   onClose: () => void;
   /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
@@ -17,7 +22,7 @@ interface Props {
 }
 
 /** Газрын цэгийн карт — зөвхөн таксины эрэлтэд хамаатай зүйлс: хэзээ тарах, хэдэн хүн, яаж очих. */
-export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose, onNavigate }: Props) {
+export function VenueSheet({ venue, now, gps, voted, heading = null, headingStale = false, onConfirm, onClose, onNavigate }: Props) {
   const schedule = venue.events.slice(0, 6);
   const more = venue.events.length - schedule.length;
   // Сүүлийн 30 минутын нийт жолооч нарын баталгаажуулалт (Supabase-ийн хамтын тоолуур).
@@ -46,6 +51,7 @@ export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose, onNavig
           { label: 'Хүмүүс', value: venue.crowd ? `~${venue.crowd.toLocaleString('en-US')}` : '—' },
         ]}
       />
+      {heading !== null && <DriversHeading n={heading} stale={headingStale} />}
 
       <p role="status" className={`mt-4 flex items-start gap-2.5 text-[15px] font-semibold leading-snug tabular-nums ${TONE_TEXT[venue.state]}`}>
         <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${TONE_DOT[venue.state]}`} aria-hidden />

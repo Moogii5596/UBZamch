@@ -369,7 +369,8 @@
 
 ## Supabase төсөл: s-project-prod-ийг S Project-тэй хуваалцдаг
 - TaxiUrtuu нь S Project-ийн `s-project-prod` (ref `phxpprrtmjdhhsfggeob`, ap-southeast-1) Supabase төслийг ашигладаг. Одоогоор юу ч зөөхгүй.
-- 2026-11-28-ны шалгалтаар төсөлд зөвхөн TaxiUrtuu-ийн объект бий: `public`-д 18 `ubzamch_*` хүснэгт, `ubzamch_api`-д 8 view, 97 `ubzamch_*` функц; өөр schema, auth хэрэглэгч (0), storage bucket (0), pg_cron байхгүй. Staging нь тусдаа `s-project-staging`.
+- 2026-11-28-ны шалгалтаар төсөлд зөвхөн TaxiUrtuu-ийн объект бий: `public`-д 18 `ubzamch_*` хүснэгт, `ubzamch_api`-д 8 view, 97 `ubzamch_*` функц; өөр schema, auth хэрэглэгч (0), storage bucket (0), pg_cron байхгүй.
+- **Staging (`s-project-staging`) бол цэвэр TaxiUrtuu-ийн хуулбар биш:** S Project-ийн өөрийн апп-ын схем (`camp_*`, `todug_*`, core_* …) болон `ubzamch_*` нэг дор байна; 0020 хэрэгжээгүй. Тиймээс staging дээр шинэ migration хэрэгжүүлэхгүй — зөвхөн rollback-тай транзакцаар шалгана.
 - Migration 0018 (`ubzamch_pin_overrides`) production-д хэрэгжсэн боловч түүхэнд бүртгэлгүй байсан. Хүснэгт, багана, check, RLS, policy, баганын grant, view, 4 функцийн бие (md5) файлтай бүрэн таарсан тул дахин ажиллуулалгүй `supabase_migrations.schema_migrations`-д бүртгэв (version `20261128161146` — бүртгэсэн цаг; жинхэнэ хэрэгжүүлсэн цаг тодорхойгүй тул зохиогоогүй). Зөрүү олдоогүй.
 
 ### Тусдаа төсөл рүү зөөхөд хэрэгтэй зүйлс (дараа)
@@ -379,3 +380,12 @@
 4. **Cron (Vercel, `vercel.json`):** `/api/sync-ticketmn`, `/api/sync-tengis`, `/api/sync-urgoo`, `/api/sync-primecineplex` — өдөр бүр 01:00 UTC. Төсөл солигдоход URL/key env-ээр л солигдоно; cron-ыг өөрчлөх шаардлагагүй. Supabase талд pg_cron ашиглаагүй.
 5. **Өгөгдөл:** админ/синкийн өгөгдлийг хуулах — `ubzamch_events` (+ sync_logs), `ubzamch_transport_schedules` (79 улирлын нислэг — эсвэл 0020-г дахин ажиллуулна), `ubzamch_driver_spots` (+ spot_votes), `ubzamch_pin_overrides`, `ubzamch_profiles` / teams / team_members. Богино настай өгөгдөл (`ubzamch_reports`, live signals, `ubzamch_active_sessions`, zone presence, beta_events) хуулахгүй байж болно — хугацаа нь дуусна. Auth хэрэглэгч, storage байхгүй.
 6. **Шалгах:** anon role-оор RLS (хүснэгт хаалттай, view/RPC л нээлттэй), security advisor, апп «Шууд» горимд орж байгаа эсэх; хуучин төслөөс `ubzamch_*`-г устгах нь тусдаа, хэрэглэгчийн зөвшөөрөлтэй алхам.
+
+## Үе шат 3 — «Хэдэн жолооч явж байна»
+- Migration `0021_ubzamch_driver_intents.sql`: төхөөрөмж тус бүр НЭГ мөр (`device_hash` primary key, `on conflict … do update` — өөр цэг рүү «Очих» өмнөхийг солино; хүснэгт төхөөрөмжийн тооноос хэтрэхгүй). `expires_at = now() + 30 мин`, зөвхөн `expires_at > now()` тоологдоно. RLS идэвхтэй, policy 0, grant 0 — клиент хүснэгтийг унших / бичих боломжгүй. `ubzamch_set_intent` (SECURITY DEFINER) ба `ubzamch_intent_counts` (SECURITY DEFINER, зөвхөн `{target_id: n}`) + `ubzamch_api` wrapper. DELETE/DROP байхгүй.
+- Staging дээр rollback-тай транзакцаар шалгав (юу ч үлдээгүй): anon хүснэгт унших/бичих → татгалзсан; A→a, B→a = 2; A→b солих → a=1, b=1; шүүлтүүр; буруу hash / цэг татгалзсан; B хугацаа дуусахад тоологдохгүй; хариунд hash байхгүй.
+- Санааны цэг: газар (`lm:`, `custom:`), буудал, бүс, амьд дохио; нислэг бүр → `hub:airport`. 24ц цэг, жишээ мэдээлэл санаа бүртгэхгүй.
+- Клиент: `src/services/intents.ts` — «Очих»-д шууд (optimistic) тоо, дараа нь сервер; алдвал хүлээлгэнд үлдээж дараагийн татахад дахин илгээнэ; тоо 60 сек тутам (Радар нээлттэй, дэлгэц харагдаж байхад); алдвал сүүлийн тоо + «шинэчлэгдээгүй, дахин оролдоно». Демо горимд зөвхөн энэ төхөөрөмж (серверийн дүрэмтэй ижил).
+- «N жолооч явж байна»: газар / буудал / бүсийн картад (`DriversHeading`) ба шилдэг 3-ын мөрөнд; оноонд жолоочийн торгууль болж орно (Үе шат 2).
+- Тест 457/457, build алдаагүй. Playwright: «Очих» → «1 жолооч явж байна» мөр ба картад, өөр цэг → солигдоно, алдаа 0.
+- **Production-д 0021-г хараахан хэрэгжүүлээгүй.**

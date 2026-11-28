@@ -16,6 +16,8 @@ import { FILTERS, UB_CENTER, demandInsight, getPosition, openDirections, useNow 
 import { BrandMark, Wordmark } from './components/Brand';
 import { DriverDock } from './components/DriverDock';
 import { TopPicksCard } from './components/TopPicksCard';
+import { fetchIntentCounts, getMyIntent, recordIntent } from './services/intents';
+import { headingFor, intentTargetFor } from '../shared/driverIntents';
 import { SheetClose, SheetGrabber, sheetCls } from './components/ui';
 import { HUB_ICON, UTILITY_ICON, ZONE_ICON } from './lib/markerSvg';
 import { BottomNav } from './components/BottomNav';
@@ -131,6 +133,23 @@ export default function App() {
     setSignals(nextSignals);
     setLive(isLive());
   }, []);
+
+  // «Хэдэн жолооч явж байна»: зөвхөн нийлбэр тоо. Алдвал сүүлийн тоо хэвээр, `intentsStale` = true (жижиг тэмдэг).
+  const [intentCounts, setIntentCounts] = useState<Map<string, number>>(() => new Map());
+  const [intentsStale, setIntentsStale] = useState(false);
+  const loadIntents = useCallback(async () => {
+    const next = await fetchIntentCounts();
+    if (next) setIntentCounts(next);
+    setIntentsStale(next === null);
+  }, []);
+  useEffect(() => {
+    if (tab !== 'map') return;
+    loadIntents();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadIntents();
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, [tab, loadIntents]);
 
   useEffect(() => {
     reload();
@@ -344,8 +363,9 @@ export default function App() {
       if (sg.type !== 'surge') continue;
       list.push({ id: `sig:${sg.id}`, kind: 'signal', name: sg.note ?? 'Жолоочийн дохио', lat: sg.lat, lng: sg.lng, crowd: null, minutesToExit: 0 });
     }
-    return pickTop(list, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
-  }, [venuePins, hubPins, zonePins, liveSignals, schedules, airport, now, userPos]);
+    const withDrivers = list.map((c) => ({ ...c, driversHeading: headingFor(intentCounts, c.id) }));
+    return pickTop(withDrivers, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
+  }, [venuePins, hubPins, zonePins, liveSignals, schedules, airport, now, userPos, intentCounts]);
 
   const heatAllowed = HEAT_FILTERS.includes(filter);
   // Загвар минутын нарийвчлалтай тул 10 секунд тутам дахин тооцохгүй.
@@ -386,6 +406,19 @@ export default function App() {
   /** «Очих» / «Чиглэх»: Google Maps нээж, аль цэг рүү очсоныг бүртгэнэ. */
   function navigateTo(id: string, lat: number, lng: number) {
     openDirections(lat, lng, pinMeta(id) ?? undefined);
+    // Эрэлтийн цэг рүү «Очих» → санаа бүртгэнэ (өмнөхийг солино). Тоог шууд шинэчилж, дараа нь серверээс татна.
+    const target = intentTargetFor(id);
+    if (!target) return;
+    const prev = getMyIntent()?.targetId ?? null;
+    if (prev !== target) {
+      setIntentCounts((m) => {
+        const next = new Map(m);
+        if (prev) next.set(prev, Math.max(0, (next.get(prev) ?? 0) - 1));
+        next.set(target, (next.get(target) ?? 0) + 1);
+        return next;
+      });
+    }
+    void recordIntent(target).then((ok) => (ok ? loadIntents() : setIntentsStale(true)));
   }
 
   const utilityMarkers = useMemo<UtilityMarker[]>(
@@ -772,6 +805,8 @@ export default function App() {
                   gps={userPos}
                   voted={hasVoted(selectedSpot.id.startsWith('sig:') ? selectedSpot.id.slice(4) : selectedSpot.id, now)}
                   onConfirm={() => handleShared(selectedSpot)}
+                  heading={intentTargetFor(selectedSpot.id) ? headingFor(intentCounts, selectedSpot.id) : null}
+                  headingStale={intentsStale}
                   onNavigate={() => navigateTo(selectedSpot.id, selectedSpot.lat, selectedSpot.lng)}
                   onClose={() => setSelectedSpotId(null)}
                 />
@@ -785,6 +820,8 @@ export default function App() {
                   gps={userPos}
                   voted={hasVoted(selectedVenue.id, now)}
                   onConfirm={() => handleShared(selectedVenue)}
+                  heading={headingFor(intentCounts, selectedVenue.id)}
+                  headingStale={intentsStale}
                   onNavigate={() => navigateTo(selectedVenue.id, selectedVenue.lat, selectedVenue.lng)}
                   onClose={() => setSelectedVenueId(null)}
                 />

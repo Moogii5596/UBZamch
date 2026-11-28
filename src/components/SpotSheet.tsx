@@ -1,4 +1,5 @@
 import { Check, Navigation } from './Icons';
+import { DriversHeading } from './DriversHeading';
 import { ZONE_KIND_META, type ZonePin } from '../../shared/demandZones';
 import { FLIGHT_BUFFER_MIN, TRANSPORT_TYPE_LABEL, arrivalLabel, type HubPin } from '../../shared/transportHubs';
 import { CONFIRMED_TEXT, SIGNAL_META, signalMinutesLeft, type LiveSignal, type ReportSignalType } from '../../shared/liveSignals';
@@ -115,6 +116,10 @@ interface Props {
   gps: [number, number] | null;
   /** Энэ төхөөрөмж сүүлийн 30 минутад баталсан эсэх. */
   voted: boolean;
+  /** Тийшээ явж буй жолоочийн тоо (Үе шат 3); эрэлтийн цэг биш бол null — мөр харагдахгүй. */
+  heading?: number | null;
+  /** Сүүлийн татах алдсан — тоо хуучин байж болно. */
+  headingStale?: boolean;
   onConfirm: () => void;
   onClose: () => void;
   /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
@@ -122,7 +127,7 @@ interface Props {
 }
 
 /** Буудал / бүсийн карт — жолоочид хэрэгтэй зүйл л: юу болж байна, хэзээ, хэдэн хүн, яаж очих. */
-export function SpotSheet({ spot, gps, voted, onConfirm, onClose, onNavigate }: Props) {
+export function SpotSheet({ spot, gps, voted, heading = null, headingStale = false, onConfirm, onClose, onNavigate }: Props) {
   const tone: Tone = spot.live ? 'live' : spot.state;
   return (
     <section role="dialog" aria-label={spot.name} className={sheetCls}>
@@ -148,6 +153,7 @@ export function SpotSheet({ spot, gps, voted, onConfirm, onClose, onNavigate }: 
           { label: 'Хүмүүс', value: spot.crowd ? `~${spot.crowd.toLocaleString('en-US')}` : '—' },
         ]}
       />
+      {heading !== null && <DriversHeading n={heading} stale={headingStale} />}
 
       <p role="status" className={`mt-4 flex items-start gap-2.5 text-[15px] font-semibold leading-snug tabular-nums ${TONE_TEXT[tone]}`}>
         <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${TONE_DOT[tone]}`} aria-hidden />
