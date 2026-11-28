@@ -86,7 +86,7 @@ interface Ctx {
  * огноо → кино → цагууд гэсэн түгээмэл хэлбэрүүд. Огноогүй, зөвхөн цагтай ("19:30") бол `fallbackDate`;
  * `fallbackDate` нь null бол огноогүй цагийг алгасна (таамаглахгүй).
  */
-export function showtimesFromJson(json: unknown, fallbackDate: string | null): Showtime[] {
+export function showtimesFromJson(json: unknown, fallbackDate: string | null, maxDepth = 10): Showtime[] {
   const out = new Map<string, Showtime>();
   let nodes = 0;
   const emit = (ctx: Ctx, startIso: string | null) => {
@@ -96,7 +96,7 @@ export function showtimesFromJson(json: unknown, fallbackDate: string | null): S
   };
 
   const walk = (node: unknown, ctx: Ctx, depth: number) => {
-    if (nodes++ > 60_000 || depth > 10) return;
+    if (nodes++ > (maxDepth > 10 ? 400_000 : 60_000) || depth > maxDepth) return;
     if (Array.isArray(node)) {
       for (const el of node) walk(el, ctx, depth + 1);
       return;
@@ -155,6 +155,74 @@ export function embeddedJson(html: string): unknown[] {
   return out;
 }
 
+/**
+ * Next.js App Router: серверийн өгөгдөл `<script>self.__next_f.push([1,"…"])</script>` дуудлагуудын
+ * escape хийсэн мөр дотор (RSC flight) ирдэг. Тэдгээр мөрүүдийг задлаад дарааллаар нь нийлүүлнэ.
+ */
+export function nextFlightText(html: string): string {
+  let out = '';
+  for (const m of html.matchAll(/self\.__next_f\.push\(\s*\[\s*\d+\s*,\s*("(?:[^"\\]|\\[\s\S])*")\s*\]\s*\)/g)) {
+    try {
+      out += JSON.parse(m[1]) as string;
+    } catch {
+      /* эвдэрсэн хэсэг — алгасна */
+    }
+  }
+  return out;
+}
+
+/**
+ * Flight урсгалын мөр бүр `id:өгөгдөл` хэлбэртэй; өгөгдөл нь ихэвчлэн JSON (заримдаа `I`, `HL` угтвартай).
+ * JSON болж задрах мөрүүдийг буцаана — React элементийн мод дотор props болж суусан өгөгдөл ч багтана.
+ */
+export function nextFlightJson(html: string): unknown[] {
+  const out: unknown[] = [];
+  for (const line of nextFlightText(html).split('\n')) {
+    const m = /^[0-9a-f]+:[A-Z]{0,2}([[{].*)$/.exec(line);
+    if (!m) continue;
+    try {
+      out.push(JSON.parse(m[1]));
+    } catch {
+      /* JSON биш мөр (текст хэсэг) */
+    }
+  }
+  return out;
+}
+
+/** Хуудасны бүх суулгасан өгөгдөл: `application/json` / `__NEXT_DATA__` болон App Router-ийн flight. */
+export function pageJson(html: string): unknown[] {
+  return [...embeddedJson(html), ...nextFlightJson(html)];
+}
+
+/** Flight / JSON модны гүн — React элементийн мод гүн байдаг тул энгийн JSON-оос их. */
+export const DEEP = 80;
+
+const DATA_KEY = /movie|film|title|name|branch|cinema|hall|screen|time|date|start|begin|duration|runtime|schedule|session|show|lat|lng|lon/i;
+
+/** Оношилгоонд: JSON модон дахь кино / салбар / цагтай холбоотой түлхүүрүүд, тоо, жишээ утгатай нь. */
+export function dataKeys(docs: unknown[], cap = 24): string[] {
+  const seen = new Map<string, { n: number; sample: string }>();
+  let nodes = 0;
+  const walk = (node: unknown, depth: number) => {
+    if (nodes++ > 400_000 || depth > DEEP) return;
+    if (Array.isArray(node)) {
+      for (const el of node) walk(el, depth + 1);
+      return;
+    }
+    if (!isObj(node)) return;
+    for (const [k, v] of Object.entries(node)) {
+      if (DATA_KEY.test(k) && k.length <= 30 && (typeof v === 'string' || typeof v === 'number') && !/^(?:className|children)$/.test(k)) {
+        const e = seen.get(k) ?? { n: 0, sample: String(v).replace(/\s+/g, ' ').slice(0, 40) };
+        e.n++;
+        seen.set(k, e);
+      }
+      if (Array.isArray(v) || isObj(v)) walk(v, depth + 1);
+    }
+  };
+  for (const d of docs) walk(d, 0);
+  return [...seen.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, cap).map(([k, e]) => `${k}×${e.n}="${e.sample}"`);
+}
+
 export const decode = (s: string) =>
   s.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
 export const textOf = (html: string) =>
@@ -163,6 +231,86 @@ export const textOf = (html: string) =>
     .replace(/ ?\n ?/g, '\n')
     .replace(/\n{2,}/g, '\n')
     .trim();
+
+const TIME_LINE = /^(?:\s*(?:[01]?\d|2[0-3]):[0-5]\d\s*[,|·/]?)+$/;
+const DATE_LINE = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/;
+const DURATION_TEXT = /^(?:үргэлжлэх\s*(?:хугацаа)?\s*:?\s*)?(?:(\d{1,2})\s*(?:цаг|ц)\.?\s*)?(?:(\d{1,3})\s*(?:минут|мин|м|min)\.?)?$/i;
+const NOISE_LINE = /^(?:PG(?:-\d+)?|R|G|NC-17|\d{1,2}\+|[23]D|IMAX|4DX|VIP|MN|EN|SUB|DUB)$/i;
+
+export interface ScheduleText {
+  showtimes: Showtime[];
+  /** Хуудсанд огноо байгаагүй тул цагуудыг өнөөдрийнх гэж үзсэн эсэх. */
+  assumedToday: boolean;
+}
+
+/**
+ * SSR хуудасны текстээс (тагуудыг мөр болгон задалсны дараа) хуваарь унших төлөвт машин:
+ * салбарын мөр (`isBranch`), огноо (YYYY-MM-DD), үргэлжлэх хугацаа («1 цаг 56 мин»), цагийн мөр («19:30»).
+ * Киноны нэр: хуудасны гарчиг (h1–h6) таарвал тэр; гарчиггүй бол үргэлжлэх хугацааны өмнөх эхний мөр.
+ * Зөвхөн цагаас бүрдсэн мөрийг л үзвэр гэж үзнэ (ажлын цаг, өгүүлбэр доторх цагийг авахгүй).
+ * Найдваргүй үед хоосон буцаана: дор хаяж нэг кино үргэлжлэх хугацаатай, эсвэл 2+ кино цагтай байх ёстой.
+ */
+export function showtimesFromScheduleText(html: string, isBranch: (line: string) => boolean, today: string): ScheduleText {
+  const headings = new Set<string>();
+  for (const m of html.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)) {
+    const t = textOf(m[1]).replace(/\n/g, ' ').trim();
+    if (t.length >= 2 && t.length <= 90) headings.add(t);
+  }
+  const lines = textOf(html).split('\n').map((l) => l.trim()).filter(Boolean);
+  const headingMode = lines.some((l) => headings.has(l) && !isBranch(l));
+
+  interface Movie { title: string; duration: number | null }
+  const found: { movie: Movie; start: string; branch: string | null; dated: boolean }[] = [];
+  let movie: Movie | null = null;
+  let branch: string | null = null;
+  let date: string | null = null;
+  let buffer: string[] = [];
+  let sawDate = false;
+
+  for (const line of lines) {
+    if (line.length > 90) {
+      buffer = [];
+      continue;
+    }
+    const d = DATE_LINE.exec(line);
+    if (d) {
+      date = `${d[1]}-${pad(d[2])}-${pad(d[3])}`;
+      sawDate = true;
+      continue;
+    }
+    if (isBranch(line) && !/\d{1,2}:\d{2}/.test(line)) {
+      branch = line;
+      continue;
+    }
+    if (TIME_LINE.test(line)) {
+      if (movie) for (const t of line.matchAll(/([01]?\d|2[0-3]):([0-5]\d)/g)) found.push({ movie, start: `${date ?? ''}T${pad(t[1])}:${t[2]}:00+08:00`, branch, dated: date !== null });
+      buffer = [];
+      continue;
+    }
+    const dur = /\d/.test(line) ? DURATION_TEXT.exec(line) : null;
+    if (dur && (dur[1] || dur[2])) {
+      const total = +(dur[1] ?? 0) * 60 + +(dur[2] ?? 0);
+      if (!headingMode && buffer.length > 0) movie = { title: buffer[0], duration: null };
+      if (movie && total >= 30 && total <= 360) movie.duration = total;
+      buffer = [];
+      continue;
+    }
+    if (NOISE_LINE.test(line) || line.length < 2) continue;
+    if (headingMode) {
+      if (headings.has(line)) movie = { title: line, duration: null };
+    } else buffer.push(line);
+  }
+
+  const movies = new Set(found.map((f) => f.movie));
+  const trusted = [...movies].some((m) => m.duration !== null) || movies.size >= 2;
+  if (!trusted) return { showtimes: [], assumedToday: false };
+  const out = new Map<string, Showtime>();
+  for (const f of found) {
+    const startIso = f.dated ? f.start : `${today}${f.start}`;
+    out.set(`${f.movie.title}|${startIso}|${f.branch ?? ''}`, { title: f.movie.title.slice(0, 120), startIso, durationMin: f.movie.duration, hall: null, branch: f.branch });
+  }
+  return { showtimes: [...out.values()], assumedToday: !sawDate && out.size > 0 };
+}
 
 // ---------------------------------------------------------------------------
 // robots.txt, сайтын төрөл, оношилгоо
@@ -190,6 +338,7 @@ export function robotsAllows(robots: string, path: string): boolean {
 /** Нэвтрэлт, захиалга, суудал, төлбөртэй холбоотой замд огт хүрэхгүй. */
 export const PRIVATE_PATH = /login|logout|auth|token|otp|password|register|signup|user|profile|account|order|payment|pay|cart|checkout|invoice|qpay|bank|wallet|seat|booking|book|purchase|refund|admin|upload|verify/i;
 export function detectSiteType(html: string): string {
+  if (/self\.__next_f\.push/.test(html) && !/__NEXT_DATA__/.test(html)) return 'Next.js (App Router, RSC)';
   if (/__NEXT_DATA__|\/_next\//.test(html)) return 'Next.js';
   if (/__NUXT__|\/_nuxt\//.test(html)) return 'Nuxt';
   if (/wp-content|wp-includes|wp-json/.test(html)) return 'WordPress';

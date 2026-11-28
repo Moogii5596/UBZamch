@@ -56,6 +56,8 @@ export const VENUES: Venue[] = [
   { name: 'The Grand Hill', shortName: 'Grand Hill', category: 'hall', aliases: ['the grand hill', 'grand hill', 'гранд хилл', 'гранд хил'], lat: 47.9149, lng: 106.8902, crowd: 400 },
   { name: 'Тэнгис кино театр', shortName: 'Тэнгис', category: 'cinema', aliases: ['тэнгис кино театр', 'тэнгис кинотеатр', 'тэнгис 1', 'tengis 1', 'tengis cinema', 'tengis'], lat: 47.9228, lng: 106.9048, crowd: 400 },
   { name: 'Тэнгис Гэгээнтэн', shortName: 'Гэгээнтэн', category: 'cinema', aliases: ['тэнгис гэгээнтэн', 'гэгээнтэн кино театр', 'gegeenten', 'tengis gegeenten'], lat: 47.8977, lng: 106.9089, crowd: 300 },
+  { name: 'Өргөө 1,5 IMAX Хороолол', shortName: 'Өргөө IMAX', category: 'cinema', aliases: ['өргөө 1', 'өргөө 1,5', 'өргөө хороолол', 'өргөө imax', 'urgoo 1', 'urgoo imax'], lat: 47.9234, lng: 106.8794, crowd: 400 },
+  { name: 'Өргөө 7 Парк-Од', shortName: 'Өргөө 7', category: 'cinema', aliases: ['өргөө 7', 'парк-од', 'парк од', 'park od', 'park-od', 'urgoo 7'], lat: 47.9025, lng: 106.9425, crowd: 400 },
   { name: 'Улаанбаатар театр', shortName: 'УБ театр', category: 'theatre', aliases: ['улаанбаатар театр', 'улаанбаатар чуулга', 'ulaanbaatar theatre', 'ulaanbaatar theater'], lat: 47.9225, lng: 106.9242, crowd: 500 },
   { name: 'ITC таур / Ballroom ZU', shortName: 'ITC / ZU', category: 'hall', aliases: ['itc таур', 'itc tower', 'ballroom zu', 'zu танхим'], lat: 47.914, lng: 106.922, crowd: 400 },
   { name: 'РЦНК (Русский дом)', shortName: 'РЦНК', category: 'hall', aliases: ['рцнк', 'русский дом', 'оросын шинжлэх ухаан соёлын төв', 'оросын соёлын төв'], lat: 47.9242, lng: 106.9498, crowd: 450 },

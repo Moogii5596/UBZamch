@@ -178,7 +178,7 @@ export function EventsTab({ onShowOnMap, onLiveChange }: Props) {
         )}
       <p className="px-2 pt-1 text-center text-xs text-slate-500">
         {live
-          ? 'Эх сурвалж: ticket.mn, tengis.mn, urgoo.mn болон админы оруулсан эвент. Тарах цаг нь тооцоолол — бодит байдлаас зөрж болно.'
+          ? 'Эх сурвалж: ticket.mn, кино театрууд (tengis.mn, urgoo.mn, primecineplex.mn) болон админы оруулсан эвент. Тарах цаг нь тооцоолол — бодит байдлаас зөрж болно.'
           : 'Туршилтын хувилбар — эвентийн мэдээлэл жишээ өгөгдөл болно.'}
       </p>
     </div>

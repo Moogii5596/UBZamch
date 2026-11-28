@@ -17,6 +17,12 @@
     },
     "api/sync-urgoo.ts": {
       "maxDuration": 60
+    },
+    "api/sync-primecineplex.ts": {
+      "maxDuration": 60
+    },
+    "api/probe-transport.ts": {
+      "maxDuration": 60
     }
   },
   "crons": [

@@ -107,4 +107,12 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 3. Координат таахгүй: лавлахад байгаа Өргөөгийн салбартай л тулгана, бусад нь «Байршил шалгах» + `[Urgoo оношилгоо]`
 - [x] 4. `/admin → Эвент` гурав дахь карт, `vercel.json` гурав дахь cron
 - [x] 5. Тест (cinemaWaves, sync-urgoo), build, deploy
-- [ ] 6. Бодит синкийн оношилгоогоор new.urgoo.mn-ийн бүтэцтэй тулгах; Өргөөгийн салбаруудын баталгаатай координатыг `shared/venues.ts`-д нэмэх
+- [x] 6. new.urgoo.mn нь App Router: `/schedule`, `/cinemas`-ийн `__next_f` flight + текстийн нөөц уншигч; Өргөө 1,5 IMAX Хороолол, Өргөө 7 Парк-Од (түр координат)
+- [ ] 7. Urgoo-ийн бодит синкийг шалгах; салбарын координатыг сайтын өгөгдлөөр нарийвчлах
+
+## Үе шат 11 — Prime Cineplex, тээврийн шалгалт
+- [x] 1. Нийтлэг сайтын синк: `api/_cinemaSite.ts`, `api/_cinemaSync.ts` (Urgoo, Prime хоёулаа)
+- [x] 2. `/api/sync-primecineplex` (source `primecineplex.mn`, id `prime:`, ≤10 GET), `/admin` карт; cron-д хараахан ороогүй
+- [x] 3. `/api/probe-transport`: УБТЗ + АТҮТ, сайт бүрд ≤4 GET, DB бичилтгүй, cron-гүй; `/admin` товч
+- [x] 4. Тест (flight, Urgoo салбар, Prime тусгаарлалт, probe), build, deploy
+- [ ] 5. Prime-ийн бодит бүтэц, салбарын координат; тээврийн оношилгооны дараах алхам; cron-ыг нэгтгэх

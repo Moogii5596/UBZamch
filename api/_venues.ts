@@ -4,7 +4,7 @@
  */
 import { normalizeVenueText } from '../shared/venues.js';
 
-export { UB_CENTER_FALLBACK, VENUES, matchVenue, normalizeVenueText, type Venue } from '../shared/venues.js';
+export { UB_CENTER_FALLBACK, VENUES, distanceMeters, matchVenue, normalizeVenueText, type Venue } from '../shared/venues.js';
 
 // ---------------------------------------------------------------------------
 // Улаанбаатараас гадуурх эвентийг ялгах
