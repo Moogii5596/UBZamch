@@ -20,6 +20,7 @@ import type {
 import { supabase, supabaseConfigError } from '../lib/supabase';
 import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
 import type { UbWeather } from '../../shared/weather';
+import { PEAK_WINDOW_MIN } from '../../shared/venueRadar';
 
 const MIN = 60_000;
 const KEYS = {
@@ -35,8 +36,8 @@ const REPORT_COOLDOWN = 60_000;
 
 /** Хэрэглэгчийн мэдээлэл 3 цагийн дараа хуучирна. */
 const REPORT_TTL = 180 * MIN;
-/** Эвент дууссанаас хойш 30 минут «тарж байна» гэж харагдана. */
-export const EVENT_EXIT_WINDOW = 30 * MIN;
+/** Эвент дууссанаас хойш 10 минут л «Яг одоо тарж байна» гэж харагдаад идэвхтэй жагсаалтаас хасагдана. */
+export const EVENT_EXIT_WINDOW = PEAK_WINDOW_MIN * MIN;
 
 /** Апп нээгдсэн мөч — seed цагууд үүнээс харьцангуй тооцогдоно. */
 const ANCHOR = Date.now();

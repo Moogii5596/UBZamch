@@ -227,6 +227,22 @@ button:disabled {
   border-color: #0b0c0e;
   color: #0b0c0e;
 }
+/* Бөөгнөрөл: ойрхон цэгүүдийн тоо. Дарахад томруулж задална. */
+.ubz-cl {
+  width: 38px;
+  height: 38px;
+  border-width: 2.5px;
+  background: #1a1d24;
+}
+.ubz-cl span {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.ubz-cl::after {
+  inset: -6px;
+}
 /* Бичил шошго: «ОДОО», «14м», «ОРГИЛ», «БУУЖ БН». */
 .ubz-m b {
   position: absolute;

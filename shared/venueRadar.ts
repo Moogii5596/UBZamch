@@ -45,8 +45,11 @@ export interface VenuePin {
   driverConfirmed?: boolean;
 }
 
-/** Тарснаас хойш радар «оргил» хэвээр байх хугацаа. */
-export const PEAK_WINDOW_MIN = 25;
+/**
+ * Тарснаас хойш «Яг одоо тарж байна» хэвээр байх хугацаа. Үүнээс хойш эвент идэвхтэй жагсаалтаас хасагдана
+ * (радар, Хуваарь → Эвент, дээд мөр — бүгд энэ нэг утгыг ашиглана).
+ */
+export const PEAK_WINDOW_MIN = 10;
 /** Тарахаас өмнө радар асах хугацаа. */
 export const SURGE_WINDOW_MIN = 60;
 /** Лавлахад нэрээр таараагүй эвентийг хамгийн ойрын албан ёсны газарт нэгтгэх зай. */
@@ -60,7 +63,7 @@ export function ubDay(ms: number): number {
   return Math.floor((ms + UB_OFFSET_MS) / 86_400_000);
 }
 
-/** -25..0 → peak · 1..60 → surge · бусад (эсвэл эвентгүй) → idle. */
+/** -10..0 → peak · 1..60 → surge · бусад (эсвэл эвентгүй) → idle. */
 export function radarState(minutesToEnd: number | null): RadarState {
   if (minutesToEnd === null) return 'idle';
   if (minutesToEnd <= 0 && minutesToEnd >= -PEAK_WINDOW_MIN) return 'peak';
@@ -101,7 +104,7 @@ const STATE_ORDER: Record<RadarState, number> = { peak: 0, surge: 1, idle: 2 };
  * Албан ёсны газар бүр эвентгүй байсан ч буцна (тайван цэг). Идэвхтэй нь түрүүнд эрэмбэлэгдэнэ.
  */
 export function buildVenuePins(allEvents: RadarEvent[], now: number): VenuePin[] {
-  // Тарж дуусаад 25 минут өнгөрсөн эвент радарт хамаагүй.
+  // Тарж дуусаад 10 минут өнгөрсөн эвент радарт хамаагүй.
   const events = allEvents.filter((e) => e.endsAt >= now - PEAK_WINDOW_MIN * MIN);
 
   const official = new Map(LANDMARKS.map((l) => [l.id, { landmark: l, events: [] as RadarEvent[] }]));

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CalendarOff, Clock, ExternalLink, Map as MapIcon, MapPin, Navigation, Users } from 'lucide-react';
 import type { UBEvent } from '../types';
-import { getEvents, isEventsLive } from '../services/dataService';
+import { EVENT_EXIT_WINDOW, getEvents, isEventsLive } from '../services/dataService';
 import { EmptyState, SkeletonList } from './ui';
 import { eventCountdown, fmtClock, openDirections, useNow } from '../lib/util';
 
@@ -122,7 +122,7 @@ function EventCard({ e, now, showDate, onShowOnMap }: { e: UBEvent; now: number;
 
 export function EventsTab({ onShowOnMap, onLiveChange }: Props) {
   const now = useNow(5000);
-  const [events, setEvents] = useState<UBEvent[] | null>(null);
+  const [loaded, setLoaded] = useState<UBEvent[] | null>(null);
   const [live, setLive] = useState(false);
 
   // 30 секунд тутам дахин ачаалж, тарж дууссан эвентийг жагсаалтаас хасна.
@@ -131,7 +131,7 @@ export function EventsTab({ onShowOnMap, onLiveChange }: Props) {
     let alive = true;
     getEvents().then((list) => {
       if (!alive) return;
-      setEvents(list);
+      setLoaded(list);
       setLive(isEventsLive());
     });
     return () => {
@@ -143,6 +143,8 @@ export function EventsTab({ onShowOnMap, onLiveChange }: Props) {
     onLiveChange?.(live);
   }, [live, onLiveChange]);
 
+  // Тарснаас хойш 10 минут өнгөрсөн эвентийг дараагийн ачааллыг хүлээлгүй шууд хасна.
+  const events = loaded === null ? null : loaded.filter((e) => now - e.endsAt < EVENT_EXIT_WINDOW);
   const today = dayStart(now);
   const DAY = 86_400_000;
   // Өдрийг «тарах цаг»-аар бус эхлэх цагаар нь тодорхойлно; шөнө дундыг давж тарах эвент өнөөдөрт орно.

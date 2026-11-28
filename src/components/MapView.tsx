@@ -7,6 +7,7 @@ import type { VenuePin } from '../../shared/venueRadar';
 import type { SurgeState } from '../../shared/ubTime';
 import type { LiveSignal, ReportSignalType } from '../../shared/liveSignals';
 import { labelPriority, microLabel, pickVisibleLabels, type LabelCandidate, type LabelKind } from '../../shared/pinLabels';
+import { clusterCountText, clusterItems, clusterLabel, type ClusterItem, type ClusterTone, type MapCluster } from '../../shared/mapClusters';
 import { UB_CENTER } from '../lib/util';
 import { PIN_ICON, SIGNAL_COLOR, SIGNAL_ICON, VENUE_ICON, markerSvg, type MarkerIcon } from '../lib/markerSvg';
 import { CanvasHeatLayer, type HeatLayerPoint } from './CanvasHeatLayer';
@@ -194,6 +195,51 @@ const VENUE_Z: Record<VenuePin['state'], number> = { peak: 1400, surge: 1300, id
 const PEAK_RING = { color: SIGNAL_COLOR.peak, weight: 1, opacity: 0.35, fillColor: SIGNAL_COLOR.peak, fillOpacity: 0.07 };
 const LIVE_RING = { color: SIGNAL_COLOR.live, weight: 1, opacity: 0.35, fillColor: SIGNAL_COLOR.live, fillOpacity: 0.07 };
 
+const CLUSTER_COLOR: Record<ClusterTone, string> = SIGNAL_COLOR;
+
+/** Бөөгнөрлийн цэг: тоо + утгат өнгөт цагираг; оргил цэг агуулсан бол «ОРГИЛ» шошго үргэлж харагдана. */
+function clusterIcon(c: MapCluster): L.DivIcon {
+  const label = clusterLabel(c);
+  const text = clusterCountText(c.count);
+  const key = `cluster|${c.tone}|${text}|${label}`;
+  let icon = iconCache.get(key);
+  if (!icon) {
+    icon = L.divIcon({
+      className: '',
+      html: `<div class="ubz-m ubz-cl${c.peak ? ' ubz-m-pulse' : ''}" style="--c:${CLUSTER_COLOR[c.tone]}"><span>${text}</span>${label ? `<b>${label}</b>` : ''}</div>`,
+      iconSize: [38, 38],
+      iconAnchor: [19, 19],
+    });
+    iconCache.set(key, icon);
+  }
+  return icon;
+}
+
+/** Бөөгнөрлийг дарахад гишүүдээ багтаах хэмжээнд томруулна (задарна). */
+function ClusterMarkers({ clusters }: { clusters: MapCluster[] }) {
+  const map = useMap();
+  return (
+    <>
+      {clusters.map((c) => (
+        <Marker
+          key={`cl:${c.id}`}
+          position={[c.lat, c.lng]}
+          icon={clusterIcon(c)}
+          zIndexOffset={c.peak ? 1500 : c.tone === 'idle' ? 0 : 1200}
+          title={`${c.count} цэг`}
+          eventHandlers={{
+            click: () => {
+              const b = L.latLngBounds([c.bounds.south, c.bounds.west], [c.bounds.north, c.bounds.east]);
+              const target = Math.min(map.getBoundsZoom(b.pad(0.3)), 17);
+              map.flyTo(b.getCenter(), Math.max(target, map.getZoom() + 1), { duration: 0.4 });
+            },
+          }}
+        />
+      ))}
+    </>
+  );
+}
+
 const meIcon = L.divIcon({
   className: '',
   html: '<div class="ubz-me"></div>',
@@ -265,21 +311,34 @@ export function MapView({
 }: Props) {
   const [zoom, setZoom] = useState(INITIAL_ZOOM);
 
+  // Бөөгнөрөл: бүх төрлийн цэгийг нэг сан болгож, ойрхон байгааг нь тоотой нэг цэгт нэгтгэнэ (сонгосон цэг тусдаа).
+  const clustered = useMemo(() => {
+    const items: ClusterItem[] = [];
+    for (const p of pins) items.push({ id: `p|${p.id}`, lat: p.lat, lng: p.lng, tone: p.category === 'hot' && p.demand === 'high' ? 'surge' : 'idle', pinned: p.id === selectedId });
+    if (venueMode !== 'hidden') for (const v of venues) items.push({ id: `v|${v.id}`, lat: v.lat, lng: v.lng, tone: v.state, pinned: v.id === selectedVenueId });
+    for (const s of spots) items.push({ id: `s|${s.id}`, lat: s.lat, lng: s.lng, tone: s.state, pinned: s.id === selectedSpotId });
+    for (const g of signals) items.push({ id: `g|${g.id}`, lat: g.lat, lng: g.lng, tone: 'live', pinned: `sig:${g.id}` === selectedSpotId });
+    for (const u of utilities) items.push({ id: `u|${u.id}`, lat: u.lat, lng: u.lng, tone: 'idle', pinned: u.id === selectedUtilityId });
+    for (const k of pickups) items.push({ id: `k|${k.id}`, lat: k.pickup_lat, lng: k.pickup_lng, tone: 'surge', pinned: k.id === selectedPickupId });
+    return clusterItems(items, zoom);
+  }, [pins, venues, venueMode, spots, signals, utilities, pickups, selectedId, selectedVenueId, selectedSpotId, selectedUtilityId, selectedPickupId, zoom]);
+  const single = clustered.singles;
+
   // Бичил шошго: хотын хэмжээнд зөвхөн хамгийн чухал, хоорондоо зайтай цөөн цэгт; гудамжны хэмжээнд давхцахгүй бүгдэд.
   const labeled = useMemo(() => {
     const candidates: LabelCandidate[] = [];
     if (venueMode !== 'hidden') {
       for (const v of venues) {
-        if (v.state === 'idle') continue;
+        if (v.state === 'idle' || !single.has(`v|${v.id}`)) continue;
         candidates.push({ id: v.id, lat: v.lat, lng: v.lng, label: venueLabel(v), priority: labelPriority({ state: v.state, minutes: v.minutesToEnd, crowd: v.crowd, selected: v.id === selectedVenueId }) });
       }
     }
     for (const s of spots) {
-      if (s.state === 'idle') continue;
+      if (s.state === 'idle' || !single.has(`s|${s.id}`)) continue;
       candidates.push({ id: s.id, lat: s.lat, lng: s.lng, label: spotLabel(s), priority: labelPriority({ state: s.state, minutes: s.minutes, crowd: s.crowd, selected: s.id === selectedSpotId }) });
     }
     return pickVisibleLabels(candidates, zoom);
-  }, [venues, venueMode, spots, selectedVenueId, selectedSpotId, zoom]);
+  }, [venues, venueMode, spots, selectedVenueId, selectedSpotId, zoom, single]);
 
   return (
     <MapContainer
@@ -298,7 +357,7 @@ export function MapView({
       <MapBridge onReady={onReady} />
       <ZoomWatcher onZoom={setZoom} />
       {heatPoints.length > 0 && <CanvasHeatLayer points={heatPoints} opacity={0.48} />}
-      {pins.map((pin) => (
+      {pins.filter((pin) => single.has(`p|${pin.id}`)).map((pin) => (
         <Marker
           key={pin.id}
           position={[pin.lat, pin.lng]}
@@ -312,25 +371,25 @@ export function MapView({
         venues.map((v) => (
           <Fragment key={v.id}>
             {v.state === 'peak' && <Circle center={[v.lat, v.lng]} radius={320} interactive={false} pathOptions={PEAK_RING} />}
-            <Marker
+            {single.has(`v|${v.id}`) && <Marker
               position={[v.lat, v.lng]}
               icon={venueIcon(v, venueMode, v.id === selectedVenueId, labeled.has(v.id))}
               zIndexOffset={v.id === selectedVenueId ? 1600 : VENUE_Z[v.state]}
               title={v.name}
               eventHandlers={{ click: () => onSelectVenue(v.id) }}
-            />
+            />}
           </Fragment>
         ))}
       {spots.map((s) => (
         <Fragment key={s.id}>
           {s.state === 'peak' && <Circle center={[s.lat, s.lng]} radius={320} interactive={false} pathOptions={PEAK_RING} />}
-          <Marker
+          {single.has(`s|${s.id}`) && <Marker
             position={[s.lat, s.lng]}
             icon={spotIcon(s, s.id === selectedSpotId, labeled.has(s.id))}
             zIndexOffset={s.id === selectedSpotId ? 1600 : VENUE_Z[s.state] + 50}
             title={s.name}
             eventHandlers={{ click: () => onSelectSpot(s.id) }}
-          />
+          />}
         </Fragment>
       ))}
       {signals.map((s) => {
@@ -338,17 +397,17 @@ export function MapView({
         return (
           <Fragment key={id}>
             {s.type === 'surge' && <Circle center={[s.lat, s.lng]} radius={280} interactive={false} pathOptions={LIVE_RING} />}
-            <Marker
+            {single.has(`g|${s.id}`) && <Marker
               position={[s.lat, s.lng]}
               icon={signalIcon(s, id === selectedSpotId)}
               zIndexOffset={id === selectedSpotId ? 1600 : s.type === 'surge' ? 1450 : 900}
               title={s.title}
               eventHandlers={{ click: () => onSelectSpot(id) }}
-            />
+            />}
           </Fragment>
         );
       })}
-      {utilities.map((u) => (
+      {utilities.filter((u) => single.has(`u|${u.id}`)).map((u) => (
         <Marker
           key={u.id}
           position={[u.lat, u.lng]}
@@ -358,7 +417,7 @@ export function MapView({
           eventHandlers={{ click: () => onSelectUtility(u.id) }}
         />
       ))}
-      {pickups.map((p) => (
+      {pickups.filter((p) => single.has(`k|${p.id}`)).map((p) => (
         <Marker
           key={p.id}
           position={[p.pickup_lat, p.pickup_lng]}
@@ -367,6 +426,7 @@ export function MapView({
           eventHandlers={{ click: () => onSelectPickup(p.id) }}
         />
       ))}
+      <ClusterMarkers clusters={clustered.clusters} />
       {userPos && <Marker position={userPos} icon={meIcon} interactive={false} zIndexOffset={2000} />}
     </MapContainer>
   );
