@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { getOrCreateDeviceHash, isAutomatedBrowser } from '../lib/deviceId';
+import { getUsageStats, useUsageStats } from '../lib/usageStats';
 import { classifyUbZone } from '../../shared/ubZones';
 import { HEARTBEAT_DEBOUNCE_MS, HEARTBEAT_INTERVAL_MS, buildHeartbeat, shouldPingOnResume, shouldSendHeartbeat } from '../../shared/presence';
 
@@ -47,6 +48,7 @@ export function usePresenceHeartbeat({ tab, profile, gps }: Args): void {
           isPwa: isStandalone(),
           userAgent: navigator.userAgent,
           viewportWidth: window.innerWidth,
+          shareZone: getUsageStats(),
         });
         void Promise.resolve(client.rpc('ubzamch_heartbeat', payload)).catch(() => {});
       } catch {
@@ -77,7 +79,9 @@ export function usePresenceHeartbeat({ tab, profile, gps }: Args): void {
   // Таб, нэвтрэлт, бүс өөрчлөгдөхөд — хурдан сэлгэлтийг нэгтгэхийн тулд ~2 с хүлээнэ.
   const profileId = profile?.id ?? null;
   // Бүс солигдоход (эсвэл GPS асах / унтрахад) л дахин илгээнэ — координат бүрийн өөрчлөлтөд биш.
-  const zoneId = gps ? (classifyUbZone(gps[0], gps[1])?.id ?? 'outside') : null;
+  const shareZone = useUsageStats();
+  // Тохиргоо унтраалттай бол бүс солигдох нь дахин илгээлт өдөөхгүй; унтраах / асаах нь нэг удаа илгээнэ.
+  const zoneId = gps && shareZone ? (classifyUbZone(gps[0], gps[1])?.id ?? 'outside') : shareZone ? null : 'off';
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {

@@ -377,7 +377,7 @@ export function describeEvent(e: Pick<FeedEvent, 'event_name' | 'target_id' | 'd
     case 'report_submit':
       return t ? `Мэдээлэл илгээсэн (${t})` : 'Мэдээлэл илгээсэн';
     case 'verify_click':
-      return t ? `${t} — Үнэн байна дарсан` : 'Үнэн байна дарсан';
+      return t ? `${t} — «Хүн байна уу?» хариулсан` : '«Хүн байна уу?» хариулсан';
     case 'shift_action':
       return (t && SHIFT_LABEL[t]) ?? 'Ээлжийн үйлдэл';
     default:

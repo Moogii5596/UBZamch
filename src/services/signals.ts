@@ -9,7 +9,6 @@ import {
   SIGNAL_META,
   SUBMIT_LIMIT,
   activeSignals,
-  confirmationCounts,
   extendedExpiry,
   rowToSignal,
   type LiveSignal,
@@ -115,30 +114,6 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<RpcResult
 }
 
 const localId = () => `local-${randomHex(8)}`;
-
-/** «Үнэн байна» — одоо байгаа цэг (venue / буудал / бүс). Сүүлийн 30 минутын нийт тоог буцаана. */
-export async function confirmTarget(target: { id: string; name: string; lat: number; lng: number }): Promise<{ count: number; added: boolean }> {
-  if (supabase && signalsLive) {
-    const r = await rpc('ubzamch_confirm_target', {
-      p_target_id: target.id,
-      p_title: target.name.slice(0, 120),
-      p_lat: target.lat,
-      p_lng: target.lng,
-      p_device_hash: getOrCreateDeviceHash(),
-    });
-    rememberVote(target.id);
-    return { count: r.count ?? 1, added: !r.already };
-  }
-  const now = Date.now();
-  const all = localSignals(now);
-  const added = !hasVoted(target.id, now);
-  if (added) {
-    all.push({ id: localId(), type: 'venue_confirm', targetId: target.id, title: target.name, note: null, lat: target.lat, lng: target.lng, confirmations: 1, createdAt: now, expiresAt: now + CONFIRM_WINDOW_MIN * MIN });
-    write(KEYS.local, all);
-    rememberVote(target.id);
-  }
-  return { count: confirmationCounts(all, now).get(target.id) ?? 0, added };
-}
 
 /** Шинэ амьд цэг. 30 минутад 3-аас илүү бол алдаа шидэнэ. */
 export async function submitSignal(type: ReportSignalType, note: string, lat: number, lng: number): Promise<LiveSignal> {

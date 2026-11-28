@@ -1,27 +1,29 @@
-import { Check, Navigation } from './Icons';
+import { Navigation } from './Icons';
+import { DriversHeading } from './DriversHeading';
 import { VENUE_CATEGORY_LABEL } from '../../shared/venues';
 import { radarStatusText, ubClock, ubDayLabel, type VenuePin } from '../../shared/venueRadar';
 import { distanceText } from '../lib/util';
-import { MetricRow, SheetClose, SheetGrabber, TONE_DOT, TONE_TEXT, sheetChip, sheetCls, sheetCta, sheetSecondary } from './ui';
+import { MetricRow, SheetClose, SheetGrabber, TONE_DOT, TONE_TEXT, sheetChip, sheetCls, sheetCta } from './ui';
 
 interface Props {
   venue: VenuePin;
   now: number;
   gps: [number, number] | null;
-  /** Энэ төхөөрөмж сүүлийн 30 минутад баталсан эсэх. */
-  voted: boolean;
-  onConfirm: () => void;
+  /** Тийшээ явж буй жолоочийн тоо (Үе шат 3); эрэлтийн цэг биш бол null — мөр харагдахгүй. */
+  heading?: number | null;
+  /** Сүүлийн татах алдсан — тоо хуучин байж болно. */
+  headingStale?: boolean;
+  /** «3 жолооч баталсан» / «Хүн байхгүй гэж 2 жолооч мэдээлсэн» (Үе шат 4, сүүлийн 30 мин). */
+  confirmation?: string | null;
   onClose: () => void;
   /** «Чиглэх»: Google Maps нээнэ (App бүртгэлтэй нь хамт дамжуулна). */
   onNavigate: () => void;
 }
 
 /** Газрын цэгийн карт — зөвхөн таксины эрэлтэд хамаатай зүйлс: хэзээ тарах, хэдэн хүн, яаж очих. */
-export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose, onNavigate }: Props) {
+export function VenueSheet({ venue, now, gps, heading = null, headingStale = false, confirmation = null, onClose, onNavigate }: Props) {
   const schedule = venue.events.slice(0, 6);
   const more = venue.events.length - schedule.length;
-  // Сүүлийн 30 минутын нийт жолооч нарын баталгаажуулалт (Supabase-ийн хамтын тоолуур).
-  const count = venue.confirmCount ?? 0;
   const status = venue.state === 'peak' ? 'ОДОО' : venue.state === 'surge' ? `${venue.minutesToEnd} мин` : 'Тайван';
 
   return (
@@ -46,6 +48,7 @@ export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose, onNavig
           { label: 'Хүмүүс', value: venue.crowd ? `~${venue.crowd.toLocaleString('en-US')}` : '—' },
         ]}
       />
+      {heading !== null && <DriversHeading n={heading} stale={headingStale} confirmation={confirmation} />}
 
       <p role="status" className={`mt-4 flex items-start gap-2.5 text-[15px] font-semibold leading-snug tabular-nums ${TONE_TEXT[venue.state]}`}>
         <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${TONE_DOT[venue.state]}`} aria-hidden />
@@ -69,12 +72,7 @@ export function VenueSheet({ venue, now, gps, voted, onConfirm, onClose, onNavig
         </div>
       )}
 
-      <div className="mt-5 grid grid-cols-[auto_1fr] gap-2.5">
-        <button type="button" onClick={onConfirm} disabled={voted} className={sheetSecondary}>
-          <Check size={18} strokeWidth={2} aria-hidden />
-          {voted ? 'Баталсан' : 'Үнэн байна'}
-          {count > 0 ? ` (${count})` : ''}
-        </button>
+      <div className="mt-5">
         <button type="button" onClick={onNavigate} aria-label="Google Maps-аар чиглэх" className={sheetCta}>
           <Navigation size={18} strokeWidth={2} aria-hidden />
           Чиглэх

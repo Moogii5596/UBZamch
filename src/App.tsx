@@ -3,7 +3,6 @@ import type L from 'leaflet';
 import { CloudSnow, Crosshair, Layers, Plane, Plus, Snowflake } from './components/Icons';
 import type { FilterKey, Pin, TabKey, UBEvent } from './types';
 import {
-  confirmPin,
   getEvents,
   getTransportSchedules,
   getWeather,
@@ -15,6 +14,17 @@ import {
 import { FILTERS, UB_CENTER, demandInsight, getPosition, openDirections, useNow } from './lib/util';
 import { BrandMark, Wordmark } from './components/Brand';
 import { DriverDock } from './components/DriverDock';
+import { TopPicksCard } from './components/TopPicksCard';
+import { fetchIntentCounts, getMyIntent, recordIntent } from './services/intents';
+import { headingFor, intentTargetFor } from '../shared/driverIntents';
+import { CrowdPrompt, type CrowdPromptData } from './components/CrowdPrompt';
+import { Welcome } from './components/Welcome';
+import { detectPlatform, shouldShowWelcome } from '../shared/welcome';
+import { TERMS_ACCEPTED_KEY, TERMS_VERSION, parseAcceptedTerms } from '../shared/terms';
+import { isAutomatedBrowser } from './lib/deviceId';
+import { addSample, type GpsSample } from '../shared/stationary';
+import { answeredAt, fetchReportSummary, markPrompted, promptedKeys, submitReport } from './services/crowdReports';
+import { EMPTY_SUMMARY, confirmationText, confirmedYesCounts, delayFlightFor, noReportsFor, promptKey, shouldPromptNow, type CrowdAnswer, type ReportKind, type ReportSummary } from '../shared/crowdReports';
 import { SheetClose, SheetGrabber, sheetCls } from './components/ui';
 import { HUB_ICON, UTILITY_ICON, ZONE_ICON } from './lib/markerSvg';
 import { BottomNav } from './components/BottomNav';
@@ -30,12 +40,12 @@ import { useSocial } from './lib/social-context';
 import { VenueSheet } from './components/VenueSheet';
 import { buildVenuePins } from '../shared/venueRadar';
 import { buildZonePins, reconcileWithVenues, zonePinsForFilter } from '../shared/demandZones';
-import { buildHubPins, hubById, type TransportSchedule } from '../shared/transportHubs';
+import { buildHubPins, hubById, upcomingFlights, FLIGHT_EXIT_TO_MIN, type TransportSchedule } from '../shared/transportHubs';
+import { pickTop, PICK_WEIGHTS, type PickCandidate, type TopPick } from '../shared/topPicks';
 import { fmtTemp, isSevereCold, isSevereWeather, type UbWeather } from '../shared/weather';
 import { SpotSheet, hubSpot, signalSpot, zoneSpot } from './components/SpotSheet';
-import { confirmationCounts, elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
-import { pickTopBanner, type BannerCandidate } from '../shared/topBanner';
-import { confirmTarget, getSignals, hasVoted, submitSignal, upvoteSignal } from './services/signals';
+import { elevateByConfirmations, mapSignals, type LiveSignal, type ReportSignalType } from '../shared/liveSignals';
+import { getSignals, submitSignal, upvoteSignal } from './services/signals';
 import { SPOT_CATEGORIES, driverSpotsForFilter, spotLogo, spotStatus, type DriverSpot, type SpotCategory, type SpotSubFilter } from '../shared/driverSpots';
 import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
 import { UtilitySheet } from './components/UtilitySheet';
@@ -109,6 +119,26 @@ export default function App() {
   const [live, setLive] = useState(false);
 
   // Хаалттай туршилт: анхны удаа ил тод зөвшөөрөл асууна; зөвшөөрсөн бол л үйлдлийн бүртгэл ажиллана.
+  // Анхны нээлтийн дэлгэц + үйлчилгээний нөхцөл: одоогийн хувилбарыг зөвшөөрөөгүй бол (анх удаа, эсвэл хувилбар
+  // солигдсон) харуулна. Зөвшөөрсөн хувилбар зөвхөн энэ төхөөрөмжид хадгалагдана.
+  const [acceptedTerms] = useState(() => {
+    try {
+      return parseAcceptedTerms(localStorage.getItem(TERMS_ACCEPTED_KEY));
+    } catch {
+      return null;
+    }
+  });
+  const [showWelcome, setShowWelcome] = useState(() =>
+    shouldShowWelcome({ acceptedTermsVersion: acceptedTerms, currentTermsVersion: TERMS_VERSION, pathname: window.location.pathname, automated: isAutomatedBrowser() }),
+  );
+  const closeWelcome = () => {
+    try {
+      localStorage.setItem(TERMS_ACCEPTED_KEY, TERMS_VERSION);
+    } catch {
+      /* хадгалах боломжгүй — дараагийн нээлтэд дахин асууна */
+    }
+    setShowWelcome(false);
+  };
   const [askConsent, setAskConsent] = useState(() => SHOW_BETA_CONSENT && shouldAskConsent(getConsent(), window.location.pathname));
   useEffect(() => {
     startTelemetry();
@@ -130,6 +160,27 @@ export default function App() {
     setSignals(nextSignals);
     setLive(isLive());
   }, []);
+
+  // «Хэдэн жолооч явж байна»: зөвхөн нийлбэр тоо. Алдвал сүүлийн тоо хэвээр, `intentsStale` = true (жижиг тэмдэг).
+  const [intentCounts, setIntentCounts] = useState<Map<string, number>>(() => new Map());
+  const [intentsStale, setIntentsStale] = useState(false);
+  // «Хүн байна уу?» нийлбэр (Үе шат 4) — ижил хэмнэлээр татна; алдвал сүүлийнх хэвээр.
+  const [reportSummary, setReportSummary] = useState<ReportSummary>(EMPTY_SUMMARY);
+  const loadIntents = useCallback(async () => {
+    const [next, summary] = await Promise.all([fetchIntentCounts(), fetchReportSummary()]);
+    if (next) setIntentCounts(next);
+    if (summary) setReportSummary(summary);
+    // Зөвхөн «явж буй жолооч»-ийн тоо хуучирсан эсэх; баталгааны нийлбэр алдвал сүүлийнх нь чимээгүй хэвээр.
+    setIntentsStale(next === null);
+  }, []);
+  useEffect(() => {
+    if (tab !== 'map') return;
+    loadIntents();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') loadIntents();
+    }, 60_000);
+    return () => window.clearInterval(id);
+  }, [tab, loadIntents]);
 
   useEffect(() => {
     reload();
@@ -163,10 +214,21 @@ export default function App() {
 
   // Амьд GPS: зөвхөн зөвшөөрөл аль хэдийн өгөгдсөн үед (эсвэл «Миний байршил» дарсны дараа) дагана — өөрөө асуухгүй.
   const watchRef = useRef<number | null>(null);
+  const gpsSamples = useRef<GpsSample[]>([]);
   const startWatch = useCallback(() => {
     if (watchRef.current !== null || !('geolocation' in navigator)) return;
     watchRef.current = navigator.geolocation.watchPosition(
-      (pos) => setUserPos([pos.coords.latitude, pos.coords.longitude]),
+      (pos) => {
+        // Зогссон эсэхийг тодорхойлох сүүлийн 60 секундийн дээж — зөвхөн энэ төхөөрөмжийн санах ойд.
+        gpsSamples.current = addSample(gpsSamples.current, {
+          t: pos.timestamp,
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          speed: typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) ? pos.coords.speed : null,
+          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : null,
+        });
+        setUserPos([pos.coords.latitude, pos.coords.longitude]);
+      },
       () => {},
       { enableHighAccuracy: true, maximumAge: 30_000, timeout: 20_000 },
     );
@@ -220,8 +282,9 @@ export default function App() {
   const selectedPickup = pickups.find((p) => p.id === selectedPickupId) ?? null;
 
   // Газарт суурилсан радар: эвентүүдийг газраар нь бүлэглэж, тарах цагаас төлвийг тооцно.
-  // Сүүлийн 30 минутын нийт жолооч нарын «Үнэн байна» — ≥ 2 бол тайван цэг ногоон радар болно.
-  const confirmCounts = useMemo(() => confirmationCounts(signals, now), [signals, now]);
+  // «Жолооч нар баталлаа»: сүүлийн 30 минутын «Хүн байна уу?» → «Байна» (≥ 2, «Байхгүй» олонх биш) бол тайван цэг
+  // ногоон радар болно. Хуучин «Үнэн байна» товчийг сольсон (Үе шат 4) — нэг л баталгаажуулалтын систем.
+  const confirmCounts = useMemo(() => confirmedYesCounts(reportSummary), [reportSummary]);
   const liveSignals = useMemo(() => mapSignals(signals, now), [signals, now]);
   const shownSignals = useMemo(
     () =>
@@ -308,28 +371,109 @@ export default function App() {
     return signal ? signalSpot(signal, now) : null;
   }, [selectedSpotId, hubPins, zonePins, liveSignals, now]);
 
-  // «Ойрхон тарах гэж байна»: ногоон / 35 минутын доторх улбар шар давалгаануудаас GPS-д хамгийн тохирохыг сонгоно.
-  const banner = useMemo(() => {
-    const candidates: BannerCandidate[] = [];
+
+  // «Одоо очих шилдэг 3»: эвент тарах, нислэгийн зорчигч гарах, буудал, эрэлтийн бүс (шөнийн амьдрал орно), амьд дохио.
+  const topPicks = useMemo<TopPick[]>(() => {
+    const list: PickCandidate[] = [];
     for (const v of venuePins) {
-      if (v.state === 'idle') continue;
-      candidates.push({ id: v.id, kind: 'venue', name: v.shortName, lat: v.lat, lng: v.lng, state: v.state, minutes: v.minutesToEnd, crowd: v.crowd, peakLabel: v.driverConfirmed ? 'Жолооч нар баталлаа' : 'Яг тарж байна' });
+      if (v.state === 'idle' || (v.minutesToEnd === null && !v.driverConfirmed)) continue;
+      list.push({ id: v.id, kind: 'venue', name: v.shortName, lat: v.lat, lng: v.lng, crowd: v.crowd, minutesToExit: v.state === 'peak' ? 0 : (v.minutesToEnd ?? 0), confirmed: v.driverConfirmed });
+    }
+    // Нислэг тус бүр: зорчигч гарах цонх (буултаас +30…+45 мин) хүртэлх минут; гарч байх үед ≤ 0.
+    if (airport) {
+      for (const f of upcomingFlights(schedules, now, PICK_WEIGHTS.maxLeadMin + FLIGHT_EXIT_TO_MIN)) {
+        const s = f.schedule;
+        list.push({
+          id: `flight:${s.id}@${f.scheduledAt}`,
+          kind: 'flight',
+          name: s.flightNo ? `${s.origin ?? s.label} · ${s.flightNo}` : s.label,
+          lat: airport.lat,
+          lng: airport.lng,
+          crowd: s.crowd,
+          minutesToExit: (f.exitFrom - now) / 60_000,
+          flightNo: s.flightNo ?? null,
+        });
+      }
     }
     for (const h of hubPins) {
-      if (h.state === 'idle') continue;
-      const flight = h.active?.schedule.transportType === 'flight';
-      candidates.push({ id: h.id, kind: 'hub', name: h.hub.shortName, lat: h.hub.lat, lng: h.hub.lng, state: h.state, minutes: h.active?.status.minutesToPeak ?? null, crowd: h.crowd, peakLabel: h.driverConfirmed ? 'Жолооч нар баталлаа' : flight ? 'Зорчигчид гарч байна' : 'Зорчигчид бууж байна' });
+      if (h.hub.id === 'airport' || h.state === 'idle' || !h.active) continue;
+      list.push({ id: h.id, kind: 'hub', name: h.hub.shortName, lat: h.hub.lat, lng: h.hub.lng, crowd: h.crowd, minutesToExit: h.state === 'peak' ? 0 : h.active.status.minutesToPeak, confirmed: h.driverConfirmed });
     }
     for (const z of zonePins) {
       if (z.state === 'idle') continue;
-      candidates.push({ id: z.id, kind: 'zone', name: z.zone.shortName, lat: z.lat, lng: z.lng, state: z.state, minutes: z.minutesToStart, crowd: z.zone.crowd, peakLabel: z.driverConfirmed ? 'Жолооч нар баталлаа' : z.zone.kind === 'transit' ? 'Эрэлт өндөр' : 'Оргил цаг' });
+      list.push({ id: z.id, kind: 'zone', name: z.zone.shortName, lat: z.lat, lng: z.lng, crowd: z.zone.crowd, minutesToExit: z.state === 'peak' ? 0 : (z.minutesToStart ?? PICK_WEIGHTS.maxLeadMin), confirmed: z.driverConfirmed });
     }
-    for (const s of liveSignals) {
-      if (s.type !== 'surge') continue;
-      candidates.push({ id: `sig:${s.id}`, kind: 'signal', name: s.note ?? 'Жолоочийн дохио', lat: s.lat, lng: s.lng, state: 'peak', minutes: null, crowd: null, peakLabel: 'Хүн бужигнаж байна', boost: Math.min(30, 15 + 5 * (s.confirmations - 1)) });
+    for (const sg of liveSignals) {
+      if (sg.type !== 'surge') continue;
+      list.push({ id: `sig:${sg.id}`, kind: 'signal', name: sg.note ?? 'Жолоочийн дохио', lat: sg.lat, lng: sg.lng, crowd: null, minutesToExit: 0 });
     }
-    return pickTopBanner(candidates, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
-  }, [venuePins, hubPins, zonePins, liveSignals, userPos]);
+    const withDrivers = list.map((c) => ({ ...c, driversHeading: headingFor(intentCounts, c.id), noReports: noReportsFor(reportSummary, intentTargetFor(c.id)) }));
+    return pickTop(withDrivers, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
+  }, [venuePins, hubPins, zonePins, liveSignals, schedules, airport, now, userPos, intentCounts, reportSummary]);
+
+  // «Хүн байна уу?»: идэвхтэй санаатай жолооч цэгээсээ ~300 м-т ойртоход нэг удаа асууна (Үе шат 4).
+  const [crowdPrompt, setCrowdPrompt] = useState<CrowdPromptData | null>(null);
+  useEffect(() => {
+    if (tab !== 'map' || crowdPrompt || !userPos) return;
+    const intent = getMyIntent(now);
+    if (!intent || intent.lat === undefined || intent.lng === undefined) return;
+    const check = { intent: { targetId: intent.targetId, expiresAt: intent.expiresAt, lat: intent.lat, lng: intent.lng }, pos: { lat: userPos[0], lng: userPos[1] }, now, answeredAt: answeredAt(now), promptedKeys: promptedKeys(now) };
+    // Жолоодлогын аюулгүй байдал: зөвхөн зогссон үед (хурд < 8 км/ц 10 сек, эсвэл 15 сек шилжилтгүй). 300 м дотор
+    // хөдөлж байвал асуухгүй — санаа хүчинтэй хугацаанд зогсохыг нь хүлээнэ (дараагийн GPS / цагийн шалгалтаар).
+    if (!shouldPromptNow({ ...check, now: Date.now() }, gpsSamples.current)) return;
+    const key = promptKey(check.intent);
+    markPrompted(key, intent.expiresAt);
+    const nearFlights = intent.targetId === 'hub:airport'
+      ? upcomingFlights(schedules, now - 15 * 60_000, 105).map((f) => ({ flightNo: f.schedule.flightNo, scheduledAt: f.scheduledAt }))
+      : [];
+    setCrowdPrompt({
+      key,
+      targetId: intent.targetId,
+      name: intent.name ?? pinMeta(intent.targetId)?.name ?? 'Энэ газар',
+      delayFlightNo: intent.targetId === 'hub:airport' ? delayFlightFor(nearFlights, now, intent.flightNo ?? null) : null,
+    });
+    // pinMeta / schedules өөрчлөгдөхөд дахин шалгах шаардлагагүй — байршил ба цаг л шийднэ.
+  }, [userPos, now, tab, crowdPrompt]);
+
+  const dismissCrowdPrompt = useCallback(() => setCrowdPrompt(null), []);
+
+  /** Хариултын үеийн таамаг — админы «таамаг ↔ баталгаа» харьцуулалтад. */
+  function predictionFor(targetId: string): { crowd: number | null; state: 'peak' | 'surge' | 'idle' | null } {
+    const v = venuePins.find((x) => x.id === targetId);
+    if (v) return { crowd: v.crowd, state: v.state };
+    const h = hubPins.find((x) => x.id === targetId);
+    if (h) return { crowd: h.crowd, state: h.state };
+    const z = zonePins.find((x) => x.id === targetId);
+    if (z) return { crowd: z.zone.crowd, state: z.state };
+    return { crowd: null, state: targetId.startsWith('sig:') ? 'peak' : null };
+  }
+
+  function answerCrowd(answer: CrowdAnswer) {
+    const p = crowdPrompt;
+    if (!p) return;
+    setCrowdPrompt(null);
+    const kind: ReportKind = p.targetId.startsWith('hub:') ? 'hub' : p.targetId.startsWith('zone:') ? 'zone' : p.targetId.startsWith('sig:') ? 'signal' : 'venue';
+    const pred = predictionFor(p.targetId);
+    // Шууд тоонд нэмж харуулна; сервер (эсвэл дахин илгээлт) дараагийн татахад баталгаажуулна.
+    setReportSummary((s) => {
+      const next: ReportSummary = { targets: new Map(s.targets), delays: new Map(s.delays) };
+      if (answer === 'delayed' && p.delayFlightNo) {
+        const d = next.delays.get(p.delayFlightNo) ?? { n: 0, lastAt: 0 };
+        next.delays.set(p.delayFlightNo, { n: d.n + 1, lastAt: Date.now() });
+      } else if (answer !== 'delayed') {
+        const t = next.targets.get(p.targetId) ?? { yes: 0, no: 0, lastAt: 0 };
+        next.targets.set(p.targetId, { yes: t.yes + (answer === 'yes' ? 1 : 0), no: t.no + (answer === 'no' ? 1 : 0), lastAt: Date.now() });
+      }
+      return next;
+    });
+    setToast('Баярлалаа!');
+    track('verify_click', p.name, answer);
+    // Амьд дохио: «Байна» нь хуучин «Үнэн байна»-ны адил +1 ба +10 мин нас өгнө (үүссэнээс 60 мин хүртэл).
+    if (answer === 'yes' && p.targetId.startsWith('sig:')) void upvoteSignal(p.targetId.slice(4)).then(() => reload()).catch(() => {});
+    void submitReport({ targetId: p.targetId, name: p.name, kind, answer, flightNo: answer === 'delayed' ? p.delayFlightNo : null, predictedCrowd: pred.crowd, predictedState: pred.state }).then((o) => {
+      if (o !== 'failed') void loadIntents();
+    });
+  }
 
   const heatAllowed = HEAT_FILTERS.includes(filter);
   // Загвар минутын нарийвчлалтай тул 10 секунд тутам дахин тооцохгүй.
@@ -368,8 +512,26 @@ export default function App() {
     track(event, m?.name ?? null, m?.category ?? null);
   }
   /** «Очих» / «Чиглэх»: Google Maps нээж, аль цэг рүү очсоныг бүртгэнэ. */
-  function navigateTo(id: string, lat: number, lng: number) {
+  function navigateTo(id: string, lat: number, lng: number, flightNo: string | null = null) {
     openDirections(lat, lng, pinMeta(id) ?? undefined);
+    // Эрэлтийн цэг рүү «Очих» → санаа бүртгэнэ (өмнөхийг солино). Тоог шууд шинэчилж, дараа нь серверээс татна.
+    const target = intentTargetFor(id);
+    if (!target) return;
+    const prev = getMyIntent()?.targetId ?? null;
+    if (prev !== target) {
+      setIntentCounts((m) => {
+        const next = new Map(m);
+        if (prev) next.set(prev, Math.max(0, (next.get(prev) ?? 0) - 1));
+        next.set(target, (next.get(target) ?? 0) + 1);
+        return next;
+      });
+    }
+    // Хязгаарт хүрвэл (нэг цагт 10 солилт) сервер өмнөхийг хэвээр үлдээнэ — бодит тоог дахин татаад
+    // түр нэмсэн тоог буцаана; анхааруулга харуулахгүй.
+    const name = pinMeta(target)?.name ?? pinMeta(id)?.name ?? (target === 'hub:airport' ? 'Нисэх буудал' : 'Цэг');
+    // Нислэгийг дарсан бол нисэх буудлын (засварласан) байршил руу — ойртолтын асуулт тэр цэгээр шалгагдана.
+    const at = target === 'hub:airport' && airport ? { lat: airport.lat, lng: airport.lng } : { lat, lng };
+    void recordIntent(target, { ...at, name, flightNo }).then((outcome) => (outcome === 'failed' ? setIntentsStale(true) : loadIntents()));
   }
 
   const utilityMarkers = useMemo<UtilityMarker[]>(
@@ -427,30 +589,6 @@ export default function App() {
     }
   }
 
-  function openBanner() {
-    if (!banner) return;
-    const c = banner.candidate;
-    trackPin('pin_open', c.id);
-    setFilter('all');
-    setSelectedId(null);
-    setSelectedPickupId(null);
-    setSelectedVenueId(c.kind === 'venue' ? c.id : null);
-    setSelectedSpotId(c.kind === 'venue' ? null : c.id);
-    setSelectedUtilityId(null);
-    focusOn(c.lat, c.lng, 15);
-  }
-
-  /** «Үнэн байна» — venue / буудал / бүс (нийтийн 30 минутын тоолуур) эсвэл амьд дохио (`sig:`). */
-  async function handleShared(target: { id: string; name: string; lat: number; lng: number }) {
-    trackPin('verify_click', target.id);
-    try {
-      const res = target.id.startsWith('sig:') ? await upvoteSignal(target.id.slice(4)) : await confirmTarget(target);
-      await reload();
-      if (res.added) setToast('Баярлалаа! Баталгаажууллаа.');
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : 'Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
-    }
-  }
   const severeWeather = isSevereWeather(weather);
   const heatCaption = heatOn && heatAllowed ? `Нягтаршил: ${heat.periodLabel}` : null;
 
@@ -463,6 +601,15 @@ export default function App() {
     setSelectedSpotId(id);
     const s = spots.find((x) => x.id === id) ?? liveSignals.find((x) => `sig:${x.id}` === id);
     if (s) focusOn(s.lat, s.lng);
+  }
+
+  /** Шилдэг 3-ын мөр: тухайн цэгийн дэлгэрэнгүйг нээнэ (нислэг → нисэх буудал). */
+  function openTopPick(p: TopPick) {
+    const c = p.candidate;
+    setFilter('all');
+    if (c.kind === 'venue') selectVenue(c.id);
+    else selectSpot(c.kind === 'flight' ? 'hub:airport' : c.id);
+    focusOn(c.lat, c.lng, 15);
   }
 
   function selectVenue(id: string) {
@@ -497,17 +644,6 @@ export default function App() {
     setSelectedId(id);
     const pin = pins.find((p) => p.id === id);
     if (pin) focusOn(pin.lat, pin.lng);
-  }
-
-  async function handleConfirm(id: string) {
-    trackPin('verify_click', id);
-    try {
-      const res = await confirmPin(id);
-      await reload();
-      if (res.added) setToast('Баярлалаа! Баталгаажууллаа.');
-    } catch {
-      setToast('Баталгаажуулж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
-    }
   }
 
   async function locateMe() {
@@ -757,8 +893,9 @@ export default function App() {
                   key={selectedSpot.id}
                   spot={selectedSpot}
                   gps={userPos}
-                  voted={hasVoted(selectedSpot.id.startsWith('sig:') ? selectedSpot.id.slice(4) : selectedSpot.id, now)}
-                  onConfirm={() => handleShared(selectedSpot)}
+                  heading={intentTargetFor(selectedSpot.id) ? headingFor(intentCounts, selectedSpot.id) : null}
+                  confirmation={confirmationText(reportSummary.targets.get(intentTargetFor(selectedSpot.id) ?? ''))}
+                  headingStale={intentsStale}
                   onNavigate={() => navigateTo(selectedSpot.id, selectedSpot.lat, selectedSpot.lng)}
                   onClose={() => setSelectedSpotId(null)}
                 />
@@ -770,8 +907,9 @@ export default function App() {
                   venue={selectedVenue}
                   now={now}
                   gps={userPos}
-                  voted={hasVoted(selectedVenue.id, now)}
-                  onConfirm={() => handleShared(selectedVenue)}
+                  heading={headingFor(intentCounts, selectedVenue.id)}
+                  confirmation={confirmationText(reportSummary.targets.get(selectedVenue.id))}
+                  headingStale={intentsStale}
                   onNavigate={() => navigateTo(selectedVenue.id, selectedVenue.lat, selectedVenue.lng)}
                   onClose={() => setSelectedVenueId(null)}
                 />
@@ -794,7 +932,6 @@ export default function App() {
                   now={now}
                   gps={userPos}
                   onClose={() => setSelectedId(null)}
-                  onConfirm={handleConfirm}
                   onNavigate={() => navigateTo(selected.id, selected.lat, selected.lng)}
                 />
               </div>
@@ -840,12 +977,20 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+                {filter !== 'utility' && (
+                  <TopPicksCard
+                    picks={topPicks}
+                    hasGps={userPos !== null}
+                    onOpen={openTopPick}
+                    onGo={(p) => navigateTo(p.candidate.id, p.candidate.lat, p.candidate.lng, p.candidate.flightNo ?? null)}
+                  />
+                )}
                 <DriverDock
-                  pick={filter === 'utility' ? null : banner}
+                  pick={filter === 'utility' ? null : (topPicks[0] ?? null)}
                   calmTitle={filter === 'utility' ? '24ц үйлчилгээний цэгүүд' : insight.title}
                   heatCaption={heatCaption}
-                  onOpen={openBanner}
-                  onGo={() => banner && navigateTo(banner.candidate.id, banner.candidate.lat, banner.candidate.lng)}
+                  onOpen={() => topPicks[0] && openTopPick(topPicks[0])}
+                  onGo={() => topPicks[0] && navigateTo(topPicks[0].candidate.id, topPicks[0].candidate.lat, topPicks[0].candidate.lng, topPicks[0].candidate.flightNo ?? null)}
                   onCalm={() => setToast(filter === 'utility' ? 'Дугуй засвар, хоол / кофе — 24 цаг ажилладаг цэгүүд. Шинэ цэгийг + товчоор нэмнэ.' : `${insight.title}\n${insight.text}`)}
                 />
               </div>
@@ -859,6 +1004,15 @@ export default function App() {
             {tab === 'chat' && <ChatTab onGoTab={setTab} />}
             {tab === 'schedule' && <ScheduleTab onShowOnMap={showEventOnMap} />}
             {tab === 'shift' && <ShiftTab />}
+          </div>
+        )}
+
+        {/* «Хүн байна уу?» — нээлттэй картын (z-20) дээр, шүүлтүүрийн мөрийн яг доор; газрын зургийг хаахгүй. */}
+        {tab === 'map' && crowdPrompt && (
+          <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-30">
+            <div className="mt-[104px]">
+              <CrowdPrompt prompt={crowdPrompt} onAnswer={answerCrowd} onDismiss={dismissCrowdPrompt} />
+            </div>
           </div>
         )}
 
@@ -890,6 +1044,14 @@ export default function App() {
           }}
           onClose={() => setReportOpen(false)}
           onSubmit={handleReport}
+        />
+      )}
+      {showWelcome && !askConsent && (
+        <Welcome
+          platform={detectPlatform(navigator.userAgent, navigator.platform ?? '', navigator.maxTouchPoints ?? 0)}
+          installed={window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true}
+          termsUpdated={acceptedTerms !== null}
+          onStart={closeWelcome}
         />
       )}
       {askConsent && (

@@ -1,10 +1,10 @@
 import { Navigation } from './Icons';
-import { dockParts, type BannerPick } from '../../shared/topBanner';
+import { dockParts, type TopPick } from '../../shared/topPicks';
 import { TONE_DOT, TONE_TEXT, type Tone } from './ui';
 
 interface Props {
-  /** GPS-д хамгийн тохирох идэвхтэй давалгаа; байхгүй бол нэг мөрт төлөв. */
-  pick: BannerPick | null;
+  /** «Одоо очих шилдэг 3»-ын №1 (нэг эрэмбэ — shared/topPicks.ts); байхгүй бол нэг мөрт төлөв. */
+  pick: TopPick | null;
   /** Давалгаагүй үеийн тайван төлөв: «Оройн цэнгээний цаг». */
   calmTitle: string;
   /** Нягтаршлын тойм асаалттай үед: «Нягтаршил: Амралтын өдөр · Зах ба молл». */
@@ -39,7 +39,7 @@ export function DriverDock({ pick, calmTitle, heatCaption, onOpen, onGo, onCalm 
   }
 
   const c = pick.candidate;
-  const tone: Tone = c.kind === 'signal' ? 'live' : c.state === 'peak' ? 'peak' : 'surge';
+  const tone: Tone = c.kind === 'signal' ? 'live' : c.confirmed || c.minutesToExit <= 0 ? 'peak' : 'surge';
   const parts = dockParts(pick);
 
   return (

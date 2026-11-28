@@ -7,6 +7,7 @@ import { AdminSpots } from './AdminSpots';
 import { AdminUsers } from './AdminUsers';
 import { AdminPins } from './AdminPins';
 import { AdminBehavior } from './AdminBehavior';
+import { AdminCrowdAccuracy } from './AdminCrowdAccuracy';
 import { Brand } from './Brand';
 import { Field, Notice, Segmented, btnDanger, btnGhost, btnPrimary, cardCls } from './ui';
 
@@ -46,7 +47,7 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(() => storedPin() !== null);
-  const [view, setView] = useState<'drivers' | 'events' | 'transport' | 'spots' | 'pins' | 'users' | 'behavior'>('drivers');
+  const [view, setView] = useState<'drivers' | 'events' | 'transport' | 'spots' | 'pins' | 'users' | 'behavior' | 'accuracy'>('drivers');
 
   const load = useCallback(async (p: string) => {
     setBusy(true);
@@ -118,7 +119,7 @@ export function AdminPage() {
         </form>
       ) : (
         <div className="space-y-5">
-          <Segmented<'drivers' | 'events' | 'transport' | 'spots' | 'pins' | 'users' | 'behavior'>
+          <Segmented<'drivers' | 'events' | 'transport' | 'spots' | 'pins' | 'users' | 'behavior' | 'accuracy'>
             label="Админ хэсэг"
             scrollable
             value={view}
@@ -131,6 +132,7 @@ export function AdminPage() {
               { key: 'pins', label: 'Байршил' },
               { key: 'users', label: 'Хэрэглэгчид' },
               { key: 'behavior', label: 'Зан төлөв' },
+              { key: 'accuracy', label: 'Таамаг' },
             ]}
           />
           <div className="grid grid-cols-2 gap-2">
@@ -156,6 +158,7 @@ export function AdminPage() {
           {view === 'users' && <AdminUsers pin={pin} />}
           {view === 'pins' && <AdminPins pin={pin} />}
           {view === 'behavior' && <AdminBehavior pin={pin} />}
+          {view === 'accuracy' && <AdminCrowdAccuracy pin={pin} />}
           {view === 'drivers' && error && <Notice tone="warn">{error}</Notice>}
           {view === 'drivers' && GROUPS.map((g) => {
             const list = drivers.filter((d) => d.driver_status === g.key);

@@ -5,6 +5,7 @@
  * дуудлага түгжих, 5К/7К/10К хязгаар, багийн гишүүнчлэл) сервер талд
  * хэрэгждэг. Энд зөвхөн дуудах, session хадгалах логик бий.
  */
+import type { DailyActiveStats } from '../../shared/pilotStats';
 import { normalizeBehaviorStats, type BehaviorStats } from '../../shared/betaEvents';
 import type { TransportRow } from '../../shared/transportHubs';
 import type { DriverSpotRow } from '../../shared/driverSpots';
@@ -574,6 +575,13 @@ export async function adminUserStats(pin: string): Promise<UserStats> {
   const r = await rpc<{ ok: boolean; error?: string } & Partial<UserStats>>('ubzamch_admin_user_stats', { p_pin: pin });
   if (!r.ok) throw new Error(r.error ?? OFFLINE);
   return r as UserStats;
+}
+
+/** /admin → Хэрэглэгчид: өдөр тутмын идэвхтэй төхөөрөмж ба хадгалалт (migration 0024). */
+export async function adminDailyActive(pin: string, days: number): Promise<DailyActiveStats> {
+  const r = await rpc<{ ok: boolean; error?: string } & Partial<DailyActiveStats>>('ubzamch_admin_daily_active', { p_pin: pin, p_days: days });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+  return r as DailyActiveStats;
 }
 
 export async function adminZoneHistory(pin: string, days: HistoryDays, period: HistoryPeriod, onlyLoggedIn: boolean): Promise<ZoneHistory> {
