@@ -1,10 +1,8 @@
-import { Lightbulb } from './Icons';
 import { useEffect, useState } from 'react';
 import { ExternalLink, Navigation, Plane, TrainFront } from 'lucide-react';
 import type { Train } from '../types';
 import { getTrains, getTransportSchedules } from '../services/dataService';
 import { AIRPORT, VOKZAL, fmtClock, inTime, openDirections, useNow } from '../lib/util';
-import { DemoBadge } from './Brand';
 import { upcomingFlights, type FlightArrival, type TransportSchedule } from '../../shared/transportHubs';
 import { ubClock } from '../../shared/venueRadar';
 import { UBN_SEASON } from '../../shared/data/ubnSeasonalArrivals';
@@ -137,9 +135,6 @@ export function ArrivalsTab() {
         <section aria-labelledby="trains-h">
           <h2 id="trains-h" className="flex items-center gap-2 text-base font-bold text-white">
             <TrainFront size={20} className="text-taxi" aria-hidden /> Улаанбаатар өртөө (Вокзал) — ирэх галт тэрэг
-            <span className="ml-auto">
-              <DemoBadge />
-            </span>
           </h2>
           <ul className="mt-3 space-y-2">
             {trains.map((t) => (
@@ -154,10 +149,6 @@ export function ArrivalsTab() {
                     <p className="text-xs text-slate-400">{inTime(t.eta, now)}</p>
                   </div>
                 </div>
-                <p className="mt-2 flex gap-1.5 text-sm leading-relaxed text-slate-300">
-                    <Lightbulb size={16} className="mt-0.5 shrink-0 text-slate-400" />
-                    {t.tip}
-                  </p>
               </li>
             ))}
           </ul>
@@ -167,7 +158,7 @@ export function ArrivalsTab() {
         </section>
 
         <p className="px-2 text-center text-xs text-slate-400">
-          Галт тэрэгний хуваарь жишээ өгөгдөл. Бодит цагийг УБТЗ-ын самбараас шалгаарай.
+          Галт тэрэг: УБТЗ-ийн хуваарь (eticket, 2026-11-29). Саатлыг УБТЗ-ын самбараас шалгаарай.
         </p>
       </div>
     </div>

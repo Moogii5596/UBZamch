@@ -50,7 +50,6 @@ export interface Train {
   trainNo: string;
   from: string;
   eta: number;
-  tip: string;
 }
 
 export interface ShiftEntry {
