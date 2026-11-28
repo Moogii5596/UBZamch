@@ -366,3 +366,16 @@
 - Нэр дэвшигч: тарах эвент, нислэг тус бүр (гарах цонх), бусад буудал, эрэлтийн бүс (шөнийн амьдрал орно), амьд дохио.
 - `TopPicksCard`: доод самбарын яг дээр, эвхэгддэг (төлөв localStorage-д), мөр бүр нэр · шалтгаан («15 минутын дараа тарна · ~3,000 хүн») · зай · «N жолооч явж байна» (Үе шат 3-аас) · «Очих». GPS-гүй бол нэг мөр тайлбар.
 - Тест 456/456, build алдаагүй. Playwright: GPS-тэй/гүй, нээлттэй төлөв reload-ын дараа хадгалагдана, алдаа 0.
+
+## Supabase төсөл: s-project-prod-ийг S Project-тэй хуваалцдаг
+- TaxiUrtuu нь S Project-ийн `s-project-prod` (ref `phxpprrtmjdhhsfggeob`, ap-southeast-1) Supabase төслийг ашигладаг. Одоогоор юу ч зөөхгүй.
+- 2026-11-28-ны шалгалтаар төсөлд зөвхөн TaxiUrtuu-ийн объект бий: `public`-д 18 `ubzamch_*` хүснэгт, `ubzamch_api`-д 8 view, 97 `ubzamch_*` функц; өөр schema, auth хэрэглэгч (0), storage bucket (0), pg_cron байхгүй. Staging нь тусдаа `s-project-staging`.
+- Migration 0018 (`ubzamch_pin_overrides`) production-д хэрэгжсэн боловч түүхэнд бүртгэлгүй байсан. Хүснэгт, багана, check, RLS, policy, баганын grant, view, 4 функцийн бие (md5) файлтай бүрэн таарсан тул дахин ажиллуулалгүй `supabase_migrations.schema_migrations`-д бүртгэв (version `20261128161146` — бүртгэсэн цаг; жинхэнэ хэрэгжүүлсэн цаг тодорхойгүй тул зохиогоогүй). Зөрүү олдоогүй.
+
+### Тусдаа төсөл рүү зөөхөд хэрэгтэй зүйлс (дараа)
+1. **Migration:** шинэ төсөлд `supabase/migrations/0001`–`0020` (цаашдын шинэ дугааруудтай) дарааллаар. `ubzamch_api` schema-г Project Settings → Data API → Exposed schemas-д нэмэх (`public` хаалттай хэвээр). Realtime publication: `ubzamch_reports`, `ubzamch_pickups`, `ubzamch_messages` (0001/0003-т бий). `pgcrypto` extension (`extensions` schema).
+2. **Нууц / тохиргоо:** `ubzamch_admin_secrets` дахь админ PIN-ийн hash-ийг шилжүүлэх эсвэл шинээр тавих (PIN өөрөө кодод байхгүй).
+3. **Env vars (Vercel: production + preview + development):** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (клиент ба `api/` синк функцүүд хоёулаа уншина), `CRON_SECRET` (синк endpoint-ийн хамгаалалт), `VITE_APP_ENV` (staging тэмдэг). Скрипт: `GOOGLE_MAPS_API_KEY` (зөвхөн `scripts/check-venues.ts`). Үе шат 5-аас VAPID түлхүүрүүд нэмэгдэнэ.
+4. **Cron (Vercel, `vercel.json`):** `/api/sync-ticketmn`, `/api/sync-tengis`, `/api/sync-urgoo`, `/api/sync-primecineplex` — өдөр бүр 01:00 UTC. Төсөл солигдоход URL/key env-ээр л солигдоно; cron-ыг өөрчлөх шаардлагагүй. Supabase талд pg_cron ашиглаагүй.
+5. **Өгөгдөл:** админ/синкийн өгөгдлийг хуулах — `ubzamch_events` (+ sync_logs), `ubzamch_transport_schedules` (79 улирлын нислэг — эсвэл 0020-г дахин ажиллуулна), `ubzamch_driver_spots` (+ spot_votes), `ubzamch_pin_overrides`, `ubzamch_profiles` / teams / team_members. Богино настай өгөгдөл (`ubzamch_reports`, live signals, `ubzamch_active_sessions`, zone presence, beta_events) хуулахгүй байж болно — хугацаа нь дуусна. Auth хэрэглэгч, storage байхгүй.
+6. **Шалгах:** anon role-оор RLS (хүснэгт хаалттай, view/RPC л нээлттэй), security advisor, апп «Шууд» горимд орж байгаа эсэх; хуучин төслөөс `ubzamch_*`-г устгах нь тусдаа, хэрэглэгчийн зөвшөөрөлтэй алхам.
