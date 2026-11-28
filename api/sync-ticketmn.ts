@@ -13,23 +13,34 @@
  */
 import { extractScriptUrls, rankScripts } from './_discover.js';
 import {
+  FALLBACK_PATHS,
+  applyVenueHint,
   buildDetailTemplates,
   buildListCandidates,
+  buildSecondaryTemplates,
+  collectStarts,
+  collectVenueHints,
   compactSample,
   extractApiPaths,
   extractBaseUrls,
+  extractChunkRefs,
   extractSitemapEventIds,
-  FALLBACK_PATHS,
   findEventArray,
   findEventObject,
+  firstVenueHint,
   formatApiDiagnostic,
+  hasVenue,
   isAssetHost,
   isTicketHost,
-  withFallbackBases,
   mapJsonEvent,
+  rankChunks,
+  sessionIds,
+  templateUrl,
   venueSchemaSnippet,
+  withFallbackBases,
   type ApiPath,
   type Probe,
+  type VenueHint,
 } from './_ticketapi.js';
 import { buildEventRows, extractEventIds, htmlToText, parseEventPage, type SyncEventRow } from './_ticketmn.js';
 
@@ -41,6 +52,8 @@ const CONCURRENCY = 4;
 const BUNDLE_CAP = 2 * 1024 * 1024;
 const MAX_BUNDLES = 5;
 const MAX_LIST_PROBES = 18;
+const MAX_LAZY_CHUNKS = 4;
+const MAX_VENUE_PROBES = 14;
 /** Нийт ажиллах хугацааны хязгаар (Vercel maxDuration 60с-ээс доогуур). */
 const TIME_BUDGET_MS = 45_000;
 
@@ -239,11 +252,19 @@ async function syncFromHtml(ids: string[]): Promise<Outcome> {
 // ---------------------------------------------------------------------------
 
 async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome> {
+  type Json = Record<string, unknown>;
   const now = Date.now();
   const out: Outcome = { rows: [], fetched: 0, fatal: null, notes: [], diagnostic: null };
   const timeLeft = () => deadline - Date.now();
+  const getBundle = async (url: string) => {
+    try {
+      return { url, ...(await fetchCapped(url, BUNDLE_CAP)) };
+    } catch {
+      return { url, status: 0, text: '' };
+    }
+  };
 
-  // 1) Нүүр хуудасны бүх script — index-*, home-shared-*, home-route-* түрүүнд.
+  // 1) Нүүр хуудасны script-үүд — index-*, home-shared-*, home-route-* түрүүнд.
   //    ticket.mn bundle-уудаа CDN-ээс (*.germedia.uk) түгээдэг тул түүнийг зөвшөөрнө.
   const scripts = rankScripts(extractScriptUrls(homeHtml, `${BASE}/`), BASE).filter(isAssetHost);
   const priority = [
@@ -251,28 +272,28 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     ...scripts.filter((u) => /\/home[-.]/i.test(u)),
     ...scripts.filter((u) => !/\/(?:index|home)[-.]/i.test(u)),
   ].slice(0, MAX_BUNDLES);
-  const bundles = await pool(priority, 3, async (url) => {
-    try {
-      return { url, ...(await fetchCapped(url, BUNDLE_CAP)) };
-    } catch {
-      return { url, status: 0, text: '' };
-    }
-  });
-  const allJs = bundles.map((b) => b.text).join('\n');
+  const bundles = await pool(priority, 3, getBundle);
 
-  // 2) baseUrl + endpoint замууд.
-  //    API дуудлага зөвхөн *.ticket.mn руу; tapi0 / tapi0/v1-ийг заавал оролдоно.
+  // 1b) index-*.js доторх lazy chunk-ууд — `/event/:id` хуудасных түрүүнд (байршлын endpoint тэнд байж болно).
+  const known = new Set(bundles.map((b) => b.url));
+  const chunkRefs = [...new Set(bundles.filter((b) => /\/index[-.]/i.test(b.url)).flatMap((b) => extractChunkRefs(b.text, b.url)))]
+    .filter(isAssetHost)
+    .filter((u) => !known.has(u));
+  const lazyUrls = rankChunks(chunkRefs).slice(0, MAX_LAZY_CHUNKS);
+  const lazy = timeLeft() > 30_000 ? await pool(lazyUrls, 3, getBundle) : [];
+  const allJs = [...bundles, ...lazy].map((b) => b.text).join('\n');
+
+  // 2) baseUrl + endpoint замууд. API дуудлага зөвхөн *.ticket.mn руу.
   const foundBases = extractBaseUrls(allJs);
   const bases = withFallbackBases(foundBases).filter(isTicketHost);
   const foundPaths: ApiPath[] = extractApiPaths(allJs);
-  const paths = foundPaths.length > 0 ? foundPaths : FALLBACK_PATHS;
+  const paths = foundPaths.length > 0 ? [...foundPaths, ...FALLBACK_PATHS.filter((f) => !foundPaths.some((p) => p.path === f.path && p.dynamic === f.dynamic))] : FALLBACK_PATHS;
 
-  // 3) sitemap.xml — /event/{id} холбоосууд (нэмэлт эх сурвалж).
+  // 3) sitemap.xml — шинэ эвентийн ID-ууд (нөөц эх сурвалж).
   let sitemapNote = '—';
   let sitemapIds: string[] = [];
   try {
     const sm = await fetchCapped(`${BASE}/sitemap.xml`, 1024 * 1024, 7000);
-    // Шинэ эвент (том ID) түрүүнд — дэлгэрэнгүй fallback хуучин жилүүдийн ID-г асуухгүй.
     sitemapIds = sm.status === 200 ? extractSitemapEventIds(sm.text, MAX_EVENTS) : [];
     sitemapNote = `HTTP ${sm.status}${sm.status === 200 ? `, хамгийн шинэ /event/ ID: ${sitemapIds.slice(0, 6).join(', ') || 'олдсонгүй'}` : ''}`;
   } catch (err) {
@@ -280,27 +301,26 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   }
 
   const probes: Probe[] = [];
-  const rows = new Map<string, SyncEventRow>();
-  const needDetail = new Set<string>();
-  const add = (list: SyncEventRow[]) => list.forEach((r) => rows.set(r.external_id, r));
-  // Байршил нь тогтоогдоогүй эхний эвентийн түүхий JSON — схемийг нь оношилгоонд харуулна.
-  let unresolved: Record<string, unknown> | null = null;
-  const mapItem = (item: Record<string, unknown>) => {
-    const mapped = mapJsonEvent(item, now);
-    if (!unresolved && mapped.rows.some((r) => r.needs_review)) unresolved = item;
-    return mapped;
+  /** Эвентийн түүхий JSON (ID-аар). Жагсаалт + дэлгэрэнгүйг нэгтгэнэ. */
+  const raw = new Map<string, Json>();
+  /** Аль ч хариунаас олдсон байршил: `e:{eventId}` / `d:{eventdateId}`. */
+  const venueHints = new Map<string, VenueHint>();
+  const merge = (item: Json) => {
+    const id = mapJsonEvent(item, now).id;
+    if (id) raw.set(id, { ...raw.get(id), ...item });
   };
 
-  // 4) Жагсаалтын endpoint-ууд.
+  // 4) Жагсаалтын endpoint-ууд: эвент + (байвал) байршлыг нэг дор авна.
   const candidates = buildListCandidates(bases, paths, MAX_LIST_PROBES);
   await pool(candidates, CONCURRENCY, async (url) => {
-    if (timeLeft() < 12_000) return;
+    if (timeLeft() < 22_000) return;
     const r = await fetchJson(url);
     const probe: Probe = { url, status: r.status };
     probes.push(probe);
     if (r.json === undefined) return;
     out.fetched++;
     probe.keys = Array.isArray(r.json) ? ['(array)'] : typeof r.json === 'object' && r.json ? Object.keys(r.json) : [typeof r.json];
+    probe.venues = collectVenueHints(r.json, venueHints);
     const items = findEventArray(r.json);
     if (!items) {
       probe.sample = compactSample(Array.isArray(r.json) ? r.json[0] : r.json, 300);
@@ -311,28 +331,26 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     const reasons: Record<string, number> = {};
     let made = 0;
     for (const item of items.slice(0, 200)) {
-      const mapped = mapItem(item);
-      add(mapped.rows);
+      const mapped = mapJsonEvent(item, now);
       made += mapped.rows.length;
       if (mapped.reason) reasons[mapped.reason] = (reasons[mapped.reason] ?? 0) + 1;
-      // Жагсаалтад огноо байхгүй бол дэлгэрэнгүйг нь дараа татна.
-      if (mapped.reason === 'no-dates' && mapped.id) needDetail.add(mapped.id);
+      if (mapped.id && mapped.reason !== 'past') merge(item);
     }
     probe.rows = made;
     probe.reasons = Object.entries(reasons).map(([k, v]) => `${k}:${v}`).join(',');
   });
 
-  // 5) Дэлгэрэнгүй endpoint: жагсаалтад огноогүй эвентүүд + (мөр огт гараагүй бол) sitemap-ийн ID-ууд.
-  const detailIds = [...needDetail, ...(rows.size === 0 ? sitemapIds : [])].filter((v, i, a) => a.indexOf(v) === i).slice(0, MAX_EVENTS);
-  const templates = buildDetailTemplates(bases, paths);
-  if (detailIds.length > 0 && templates.length > 0 && timeLeft() > 12_000) {
-    let working: string | null = null;
-    for (const tpl of templates) {
-      if (timeLeft() < 10_000) break;
-      const url = `${tpl.replace(/\/+$/, '')}/${detailIds[0]}/`;
+  // 5) Дэлгэрэнгүй endpoint: огноогүй эвентүүд + (жагсаалтаас юу ч гараагүй бол) sitemap-ийн шинэ ID-ууд.
+  const lacking = [...raw.entries()].filter(([, item]) => collectStarts(item).length === 0).map(([id]) => id);
+  const detailIds = [...new Set([...lacking, ...(raw.size === 0 ? sitemapIds : [])])].slice(0, MAX_EVENTS);
+  let mainTemplate: string | null = null;
+  if (detailIds.length > 0 && timeLeft() > 18_000) {
+    for (const tpl of buildDetailTemplates(bases, paths)) {
+      if (timeLeft() < 16_000) break;
+      const url = templateUrl(tpl, detailIds[0]);
       const r = await fetchJson(url);
       const obj = r.json === undefined ? null : findEventObject(r.json);
-      const mapped = obj ? mapItem(obj) : null;
+      const mapped = obj ? mapJsonEvent(obj, now) : null;
       probes.push({
         url,
         status: r.status,
@@ -342,42 +360,138 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
         reasons: mapped?.reason ?? undefined,
         sample: obj ? compactSample(obj) : r.json !== undefined ? compactSample(r.json, 300) : undefined,
       });
-      if (mapped && (mapped.rows.length > 0 || mapped.reason === 'past')) {
-        working = tpl;
-        add(mapped.rows);
+      if (obj && mapped && (mapped.rows.length > 0 || mapped.reason === 'past')) {
+        mainTemplate = tpl;
         out.fetched++;
+        collectVenueHints(r.json, venueHints);
+        if (mapped.reason !== 'past') merge(obj);
         break;
       }
     }
-    if (working) {
-      const tpl = working.replace(/\/+$/, '');
+    if (mainTemplate) {
+      const tpl = mainTemplate;
       await pool(detailIds.slice(1), CONCURRENCY, async (id) => {
-        if (timeLeft() < 6_000) return;
-        const r = await fetchJson(`${tpl}/${id}/`);
+        if (timeLeft() < 14_000) return;
+        const r = await fetchJson(templateUrl(tpl, id));
         const obj = r.json === undefined ? null : findEventObject(r.json);
         if (!obj) return;
         out.fetched++;
-        add(mapItem(obj).rows);
+        collectVenueHints(r.json, venueHints);
+        if (mapJsonEvent(obj, now).reason !== 'past') merge(obj);
       });
     }
   }
 
+  // 6) Байршил: эхлээд бусад хариунаас цуглуулсан зураглал (эвентийн эсвэл үзвэрийн өдрийн ID-аар).
+  const applyHints = () => {
+    for (const [id, item] of raw) {
+      if (hasVenue(item)) continue;
+      const hint = venueHints.get(`e:${id}`) ?? sessionIds(item).map((d) => venueHints.get(`d:${d}`)).find(Boolean);
+      if (hint) applyVenueHint(item, hint);
+    }
+  };
+  applyHints();
+
+  // 6b) Үлдсэнд нь: хоёрдогч endpoint (`/event/date/{id}/`, `…?event={id}` гэх мэт)-ийг эвентийн
+  //     болон үзвэрийн өдрийн ID-аар туршиж, байршил буцаадгийг нь бүх эвентэд хэрэглэнэ.
+  const venueProbes: Probe[] = [];
+  const secondary = buildSecondaryTemplates(bases, paths, mainTemplate);
+  let unresolvedIds = [...raw.entries()].filter(([, item]) => !hasVenue(item)).map(([id]) => id);
+  if (unresolvedIds.length > 0 && secondary.length > 0 && timeLeft() > 12_000) {
+    const sampleId = unresolvedIds[0];
+    const sampleDate = sessionIds(raw.get(sampleId)!)[0] ?? null;
+    let working: { tpl: string; by: 'event' | 'date' } | null = null;
+    const attempts = secondary.flatMap((tpl) => [
+      { tpl, by: 'event' as const, id: sampleId },
+      ...(sampleDate ? [{ tpl, by: 'date' as const, id: sampleDate }] : []),
+    ]);
+    for (const a of attempts.slice(0, MAX_VENUE_PROBES)) {
+      if (timeLeft() < 10_000) break;
+      const url = templateUrl(a.tpl, a.id);
+      const r = await fetchJson(url, 7000);
+      const hint = r.json === undefined ? null : firstVenueHint(r.json);
+      const first = Array.isArray(r.json) ? r.json[0] : r.json;
+      venueProbes.push({
+        url: `${url} (${a.by} id)`,
+        status: r.status,
+        keys: r.json === undefined ? undefined : Array.isArray(r.json) ? ['(array)'] : typeof r.json === 'object' && r.json ? Object.keys(r.json) : [typeof r.json],
+        venues: hint ? 1 : 0,
+        sample: r.json === undefined ? undefined : compactSample(first, 300),
+      });
+      if (r.json !== undefined) collectVenueHints(r.json, venueHints);
+      if (hint) {
+        out.fetched++;
+        applyVenueHint(raw.get(sampleId)!, hint);
+        working = { tpl: a.tpl, by: a.by };
+        break;
+      }
+    }
+    if (working) {
+      const w = working;
+      await pool(unresolvedIds.slice(1, MAX_EVENTS), CONCURRENCY + 1, async (id) => {
+        if (timeLeft() < 5_000) return;
+        const item = raw.get(id)!;
+        const key = w.by === 'event' ? id : sessionIds(item)[0];
+        if (!key) return;
+        const r = await fetchJson(templateUrl(w.tpl, key), 7000);
+        if (r.json === undefined) return;
+        out.fetched++;
+        const hint = firstVenueHint(r.json);
+        if (hint) applyVenueHint(item, hint);
+      });
+      const shown = /[?&][A-Za-z0-9_]+=$/.test(w.tpl) ? `${w.tpl}{${w.by}_id}` : `${w.tpl.replace(/\/+$/, '')}/{${w.by}_id}/`;
+      out.notes.push(`Байршлын endpoint: ${shown.replace(/^https?:\/\//, '')}`);
+    }
+    applyHints();
+    unresolvedIds = [...raw.entries()].filter(([, item]) => !hasVenue(item)).map(([id]) => id);
+  }
+
+  // 7) Мөр болгох.
+  const rows = new Map<string, SyncEventRow>();
+  let unresolvedSample: Json | null = null;
+  for (const item of raw.values()) {
+    const mapped = mapJsonEvent(item, now);
+    for (const r of mapped.rows) rows.set(r.external_id, r);
+    if (!unresolvedSample && mapped.rows.some((r) => r.needs_review)) unresolvedSample = item;
+  }
   out.rows = [...rows.values()];
+
+  const allPaths = foundPaths.length > 0 ? foundPaths : FALLBACK_PATHS.map((p) => ({ ...p, path: `${p.path}(fallback)` }));
+  const scriptNote = [...bundles, ...lazy].map((b) => `${b.url.split('/').pop()}(${b.status})`);
+
   if (out.rows.length > 0) {
     const good = probes.filter((p) => (p.rows ?? 0) > 0).map((p) => p.url.replace(/^https?:\/\//, ''));
-    out.notes.push(`JSON API: ${good.slice(0, 3).join(', ')}`);
+    out.notes.unshift(`JSON API: ${good.slice(0, 3).join(', ')}`);
     const review = out.rows.filter((r) => r.needs_review);
     if (review.length) {
       out.notes.push(`Байршил шалгах (${review.length}/${out.rows.length}): ${[...new Set(review.map((r) => r.venue))].slice(0, 8).join(', ')}`);
-      if (unresolved) out.diagnostic = `[Байршлын схем — лавлахад таараагүй эвентийн жишээ]\n${venueSchemaSnippet(unresolved)}`;
+      // Байршлын endpoint олдоогүй: chunk-ууд, бүх зам, туршсан endpoint бүрийн хариуг харуулна.
+      const listWithKeys = probes.filter((p) => p.keys && !(p.rows ?? 0)).slice(0, 6).map((p) => ({ ...p, sample: p.sample?.slice(0, 300) }));
+      out.diagnostic = formatApiDiagnostic(
+        {
+          title: '[Байршлын схем — байршлын endpoint олдсонгүй]',
+          extra: [
+            `lazy chunks(${chunkRefs.length}): ${lazy.map((b) => `${b.url.split('/').pop()}(${b.status})`).join(', ') || 'олдсонгүй'}`,
+            `бусад chunk: ${rankChunks(chunkRefs).slice(MAX_LAZY_CHUNKS, MAX_LAZY_CHUNKS + 14).map((u) => u.split('/').pop()).join(', ') || '—'}`,
+            unresolvedSample ? `эвент: ${venueSchemaSnippet(unresolvedSample, 420).replace(/\n/g, ' | ')}` : '',
+          ].filter(Boolean).join('\n'),
+          bases: bases.map((b) => (foundBases.includes(b) ? b : `${b} (fallback)`)),
+          paths: allPaths,
+          scripts: scriptNote,
+          sitemap: sitemapNote,
+          probes: [...venueProbes, ...listWithKeys],
+          sampleSize: 300,
+        },
+        2500,
+      );
     }
   } else {
     out.fatal = 'ticket.mn SPA: JSON API-аас удахгүй болох эвент задалж чадсангүй';
     probes.sort((a, b) => (b.items ?? -1) - (a.items ?? -1) || Number(b.status === 200) - Number(a.status === 200));
     out.diagnostic = formatApiDiagnostic({
       bases: bases.map((b) => (foundBases.includes(b) ? b : `${b} (fallback)`)),
-      paths: foundPaths.length > 0 ? foundPaths : FALLBACK_PATHS.map((p) => ({ ...p, path: `${p.path}(fallback)` })),
-      scripts: bundles.map((b) => `${b.url.split('/').pop()}(${b.status})`),
+      paths: allPaths,
+      scripts: scriptNote,
       sitemap: sitemapNote,
       probes,
     });

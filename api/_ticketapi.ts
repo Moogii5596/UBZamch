@@ -110,7 +110,7 @@ export interface ApiPath {
   dynamic: boolean;
 }
 
-const PATH_KEYWORDS = /event|home|banner|list|featured|category|public|\bv\d\b|api|show|schedule|performance/i;
+const PATH_KEYWORDS = /event|home|banner|list|featured|category|public|\bv\d\b|api|show|schedule|performance|date|datx|hall|venue|location|place|w3w|what3words/i;
 /** Нэвтрэлт, төлбөр, хэрэглэгчийн өгөгдөлтэй холбоотой endpoint-уудад огт хүрэхгүй. */
 const PRIVATE = /login|logout|auth|token|otp|password|register|signup|sign-up|user|profile|account|order|payment|pay|cart|checkout|invoice|qpay|bank|wallet|seat|booking|purchase|refund|admin|upload|verify|sms|mail/i;
 const ASSET = /\.(?:js|css|png|jpe?g|svg|webp|gif|ico|woff2?|ttf|map|html?|mp4|webm)$/i;
@@ -118,13 +118,16 @@ const ASSET = /\.(?:js|css|png|jpe?g|svg|webp|gif|ico|woff2?|ttf|map|html?|mp4|w
 /** Bundle-аас GET хийж болохуйц API замуудыг (string / template literal) цуглуулна. */
 export function extractApiPaths(js: string): ApiPath[] {
   const found = new Map<string, boolean>();
-  const re = /["'`](\/?[A-Za-z0-9_\-/.]{2,80})(["'`]|\?|\$\{)/g;
+  // Зам + (заавал биш) `?key=` query-ийн эхлэл; ард нь `${…}` залгавал динамик.
+  const re = /["'`](\/?[A-Za-z0-9_\-/.]{2,80})(\?[A-Za-z0-9_]{1,30}=)?(["'`]|\?|\$\{)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(js))) {
-    const path = m[1];
-    if (!path.includes('/') || !PATH_KEYWORDS.test(path) || PRIVATE.test(path) || ASSET.test(path)) continue;
-    if (/^\/?(?:assets|static|images?|img|fonts?|icons?|node_modules|src)\//i.test(path) || path.startsWith('//')) continue;
-    const dynamic = m[2] === '${';
+    const bare = m[1];
+    if (!bare.includes('/') || !PATH_KEYWORDS.test(bare) || PRIVATE.test(bare) || ASSET.test(bare)) continue;
+    if (/^\/?(?:assets|static|images?|img|fonts?|icons?|node_modules|src)\//i.test(bare) || bare.startsWith('//')) continue;
+    const dynamic = m[3] === '${';
+    // `/event/date/?event=${id}` → динамик загвар нь query-тэйгээ хадгалагдана.
+    const path = dynamic && m[2] && !PRIVATE.test(m[2]) ? `${bare}${m[2]}` : bare;
     // Нэг зам статик болон динамик хоёр хэлбэрээр таарвал хоёуланг хадгална (статик = жагсаалт).
     const key = `${dynamic ? 'd' : 's'}:${path}`;
     if (!found.has(key)) found.set(key, dynamic);
@@ -458,7 +461,26 @@ export function venueSchemaSnippet(item: Json, max = 800): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
+const KNOWN_UNIT = /^(?:m|м|min|mins|minute|minutes|мин|минут|h|hr|hrs|hour|hours|ц|цаг|d|day|days|өдөр|хоног)\.?$/i;
+
+/** `duration` (тоо) + `duration_by` (нэгж: цаг/минут, монгол эсвэл англи) хосыг минут болгоно. */
+export function durationWithUnit(value: unknown, unit: unknown): number | null {
+  const n = num(value);
+  if (n === null || unit === null || unit === undefined) return null;
+  const u = String(unit).trim().toLowerCase();
+  let minutes: number | null = null;
+  if (/^(?:m|м|min|mins|minute|minutes|мин|минут)\.?$/.test(u)) minutes = n;
+  else if (/^(?:h|hr|hrs|hour|hours|ц|цаг)\.?$/.test(u)) minutes = n * 60;
+  else if (/^(?:d|day|days|өдөр|хоног)\.?$/.test(u)) minutes = Math.min(n * 1440, 1440);
+  return minutes !== null && minutes >= 15 && minutes <= 1440 ? Math.round(minutes) : null;
+}
+
 function durationOf(o: Json): number | null {
+  const unit = o.duration_by ?? o.duration_unit ?? o.duration_type;
+  const explicit = durationWithUnit(o.duration, unit);
+  if (explicit !== null) return explicit;
+  // Нэгж нь тодорхой атлаа утга нь боломжгүй (жишээ нь 30 цаг) бол таамаглахгүй — ангиллын default руу.
+  if (num(o.duration) !== null && typeof unit === 'string' && KNOWN_UNIT.test(unit.trim())) return null;
   for (const k of ['duration_minutes', 'duration_min', 'durationMinutes', 'duration', 'length', 'runtime', 'duration_hours']) {
     const v = o[k];
     if (v === undefined || v === null || v === '') continue;
@@ -531,6 +553,164 @@ export function mapJsonEvent(item: Json, nowMs: number): MapResult {
 }
 
 // ---------------------------------------------------------------------------
+// Lazy chunk, байршлын нэмэлт endpoint
+// ---------------------------------------------------------------------------
+
+/**
+ * Bundle доторх бусад JS chunk-ийн холбоосуудыг (dynamic import, __vite__mapDeps) бүтэн URL болгоно.
+ * Vite: `import("./x.js")` нь тухайн chunk-тэй харьцангуй, `"assets/x.js"` нь deploy-ийн үндэстэй харьцангуй.
+ */
+export function extractChunkRefs(js: string, bundleUrl: string): string[] {
+  const out: string[] = [];
+  const cut = bundleUrl.lastIndexOf('/assets/');
+  const root = cut >= 0 ? bundleUrl.slice(0, cut + 1) : new URL('./', bundleUrl).toString();
+  const re = /["'`]((?:\.{1,2}\/|\/)?[A-Za-z0-9_\-./]*[A-Za-z0-9_\-]+\.js)["'`]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(js))) {
+    const ref = m[1];
+    try {
+      const url = ref.startsWith('.') || ref.startsWith('/') ? new URL(ref, bundleUrl).toString() : new URL(ref, root).toString();
+      if (url !== bundleUrl) out.push(url);
+    } catch {
+      /* буруу зам */
+    }
+  }
+  return uniq(out);
+}
+
+/** `/event/:id` хуудасны chunk байх магадлалтайг түрүүнд. */
+export function rankChunks(urls: string[]): string[] {
+  const score = (u: string) => {
+    const f = (u.split('/').pop() ?? '').toLowerCase();
+    let s = 0;
+    if (/event/.test(f)) s += 6;
+    if (/detail|show|single|view/.test(f)) s += 3;
+    if (/date|venue|location|hall|place|map/.test(f)) s += 3;
+    if (/route|page/.test(f)) s += 1;
+    if (/vendor|polyfill|chunk-|legacy|runtime|workbox|sw\.|i18n|lang|locale|icon|swiper|chart|pdf|qr|editor/.test(f)) s -= 5;
+    if (/login|auth|profile|order|payment|cart|checkout|admin|seat/.test(f)) s -= 6;
+    return s;
+  };
+  return [...urls].sort((a, b) => score(b) - score(a));
+}
+
+/** Хариун доторх эхний объектын массив (эвент байх албагүй), 3 түвшин хүртэл. */
+export function findObjectArray(json: unknown, depth = 0): Json[] | null {
+  if (Array.isArray(json)) {
+    const objs = json.filter(isObj);
+    return objs.length ? objs : null;
+  }
+  if (!isObj(json) || depth > 3) return null;
+  const keys = [...ARRAY_KEYS.filter((k) => k in json), ...Object.keys(json).filter((k) => !ARRAY_KEYS.includes(k))];
+  for (const k of keys) {
+    const v = json[k];
+    if (Array.isArray(v) || isObj(v)) {
+      const inner = findObjectArray(v, depth + 1);
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+export interface VenueHint {
+  name: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
+function hintOf(o: Json): VenueHint | null {
+  const w = walkForVenue(o);
+  const name = w.venueStrings.find((s) => matchVenue(s)) ?? w.venueStrings[0] ?? null;
+  if (!name && !w.coords) return null;
+  return { name, lat: w.coords?.lat ?? null, lng: w.coords?.lng ?? null };
+}
+
+const idStr = (v: unknown): string | null => (typeof v === 'number' || (typeof v === 'string' && v !== '') ? String(v) : null);
+
+/**
+ * Дурын JSON хариунаас байршлын мэдээлэлтэй объектуудыг олж, эвентийн ID (`e:…`) болон
+ * үзвэрийн өдрийн ID (`d:…`)-аар нь газрын зураглал үүсгэнэ.
+ */
+export function collectVenueHints(json: unknown, into: Map<string, VenueHint>): number {
+  const list = findObjectArray(json) ?? (isObj(json) ? [json] : []);
+  let added = 0;
+  for (const o of list.slice(0, 400)) {
+    const hint = hintOf(o);
+    if (!hint) continue;
+    const keys: string[] = [];
+    const own = idStr(pick(o, ID_KEYS));
+    const parent = idStr(isObj(o.event) ? pick(o.event, ID_KEYS) : (o.event ?? o.event_id ?? o.eventId));
+    if (parent) keys.push(`e:${parent}`);
+    if (own) keys.push(looksLikeEvent(o) && !parent ? `e:${own}` : `d:${own}`);
+    for (const k of SESSION_KEYS) {
+      const arr = o[k];
+      if (Array.isArray(arr)) for (const el of arr) if (isObj(el) && idStr(el.id)) keys.push(`d:${idStr(el.id)}`);
+    }
+    for (const key of keys) {
+      if (!into.has(key)) {
+        into.set(key, hint);
+        added++;
+      }
+    }
+  }
+  return added;
+}
+
+/** Нэг объект / массив хариунаас эхний байршлын мэдээллийг авна (per-event endpoint-д). */
+export function firstVenueHint(json: unknown): VenueHint | null {
+  if (isObj(json)) {
+    const direct = hintOf(json);
+    if (direct) return direct;
+  }
+  for (const o of (findObjectArray(json) ?? []).slice(0, 20)) {
+    const h = hintOf(o);
+    if (h) return h;
+  }
+  return null;
+}
+
+/** Эвентийн үзвэрийн өдрүүдийн ID-ууд (`eventdates[].id`). */
+export function sessionIds(item: Json): string[] {
+  const out: string[] = [];
+  for (const k of SESSION_KEYS) {
+    const arr = item[k];
+    if (Array.isArray(arr)) for (const el of arr) if (isObj(el) && idStr(el.id)) out.push(idStr(el.id)!);
+  }
+  return uniq(out);
+}
+
+/** Олдсон байршлыг эвентийн JSON-д `venue` талбар болгон суулгана (mapJsonEvent уншина). */
+export function applyVenueHint(item: Json, hint: VenueHint): void {
+  item.venue = { name: hint.name ?? undefined, lat: hint.lat ?? undefined, lng: hint.lng ?? undefined };
+}
+
+export const hasVenue = (item: Json): boolean => {
+  const v = resolveVenue(item);
+  return Boolean(v.known || v.coords || v.name);
+};
+
+/** Байршил агуулж болох хоёрдогч (per-event / per-eventdate) endpoint-ийн загварууд. */
+export function buildSecondaryTemplates(bases: string[], paths: ApiPath[], exclude: string | null, cap = 12): string[] {
+  const score = (p: string) => {
+    let s = 0;
+    if (/date|datx|eventdate/i.test(p)) s += 4;
+    if (/venue|location|hall|place|map|w3w|what3words/i.test(p)) s += 4;
+    if (/event/i.test(p)) s += 2;
+    return s;
+  };
+  const dyn = paths.filter((p) => p.dynamic && score(p.path) > 0).sort((a, b) => score(b.path) - score(a.path));
+  const out: string[] = [];
+  for (const p of dyn) for (const base of bases) out.push(joinUrl(base, p.path));
+  const norm = (u: string) => u.replace(/\/+$/, '');
+  return uniq(out).filter((u) => !exclude || norm(u) !== norm(exclude)).slice(0, cap);
+}
+
+/** Загвар + ID → URL. `…?event=` маягийн query загварт шууд залгана, бусад үед `/id/`. */
+export function templateUrl(template: string, id: string): string {
+  return /[?&][A-Za-z0-9_]+=$/.test(template) ? `${template}${encodeURIComponent(id)}` : `${template.replace(/\/+$/, '')}/${encodeURIComponent(id)}/`;
+}
+
+// ---------------------------------------------------------------------------
 // Оношилгоо
 // ---------------------------------------------------------------------------
 
@@ -540,6 +720,8 @@ export interface Probe {
   keys?: string[];
   items?: number;
   rows?: number;
+  /** Энэ хариунаас олдсон байршлын тоо. */
+  venues?: number;
   reasons?: string;
   sample?: string;
 }
@@ -548,20 +730,22 @@ const short = (u: string) => u.replace(/^https?:\/\//, '');
 
 /** Юу ч задлагдаагүй үед: base URL, олдсон замууд, оролдсон URL бүрийн үр дүн (≤ limit тэмдэгт). */
 export function formatApiDiagnostic(
-  d: { bases: string[]; paths: ApiPath[]; scripts: string[]; sitemap: string; probes: Probe[] },
+  d: { bases: string[]; paths: ApiPath[]; scripts: string[]; sitemap: string; probes: Probe[]; title?: string; extra?: string; sampleSize?: number },
   limit = 2500,
 ): string {
-  const lines = ['[API оношилгоо]'];
+  const lines = [d.title ?? '[API оношилгоо]'];
+  if (d.extra) lines.push(d.extra);
   lines.push(`baseUrl: ${d.bases.map(short).join(' ; ') || 'олдсонгүй'}`);
   lines.push(`sitemap: ${d.sitemap}`);
   lines.push(`scripts: ${d.scripts.map((s) => s.split('/').pop()).join(', ') || 'олдсонгүй'}`);
-  lines.push(`paths(${d.paths.length}): ${d.paths.slice(0, 40).map((p) => `${p.path}${p.dynamic ? '${…}' : ''}`).join(' ; ') || 'олдсонгүй'}`);
+  lines.push(`paths(${d.paths.length}): ${d.paths.slice(0, 60).map((p) => `${p.path}${p.dynamic ? '${…}' : ''}`).join(' ; ') || 'олдсонгүй'}`);
   let rich = 0;
   for (const p of d.probes) {
     let line = `GET ${short(p.url)} → ${p.status}`;
     if (p.keys) line += ` keys:[${p.keys.slice(0, 14).join(',')}]`;
     if (p.items !== undefined) line += ` items:${p.items} rows:${p.rows ?? 0}${p.reasons ? ` (${p.reasons})` : ''}`;
-    if (p.sample) line += `\n  first: ${p.sample.slice(0, rich++ < 2 ? 600 : 140)}`;
+    if (p.venues) line += ` venues:${p.venues}`;
+    if (p.sample) line += `\n  first: ${p.sample.slice(0, d.sampleSize ?? (rich++ < 2 ? 600 : 140))}`;
     lines.push(line);
   }
   const text = lines.join('\n');

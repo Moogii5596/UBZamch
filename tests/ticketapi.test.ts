@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyVenueHint,
   buildDetailTemplates,
+  buildSecondaryTemplates,
+  collectVenueHints,
+  durationWithUnit,
+  extractChunkRefs,
+  firstVenueHint,
+  hasVenue,
+  rankChunks,
+  sessionIds,
+  templateUrl,
   buildListCandidates,
   collectStarts,
   extractApiPaths,
@@ -296,5 +306,95 @@ describe('venueSchemaSnippet', () => {
     expect(text).toContain('"address":"(HTML)"');
     expect(text).toContain('eventdates[0]: {"id":9,"start_date":"2026-11-28T19:00:00+08:00","hall":12,"price":"[3]"}');
     expect(venueSchemaSnippet({ id: 1, name: 'x', blob: 'y'.repeat(5000), location: 'z'.repeat(3000) }).length).toBeLessThanOrEqual(800);
+  });
+});
+
+describe('lazy chunks and secondary venue endpoints', () => {
+  const INDEX_URL = 'https://cdna.germedia.uk/front_v3/abc/assets/index-D1.js';
+
+  it('resolves dynamic-import and mapDeps chunk references against the CDN', () => {
+    const js = 'const r=()=>import("./event-route-Zx9.js");__vite__mapDeps=["assets/home-route-1.js","assets/style.css","assets/vendor-22.js"];import("./index-D1.js")';
+    expect(extractChunkRefs(js, INDEX_URL)).toEqual([
+      'https://cdna.germedia.uk/front_v3/abc/assets/event-route-Zx9.js',
+      'https://cdna.germedia.uk/front_v3/abc/assets/home-route-1.js',
+      'https://cdna.germedia.uk/front_v3/abc/assets/vendor-22.js',
+    ]);
+  });
+
+  it('ranks the event page chunk first and auth/vendor chunks last', () => {
+    const ranked = rankChunks(['https://c/assets/vendor-1.js', 'https://c/assets/login-route-2.js', 'https://c/assets/event-route-3.js', 'https://c/assets/about-4.js']);
+    expect(ranked[0]).toContain('event-route-3.js');
+    expect(ranked[3]).toContain('login-route-2.js');
+  });
+
+  it('extracts query-style and date endpoints as dynamic templates', () => {
+    const paths = extractApiPaths('q=e=>`/event/datx/${e}/`;w=e=>`/v1/eventdates/?event=${e}`;h=e=>`/hall/${e}/`;p=e=>`/order/?event=${e}`');
+    const flat = paths.map((p) => `${p.path}${p.dynamic ? '*' : ''}`);
+    expect(flat).toEqual(expect.arrayContaining(['/event/datx/*', '/v1/eventdates/?event=*', '/hall/*']));
+    expect(flat.join(' ')).not.toContain('order');
+    const tpls = buildSecondaryTemplates(['https://tapi0.ticket.mn'], paths, 'https://tapi0.ticket.mn/event/');
+    expect(tpls).toEqual(expect.arrayContaining(['https://tapi0.ticket.mn/event/datx/', 'https://tapi0.ticket.mn/v1/eventdates/?event=', 'https://tapi0.ticket.mn/hall/']));
+    expect(templateUrl('https://tapi0.ticket.mn/event/datx/', '77')).toBe('https://tapi0.ticket.mn/event/datx/77/');
+    expect(templateUrl('https://tapi0.ticket.mn/v1/eventdates/?event=', '3369')).toBe('https://tapi0.ticket.mn/v1/eventdates/?event=3369');
+  });
+
+  it('collects venue hints keyed by event id and eventdate id', () => {
+    const hints = new Map();
+    collectVenueHints(
+      {
+        results: [
+          { id: 3369, name: 'АМЬТНЫ ФЕРМ', hall: { name: 'УДЭТ' }, eventdates: [{ id: 501 }, { id: 502 }] },
+          { id: 900, event: 3353, date: '2026-11-28T13:00:00+08:00', location: { title: 'Монгол бөхийн өргөө', lat: 47.9177, lng: 106.9422 } },
+          { id: 901, name: 'Байршилгүй' },
+        ],
+      },
+      hints,
+    );
+    expect(hints.get('e:3369')?.name).toBe('УДЭТ');
+    expect(hints.get('d:501')?.name).toBe('УДЭТ');
+    expect(hints.get('e:3353')).toEqual({ name: 'Монгол бөхийн өргөө', lat: 47.9177, lng: 106.9422 });
+    expect(hints.get('d:900')?.name).toBe('Монгол бөхийн өргөө');
+    expect(hints.has('e:901')).toBe(false);
+    expect(firstVenueHint([{ id: 1 }, { id: 2, place: 'МУБИС 9 БАЙР' }])?.name).toBe('МУБИС 9 БАЙР');
+    expect(firstVenueHint({ detail: 'Not found.' })).toBeNull();
+  });
+
+  it('applies a hint so the event maps to a known venue', () => {
+    const item: Record<string, unknown> = { id: 3353, name: 'Барилдаан', duration: 8, duration_by: 'цаг', eventdates: [{ id: 900, date: '2026-11-28T13:00:00+08:00' }] };
+    expect(hasVenue(item)).toBe(false);
+    expect(sessionIds(item)).toEqual(['900']);
+    applyVenueHint(item, { name: 'Монгол бөхийн өргөө', lat: null, lng: null });
+    expect(hasVenue(item)).toBe(true);
+    const { rows } = mapJsonEvent(item, Date.parse('2026-11-27T12:00:00+08:00'));
+    expect(rows[0]).toMatchObject({ venue: 'Монгол бөхийн өргөө', lat: 47.9177, needs_review: false, duration_minutes: 480 });
+  });
+});
+
+describe('duration + duration_by', () => {
+  it.each([
+    [8, 'цаг', 480],
+    [2, 'hour', 120],
+    ['1.5', 'Hours', 90],
+    [90, 'минут', 90],
+    [120, 'min', 120],
+    ['45', 'мин', 45],
+    [2, 'h', 120],
+    [1, 'өдөр', 1440],
+  ])('%s %s → %d min', (value, unit, minutes) => {
+    expect(durationWithUnit(value, unit)).toBe(minutes);
+  });
+
+  it('returns null for unknown units and out-of-range values so the heuristics take over', () => {
+    expect(durationWithUnit(2, 'x')).toBeNull();
+    expect(durationWithUnit(2, null)).toBeNull();
+    expect(durationWithUnit(5, 'мин')).toBeNull();
+  });
+
+  it('is used by mapJsonEvent ahead of the hours/minutes guess', () => {
+    const now = Date.parse('2026-11-27T12:00:00+08:00');
+    const base = { id: 1, name: 'x', date: '2026-12-01 19:00' };
+    expect(mapJsonEvent({ ...base, duration: 20, duration_by: 'мин' }, now).rows[0].duration_minutes).toBe(20);
+    expect(mapJsonEvent({ ...base, duration: 30, duration_by: 'цаг' }, now).rows[0].duration_minutes).toBe(150); // 30 цаг боломжгүй → ангиллын default
+    expect(mapJsonEvent({ ...base, duration: 3, duration_by: 1 }, now).rows[0].duration_minutes).toBe(180); // үл мэдэгдэх нэгж → ≤24 бол цаг
   });
 });

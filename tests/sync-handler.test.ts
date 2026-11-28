@@ -225,6 +225,73 @@ describe('/api/sync-ticketmn', () => {
     });
   });
 
+  describe('venue from a secondary endpoint found in the lazy event chunk', () => {
+    const CDN = 'https://cdna.germedia.uk/front_v3/x/assets/';
+    const shell = `<div id="root"></div><script type="module" src="${CDN}index-1.js"></script>`;
+    const indexJs = 'const Fe="https://tapi0.ticket.mn/";q({baseUrl:`${Fe}v1`});const r=()=>import("./event-route-9.js"),l=()=>import("./login-route-2.js");const e={one:t=>`/event/${t}/`};';
+    const eventChunk = 'const d={dx:t=>`/event/datx/${t}/`};t("Хаана")';
+    let venueBody: unknown;
+    let apiUrls: string[];
+
+    beforeEach(() => {
+      apiUrls = [];
+      const original = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
+        const url = String(input);
+        if (url === 'https://ticket.mn/') return new Response(shell, { status: 200 });
+        if (url === 'https://ticket.mn/sitemap.xml') return new Response('<loc>https://https://www.ticket.mn/event/3353</loc><loc>https://https://www.ticket.mn/event/3369</loc>', { status: 200 });
+        if (url.startsWith(CDN)) {
+          ticketCalls.push(url);
+          if (url.endsWith('index-1.js')) return new Response(indexJs, { status: 200 });
+          if (url.endsWith('event-route-9.js')) return new Response(eventChunk, { status: 200 });
+          return new Response('', { status: 404 });
+        }
+        if (/^https:\/\/(tapi0\.)?ticket\.mn\//.test(url)) {
+          apiUrls.push(url);
+          const detail = /^https:\/\/tapi0\.ticket\.mn\/v1\/event\/(\d+)\/$/.exec(url);
+          if (detail) {
+            return Response.json({ id: Number(detail[1]), name: `Эвент ${detail[1]}`, duration: 8, duration_by: 'цаг', eventdates: [{ id: Number(detail[1]) + 10000, date: '2026-11-28T13:00:00+08:00', is_upcoming: true }] });
+          }
+          const datx = /\/v1\/event\/datx\/(\d+)\/$/.exec(url);
+          if (datx && url.startsWith('https://tapi0.ticket.mn/') && Number(datx[1]) > 10000) return Response.json(venueBody);
+          return new Response('{"detail":"Not found."}', { status: 404 });
+        }
+        return original(input, init);
+      });
+    });
+
+    it('fetches the lazy chunk, finds the per-date endpoint and resolves every venue', async () => {
+      venueBody = { id: 1, hall: { name: 'Монгол бөхийн өргөө' }, w3w: 'a.b.c' };
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      expect(out.body).toMatchObject({ ok: true, upserted: 2 });
+      const events = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!.args.p_events as Record<string, unknown>[];
+      expect(events).toHaveLength(2);
+      for (const e of events) {
+        expect(e).toMatchObject({ venue: 'Монгол бөхийн өргөө', lat: 47.9177, lng: 106.9422, needs_review: false, duration_minutes: 480 });
+      }
+      const error = String(out.body.error);
+      expect(error).toContain('Байршлын endpoint: tapi0.ticket.mn/v1/event/datx/{date_id}/');
+      expect(error).not.toContain('Байршил шалгах');
+      // event chunk татагдсан, login chunk-д хүрээгүй; API зөвхөн ticket.mn хостууд руу.
+      expect(ticketCalls.some((u) => u.endsWith('event-route-9.js'))).toBe(true);
+      expect(apiUrls.every((u) => /^https:\/\/(tapi0\.)?ticket\.mn\//.test(u))).toBe(true);
+    });
+
+    it('prints the upgraded venue diagnostic when no endpoint returns a venue', async () => {
+      venueBody = { id: 1, seatmap_type: 2, ready: true };
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      const error = String(out.body.error);
+      expect(out.body).toMatchObject({ ok: true, upserted: 2 });
+      expect(error).toContain('Байршил шалгах (2/2)');
+      expect(error).toContain('[Байршлын схем — байршлын endpoint олдсонгүй]');
+      expect(error).toContain('lazy chunks(2): event-route-9.js(200)');
+      expect(error).toContain('/event/datx/${…}');
+      expect(error).toMatch(/GET tapi0\.ticket\.mn\/v1\/event\/datx\/1\d{4}\/ \(date id\) → 200 keys:\[id,seatmap_type,ready\]/);
+      expect(error).toContain('first: {"id":1,"seatmap_type":2,"ready":true}');
+      expect(error.length).toBeLessThanOrEqual(2800);
+    });
+  });
+
   it('logs a diagnostic when the home page is blocked', async () => {
     homeStatus = 403;
     const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
