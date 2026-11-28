@@ -20,6 +20,7 @@ import {
 import { API_SCHEMA, supabaseRest } from './supabase';
 import { SHOW_BETA_CONSENT } from './features';
 import { getOrCreateDeviceHash, isAutomatedBrowser } from './deviceId';
+import { getUsageStats } from './usageStats';
 
 export function getConsent(): BetaConsent | null {
   try {
@@ -70,7 +71,8 @@ function send(events: BetaEvent[], urgent: boolean): Promise<boolean> | boolean 
 }
 
 const telemetry = createTelemetry({
-  enabled: () => supabaseRest !== null && !isAutomatedBrowser() && telemetryEnabled(consent, window.location.pathname, SHOW_BETA_CONSENT),
+  // «Хэрэглээний статистик илгээх» унтраалттай бол юу ч бүртгэхгүй (дараалалд байсныг ч хаяна — flush цэвэрлэнэ).
+  enabled: () => supabaseRest !== null && !isAutomatedBrowser() && getUsageStats() && telemetryEnabled(consent, window.location.pathname, SHOW_BETA_CONSENT),
   send,
   now: () => Date.now(),
 });

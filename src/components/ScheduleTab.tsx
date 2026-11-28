@@ -4,6 +4,7 @@ import { ArrivalsTab } from './ArrivalsTab';
 import { PageHeader } from './Brand';
 import { EventsTab } from './EventsTab';
 import { Segmented } from './ui';
+import { UsageStatsToggle } from './UsageStatsToggle';
 
 type View = 'events' | 'arrivals';
 
@@ -32,6 +33,9 @@ export function ScheduleTab({ onShowOnMap }: { onShowOnMap: (e: UBEvent) => void
         />
       </div>
       {view === 'events' ? <EventsTab onShowOnMap={onShowOnMap} onLiveChange={setEventsLive} /> : <ArrivalsTab />}
+      <div className="px-4 pb-6">
+        <UsageStatsToggle />
+      </div>
     </div>
   );
 }

@@ -84,10 +84,13 @@ export interface PresenceState {
   isPwa: boolean;
   userAgent: string;
   viewportWidth: number;
+  /** Ерөнхий бүс илгээх эсэх («Хэрэглээний статистик илгээх»); анхдагч true. */
+  shareZone?: boolean;
 }
 
 export function buildHeartbeat(s: PresenceState): HeartbeatPayload {
-  const zone = s.gps ? classifyUbZone(s.gps.lat, s.gps.lng) : null;
+  // «Хэрэглээний статистик илгээх» унтраалттай бол ерөнхий бүсийг ч илгээхгүй (heartbeat өөрөө явсаар).
+  const zone = s.gps && s.shareZone !== false ? classifyUbZone(s.gps.lat, s.gps.lng) : null;
   return {
     p_device_hash: s.deviceHash,
     p_is_logged_in: s.profile !== null,
