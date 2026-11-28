@@ -25,6 +25,8 @@ export interface ClusterItem {
   tone: ClusterTone;
   /** Сонгосон цэг — үргэлж тусдаа. */
   pinned?: boolean;
+  /** Тооцоолсон хүний тоо (мэдэгдэхгүй бол null). */
+  crowd?: number | null;
 }
 
 export interface MapCluster {
@@ -37,6 +39,8 @@ export interface MapCluster {
   tone: ClusterTone;
   /** Оргил цэг агуулсан — «ОРГИЛ» шошго харагдана. */
   peak: boolean;
+  /** Оргил гишүүдийн тооцоолсон хүний нийлбэр — «ОРГИЛ» шошгыг хязгаарлахад эрэмбэлнэ. */
+  peakCrowd: number;
   bounds: { south: number; west: number; north: number; east: number };
 }
 
@@ -122,9 +126,37 @@ export function clusterItems(
       ids,
       tone,
       peak: members.some((m) => m.it.tone === 'peak'),
+      peakCrowd: members.reduce((sum, m) => sum + (m.it.tone === 'peak' ? Math.max(0, m.it.crowd ?? 0) : 0), 0),
       bounds,
     });
   }
   clusters.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { singles, clusters };
+}
+
+/** «ОРГИЛ» шошготой бөөгнөрөл харагдаж буйн энэ хувиас их бол хязгаарлана. */
+export const PEAK_LABEL_MAX_SHARE = 1 / 3;
+/** Хязгаарласан үед шошгоо хадгалах бөөгнөрлийн тоо. */
+export const PEAK_LABEL_TOP_N = 3;
+
+export interface PeakLabelPick {
+  /** «ОРГИЛ» шошго харагдах бөөгнөрлийн id. */
+  labeled: Set<string>;
+  /** Оргил цэг агуулсан харагдаж буй бөөгнөрлийн тоо (хязгаарлахаас өмнө). */
+  peakCount: number;
+  visibleCount: number;
+  limited: boolean;
+}
+
+/**
+ * Харагдаж буй бөөгнөрлийн гуравны нэгээс илүү нь оргил бол шошго утгаа алдана — тэр үед зөвхөн
+ * тооцоолсон хүний тоогоор эхний 3-т л «ОРГИЛ» үлдээнэ (тэнцвэл id-аар).
+ */
+export function pickPeakLabels(visible: MapCluster[]): PeakLabelPick {
+  const peaks = visible.filter((c) => c.peak);
+  const limited = peaks.length > visible.length * PEAK_LABEL_MAX_SHARE;
+  const chosen = limited
+    ? [...peaks].sort((a, b) => b.peakCrowd - a.peakCrowd || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, PEAK_LABEL_TOP_N)
+    : peaks;
+  return { labeled: new Set(chosen.map((c) => c.id)), peakCount: peaks.length, visibleCount: visible.length, limited };
 }

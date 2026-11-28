@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLUSTER_DISABLE_ZOOM, clusterCountText, clusterItems, clusterLabel, type ClusterItem } from '../shared/mapClusters';
+import { CLUSTER_DISABLE_ZOOM, clusterCountText, clusterItems, clusterLabel, pickPeakLabels, type ClusterItem, type MapCluster } from '../shared/mapClusters';
 
 // Сүхбаатарын талбайн орчим: A, B, C хоорондоо ~100–150 м; D ~3 км зайтай.
 const A: ClusterItem = { id: 'a', lat: 47.9187, lng: 106.9177, tone: 'idle' };
@@ -60,5 +60,32 @@ describe('cluster labels', () => {
   it('caps the count text', () => {
     expect(clusterCountText(7)).toBe('7');
     expect(clusterCountText(120)).toBe('99+');
+  });
+});
+
+describe('pickPeakLabels', () => {
+  const cl = (id: string, peak: boolean, peakCrowd = 0): MapCluster => ({
+    id, lat: 0, lng: 0, count: 2, ids: [id], tone: peak ? 'peak' : 'idle', peak, peakCrowd, bounds: { south: 0, west: 0, north: 0, east: 0 },
+  });
+
+  it('sums only peak members into peakCrowd', () => {
+    const c = clusterItems([{ ...A, crowd: 900 }, { ...C, crowd: 2500 }, { ...B, crowd: 400 }], 13).clusters[0];
+    expect(c.peakCrowd).toBe(2500);
+  });
+
+  it('keeps every ОРГИЛ label when at most a third are peak', () => {
+    const r = pickPeakLabels([cl('a', true, 10), cl('b', false), cl('c', false), cl('d', true, 5), cl('e', false), cl('f', false)]);
+    expect(r).toMatchObject({ peakCount: 2, visibleCount: 6, limited: false });
+    expect([...r.labeled].sort()).toEqual(['a', 'd']);
+  });
+
+  it('limits to the top 3 by crowd when more than a third are peak', () => {
+    const r = pickPeakLabels([cl('a', true, 100), cl('b', true, 3000), cl('c', true, 500), cl('d', true, 2500), cl('e', false)]);
+    expect(r).toMatchObject({ peakCount: 4, visibleCount: 5, limited: true });
+    expect([...r.labeled].sort()).toEqual(['b', 'c', 'd']);
+  });
+
+  it('handles no clusters', () => {
+    expect(pickPeakLabels([])).toMatchObject({ peakCount: 0, visibleCount: 0, limited: false });
   });
 });

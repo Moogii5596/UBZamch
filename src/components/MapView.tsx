@@ -7,7 +7,7 @@ import type { VenuePin } from '../../shared/venueRadar';
 import type { SurgeState } from '../../shared/ubTime';
 import type { LiveSignal, ReportSignalType } from '../../shared/liveSignals';
 import { labelPriority, microLabel, pickVisibleLabels, type LabelCandidate, type LabelKind } from '../../shared/pinLabels';
-import { clusterCountText, clusterItems, clusterLabel, type ClusterItem, type ClusterTone, type MapCluster } from '../../shared/mapClusters';
+import { clusterCountText, clusterItems, clusterLabel, pickPeakLabels, type ClusterItem, type ClusterTone, type MapCluster } from '../../shared/mapClusters';
 import { UB_CENTER } from '../lib/util';
 import { PIN_ICON, SIGNAL_COLOR, SIGNAL_ICON, VENUE_ICON, markerSvg, type MarkerIcon } from '../lib/markerSvg';
 import { CanvasHeatLayer, type HeatLayerPoint } from './CanvasHeatLayer';
@@ -198,15 +198,15 @@ const LIVE_RING = { color: SIGNAL_COLOR.live, weight: 1, opacity: 0.35, fillColo
 const CLUSTER_COLOR: Record<ClusterTone, string> = SIGNAL_COLOR;
 
 /** Бөөгнөрлийн цэг: тоо + утгат өнгөт цагираг; оргил цэг агуулсан бол «ОРГИЛ» шошго үргэлж харагдана. */
-function clusterIcon(c: MapCluster): L.DivIcon {
-  const label = clusterLabel(c);
+function clusterIcon(c: MapCluster, showPeak: boolean): L.DivIcon {
+  const label = clusterLabel({ peak: c.peak && showPeak });
   const text = clusterCountText(c.count);
   const key = `cluster|${c.tone}|${text}|${label}`;
   let icon = iconCache.get(key);
   if (!icon) {
     icon = L.divIcon({
       className: '',
-      html: `<div class="ubz-m ubz-cl${c.peak ? ' ubz-m-pulse' : ''}" style="--c:${CLUSTER_COLOR[c.tone]}"><span>${text}</span>${label ? `<b>${label}</b>` : ''}</div>`,
+      html: `<div class="ubz-m ubz-cl${label ? ' ubz-m-pulse' : ''}" style="--c:${CLUSTER_COLOR[c.tone]}"><span>${text}</span>${label ? `<b>${label}</b>` : ''}</div>`,
       iconSize: [38, 38],
       iconAnchor: [19, 19],
     });
@@ -216,7 +216,7 @@ function clusterIcon(c: MapCluster): L.DivIcon {
 }
 
 /** Бөөгнөрлийг дарахад гишүүдээ багтаах хэмжээнд томруулна (задарна). */
-function ClusterMarkers({ clusters }: { clusters: MapCluster[] }) {
+function ClusterMarkers({ clusters, peakLabeled }: { clusters: MapCluster[]; peakLabeled: Set<string> }) {
   const map = useMap();
   return (
     <>
@@ -224,7 +224,7 @@ function ClusterMarkers({ clusters }: { clusters: MapCluster[] }) {
         <Marker
           key={`cl:${c.id}`}
           position={[c.lat, c.lng]}
-          icon={clusterIcon(c)}
+          icon={clusterIcon(c, peakLabeled.has(c.id))}
           zIndexOffset={c.peak ? 1500 : c.tone === 'idle' ? 0 : 1200}
           title={`${c.count} цэг`}
           eventHandlers={{
@@ -256,9 +256,15 @@ function MapBridge({ onReady }: { onReady: (map: L.Map | null) => void }) {
   return null;
 }
 
-/** Шошгоны давхцлыг zoom бүрт дахин тооцохын тулд zoomend-ийг сонсоно. */
-function ZoomWatcher({ onZoom }: { onZoom: (zoom: number) => void }) {
-  useMapEvents({ zoomend: (e) => onZoom(e.target.getZoom()) });
+/** Шошгоны давхцлыг zoom бүрт дахин тооцохын тулд zoomend-ийг; харагдаж буй хүрээг moveend-ийг сонсоно. */
+function ViewWatcher({ onZoom, onBounds }: { onZoom: (zoom: number) => void; onBounds: (b: L.LatLngBounds) => void }) {
+  const map = useMapEvents({
+    zoomend: (e) => onZoom(e.target.getZoom()),
+    moveend: (e) => onBounds(e.target.getBounds()),
+  });
+  useEffect(() => {
+    onBounds(map.getBounds());
+  }, [map, onBounds]);
   return null;
 }
 
@@ -315,14 +321,28 @@ export function MapView({
   const clustered = useMemo(() => {
     const items: ClusterItem[] = [];
     for (const p of pins) items.push({ id: `p|${p.id}`, lat: p.lat, lng: p.lng, tone: p.category === 'hot' && p.demand === 'high' ? 'surge' : 'idle', pinned: p.id === selectedId });
-    if (venueMode !== 'hidden') for (const v of venues) items.push({ id: `v|${v.id}`, lat: v.lat, lng: v.lng, tone: v.state, pinned: v.id === selectedVenueId });
-    for (const s of spots) items.push({ id: `s|${s.id}`, lat: s.lat, lng: s.lng, tone: s.state, pinned: s.id === selectedSpotId });
+    if (venueMode !== 'hidden') for (const v of venues) items.push({ id: `v|${v.id}`, lat: v.lat, lng: v.lng, tone: v.state, crowd: v.crowd, pinned: v.id === selectedVenueId });
+    for (const s of spots) items.push({ id: `s|${s.id}`, lat: s.lat, lng: s.lng, tone: s.state, crowd: s.crowd, pinned: s.id === selectedSpotId });
     for (const g of signals) items.push({ id: `g|${g.id}`, lat: g.lat, lng: g.lng, tone: 'live', pinned: `sig:${g.id}` === selectedSpotId });
     for (const u of utilities) items.push({ id: `u|${u.id}`, lat: u.lat, lng: u.lng, tone: 'idle', pinned: u.id === selectedUtilityId });
     for (const k of pickups) items.push({ id: `k|${k.id}`, lat: k.pickup_lat, lng: k.pickup_lng, tone: 'surge', pinned: k.id === selectedPickupId });
     return clusterItems(items, zoom);
   }, [pins, venues, venueMode, spots, signals, utilities, pickups, selectedId, selectedVenueId, selectedSpotId, selectedUtilityId, selectedPickupId, zoom]);
   const single = clustered.singles;
+
+  // «ОРГИЛ» шошго: харагдаж буй бөөгнөрлийн ⅓-ээс олон нь оргил бол зөвхөн хүний тоогоор эхний 3-т.
+  const [viewBounds, setViewBounds] = useState<L.LatLngBounds | null>(null);
+  const peakPick = useMemo(() => {
+    const visible = viewBounds ? clustered.clusters.filter((c) => viewBounds.contains([c.lat, c.lng])) : clustered.clusters;
+    return pickPeakLabels(visible);
+  }, [clustered, viewBounds]);
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    console.debug(
+      `[clusters] ОРГИЛ: ${peakPick.peakCount}/${peakPick.visibleCount} харагдаж буй бөөгнөрөл` +
+        (peakPick.limited ? ` → хүний тоогоор эхний ${peakPick.labeled.size}-т л шошго` : ''),
+    );
+  }, [peakPick]);
 
   // Бичил шошго: хотын хэмжээнд зөвхөн хамгийн чухал, хоорондоо зайтай цөөн цэгт; гудамжны хэмжээнд давхцахгүй бүгдэд.
   const labeled = useMemo(() => {
@@ -355,7 +375,7 @@ export function MapView({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       />
       <MapBridge onReady={onReady} />
-      <ZoomWatcher onZoom={setZoom} />
+      <ViewWatcher onZoom={setZoom} onBounds={setViewBounds} />
       {heatPoints.length > 0 && <CanvasHeatLayer points={heatPoints} opacity={0.48} />}
       {pins.filter((pin) => single.has(`p|${pin.id}`)).map((pin) => (
         <Marker
@@ -426,7 +446,7 @@ export function MapView({
           eventHandlers={{ click: () => onSelectPickup(p.id) }}
         />
       ))}
-      <ClusterMarkers clusters={clustered.clusters} />
+      <ClusterMarkers clusters={clustered.clusters} peakLabeled={peakPick.labeled} />
       {userPos && <Marker position={userPos} icon={meIcon} interactive={false} zIndexOffset={2000} />}
     </MapContainer>
   );
