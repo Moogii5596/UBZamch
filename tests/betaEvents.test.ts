@@ -62,6 +62,14 @@ describe('consent', () => {
     expect(telemetryEnabled('accepted', '/admin/')).toBe(false);
   });
 
+  it('without the consent screen: on by default, still off after an explicit decline and on /admin', () => {
+    expect(telemetryEnabled(null, '/', false)).toBe(true);
+    expect(telemetryEnabled('accepted', '/', false)).toBe(true);
+    expect(telemetryEnabled('minimal', '/', false)).toBe(false);
+    expect(telemetryEnabled(null, '/admin', false)).toBe(false);
+    expect(telemetryEnabled('accepted', '/admin/', false)).toBe(false);
+  });
+
   it('asks on first visit only, and never on /admin', () => {
     expect(shouldAskConsent(null, '/')).toBe(true);
     expect(shouldAskConsent('accepted', '/')).toBe(false);

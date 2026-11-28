@@ -22,9 +22,14 @@ export function isAdminPath(pathname: string): boolean {
   return pathname.replace(/\/+$/, '') === '/admin';
 }
 
-/** Бүртгэл зөвхөн жолооч тодорхой зөвшөөрсөн, мөн /admin биш үед ажиллана. */
-export function telemetryEnabled(consent: BetaConsent | null, pathname: string): boolean {
-  return consent === 'accepted' && !isAdminPath(pathname);
+/**
+ * Бүртгэл ажиллах эсэх. /admin дээр хэзээ ч биш.
+ *  requireConsent = true  — зөвхөн «Зөвшөөрөөд эхлэх» дарсан төхөөрөмж (зөвшөөрлийн цонхтой горим).
+ *  requireConsent = false — анхдагчаар асаалттай; зөвхөн өмнө нь «Бүртгэлгүйгээр үзэх» сонгосон төхөөрөмж хасагдана.
+ */
+export function telemetryEnabled(consent: BetaConsent | null, pathname: string, requireConsent = true): boolean {
+  if (isAdminPath(pathname)) return false;
+  return requireConsent ? consent === 'accepted' : consent !== 'minimal';
 }
 
 /** Зөвшөөрлийн цонх: анхны удаа, /admin-аас бусад газар. */

@@ -1,7 +1,8 @@
 /**
  * Хаалттай туршилтын зан төлөвийн бүртгэл (browser тал). Логик нь shared/betaEvents.ts-д.
  *
- *  — Зөвхөн жолооч «Зөвшөөрөөд эхлэх» дарсан (taxiurtuu_beta_consent = 'accepted'), мөн /admin БИШ үед ажиллана.
+ *  — /admin дээр хэзээ ч ажиллахгүй. Зөвшөөрлийн цонх асаалттай (SHOW_BETA_CONSENT) үед зөвхөн «Зөвшөөрөөд эхлэх»
+ *    дарсан төхөөрөмж; унтраалттай үед анхдагчаар асаалттай (өмнө нь «Бүртгэлгүйгээр үзэх» сонгосноос бусад).
  *  — `track()` зөвхөн санах ойд нэмнэ; сүлжээ рүү 15 секунд тутам, эсвэл дэлгэц нуугдах / хаагдахад
  *    keepalive fetch-ээр багцлан илгээнэ — газрын зургийн товшилтыг удаашруулахгүй, батарей идэхгүй.
  *  — Координат, утасны дугаар, мөнгөн дүн хэзээ ч илгээхгүй. Сүлжээний алдааг чимээгүй өнгөрөөнө.
@@ -17,6 +18,7 @@ import {
   type BetaEventName,
 } from '../../shared/betaEvents';
 import { API_SCHEMA, supabaseRest } from './supabase';
+import { SHOW_BETA_CONSENT } from './features';
 import { getOrCreateDeviceHash, isAutomatedBrowser } from './deviceId';
 
 export function getConsent(): BetaConsent | null {
@@ -68,7 +70,7 @@ function send(events: BetaEvent[], urgent: boolean): Promise<boolean> | boolean 
 }
 
 const telemetry = createTelemetry({
-  enabled: () => supabaseRest !== null && !isAutomatedBrowser() && telemetryEnabled(consent, window.location.pathname),
+  enabled: () => supabaseRest !== null && !isAutomatedBrowser() && telemetryEnabled(consent, window.location.pathname, SHOW_BETA_CONSENT),
   send,
   now: () => Date.now(),
 });
@@ -87,7 +89,7 @@ let started = false;
 /** Нэг л удаа: 15 секундийн flush, харагдах / нуугдах үеийн session бүртгэл. */
 export function startTelemetry(): void {
   if (started || typeof window === 'undefined') return;
-  if (!telemetryEnabled(consent, window.location.pathname)) return;
+  if (!telemetryEnabled(consent, window.location.pathname, SHOW_BETA_CONSENT)) return;
   started = true;
   if (document.visibilityState === 'visible') telemetry.visible();
   window.setInterval(() => {
