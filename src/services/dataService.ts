@@ -18,7 +18,7 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
-import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
+import { DEFAULT_TRANSPORT_SCHEDULES, DEFAULT_VOKZAL_TRAINS, nextArrival, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
 import type { UbWeather } from '../../shared/weather';
 
 const MIN = 60_000;
@@ -720,39 +720,23 @@ export async function getFlights(): Promise<Flight[]> {
   return flights.sort((a, b) => a.eta - b.eta);
 }
 
-/** Улаанбаатар өртөөнд ирэх галт тэрэгнүүд (жишээ хуваарь). */
-export async function getTrains(): Promise<Train[]> {
-  const at = (m: number) => ANCHOR + m * MIN;
-  return [
-    {
-      id: 't-274',
-      trainNo: '№274',
-      from: 'Эрдэнэт',
-      eta: at(25),
-      tip: 'Шөнийн галт тэрэг — ачаатай, гэр бүлээрээ яваа зорчигчид.',
-    },
-    {
-      id: 't-272',
-      trainNo: '№272',
-      from: 'Дархан',
-      eta: at(70),
-      tip: 'Оюутан залуус олон. Их сургуулиудын хороолол руу.',
-    },
-    {
-      id: 't-275',
-      trainNo: '№275',
-      from: 'Замын-Үүд',
-      eta: at(150),
-      tip: 'Хилийн наймаачид — маш их ачаатай. Нарантуул, Барс зах руу.',
-    },
-    {
-      id: 't-285',
-      trainNo: '№285',
-      from: 'Сайншанд',
-      eta: at(240),
-      tip: 'Зорчигч цөөвтөр ч холын дуудлага гарах магадлалтай.',
-    },
-  ];
+/** Улаанбаатар өртөөнд ирэх галт тэрэгнүүд — УБТЗ-ийн бодит хуваарь (DEFAULT_VOKZAL_TRAINS) дээрх дараагийн ирэлт. */
+const UB_TRAINS: { id: string; trainNo: string; from: string; scheduleId: string }[] = [
+  { id: 't-264', trainNo: '№264', from: 'Сүхбаатар · Дархан', scheduleId: 'default:vokzal-264' },
+  { id: 't-311', trainNo: '№311', from: 'Эрдэнэт · Дархан', scheduleId: 'default:vokzal-311' },
+  { id: 't-285', trainNo: '№285', from: 'Сайншанд · Чойр', scheduleId: 'default:vokzal-285' },
+  { id: 't-275', trainNo: '№275', from: 'Замын-Үүд', scheduleId: 'default:vokzal-275' },
+  { id: 't-272', trainNo: '№272', from: 'Сүхбаатар · Дархан', scheduleId: 'default:vokzal-272' },
+];
+
+export async function getTrains(now: number = Date.now()): Promise<Train[]> {
+  const trains: Train[] = [];
+  for (const t of UB_TRAINS) {
+    const schedule = DEFAULT_VOKZAL_TRAINS.find((s) => s.id === t.scheduleId);
+    const eta = schedule ? nextArrival(schedule, now) : null;
+    if (eta !== null) trains.push({ id: t.id, trainNo: t.trainNo, from: t.from, eta });
+  }
+  return trains.sort((a, b) => a.eta - b.eta);
 }
 
 // ---------- Ээлж ----------

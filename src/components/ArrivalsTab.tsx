@@ -103,10 +103,6 @@ export function ArrivalsTab() {
                     <p className="text-xs text-slate-400">{inTime(t.eta, now)}</p>
                   </div>
                 </div>
-                <p className="mt-2 flex gap-1.5 text-sm leading-relaxed text-slate-300">
-                    <Lightbulb size={16} className="mt-0.5 shrink-0 text-slate-400" />
-                    {t.tip}
-                  </p>
               </li>
             ))}
           </ul>

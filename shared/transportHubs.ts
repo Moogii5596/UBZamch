@@ -276,8 +276,8 @@ export function rowToSchedule(row: TransportRow): TransportSchedule | null {
 }
 
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7];
-const seed = (id: string, hubId: HubId, transportType: TransportType, label: string, startTime: string, endTime: string | null, crowd: number, demand: 'high' | 'medium', notes: string | null = null): TransportSchedule => ({
-  id: `default:${id}`, hubId, transportType, label, startTime, endTime, daysOfWeek: ALL_DAYS, crowd, demand, isEstimated: true, isActive: true, notes,
+const seed = (id: string, hubId: HubId, transportType: TransportType, label: string, startTime: string, endTime: string | null, crowd: number, demand: 'high' | 'medium', notes: string | null = null, isEstimated = true): TransportSchedule => ({
+  id: `default:${id}`, hubId, transportType, label, startTime, endTime, daysOfWeek: ALL_DAYS, crowd, demand, isEstimated, isActive: true, notes,
 });
 
 /** Олон улсын нислэгийн анхдагч 3 давалгаа (тооцоолсон; /admin → Буудал-аас засна). */
@@ -293,12 +293,22 @@ export const DEFAULT_TENGER_WINDOWS: TransportSchedule[] = [
   seed('tenger-2', 'tenger_bus', 'bus', 'Хэнтий, Дорнод, говийн оройн буулт', '18:00', '21:30', 250, 'high'),
 ];
 
+/**
+ * Улаанбаатар өртөөнд ирэх зорчигчийн галт тэрэг — УБТЗ eticket-ээс татсан бодит хуваарь
+ * (scripts/scrape-ubtz.mjs → scripts/ubtz-report.md, 2026-11-29). Бүгд өдөр бүр явдаг.
+ * №264 ба №311 Дарханд нийлж 06:15-д хамт ирнэ. Migration 0020-ийн seed-тэй ижил.
+ */
+export const DEFAULT_VOKZAL_TRAINS: TransportSchedule[] = [
+  seed('vokzal-264', 'vokzal', 'train', '№264 Сүхбаатар → УБ', '06:15', null, 300, 'high', 'Дарханаар; №311-тэй нийлж ирнэ', false),
+  seed('vokzal-311', 'vokzal', 'train', '№311 Эрдэнэт → УБ', '06:15', null, 300, 'high', 'Дарханаар; №264-тэй нийлж ирнэ', false),
+  seed('vokzal-285', 'vokzal', 'train', '№285 Сайншанд → УБ', '07:05', null, 250, 'medium', 'Чойр, Баянаар', false),
+  seed('vokzal-275', 'vokzal', 'train', '№275 Замын-Үүд → УБ', '09:20', null, 450, 'high', 'Сайншанд, Чойроор', false),
+  seed('vokzal-272', 'vokzal', 'train', '№272 Сүхбаатар → УБ', '15:20', null, 350, 'medium', 'Дарханаар, өдрийн галт тэрэг', false),
+];
+
 /** Supabase холбогдоогүй үед (демо горим) ашиглах анхдагч хуваарь — migration-ийн seed-тэй ижил. */
 export const DEFAULT_TRANSPORT_SCHEDULES: TransportSchedule[] = [
-  seed('vokzal-1', 'vokzal', 'train', 'Хойд чиглэл (Сүхбаатар, Дархан, Эрдэнэт)', '06:15', null, 400, 'high'),
-  seed('vokzal-2', 'vokzal', 'train', 'Өмнөд чиглэл (Замын-Үүд, Сайншанд)', '07:25', null, 500, 'high'),
-  seed('vokzal-3', 'vokzal', 'train', 'Өглөөний нэмэлт буулт', '08:30', null, 350, 'medium'),
-  seed('vokzal-4', 'vokzal', 'train', 'Оройн галт тэрэгний буулт', '19:40', null, 350, 'high'),
+  ...DEFAULT_VOKZAL_TRAINS,
   seed('dragon-1', 'dragon_bus', 'bus', 'Баруун аймгуудын шөнийн автобус', '06:00', '09:00', 300, 'high', 'Даваа өглөө ачаалал өндөр'),
   seed('dragon-2', 'dragon_bus', 'bus', 'Ойрын аймгуудын өдрийн буулт', '13:00', '16:00', 200, 'medium'),
   seed('dragon-3', 'dragon_bus', 'bus', 'Дархан, Эрдэнэт, Булган оройн буулт', '18:30', '22:00', 350, 'high'),

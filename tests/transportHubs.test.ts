@@ -4,6 +4,7 @@ import {
   DEFAULT_AIRPORT_WAVES,
   DEFAULT_TENGER_WINDOWS,
   DEFAULT_TRANSPORT_SCHEDULES,
+  DEFAULT_VOKZAL_TRAINS,
   FLIGHT_BUFFER_MIN,
   buildHubPins,
   hubById,
@@ -12,6 +13,7 @@ import {
   waveStatus,
   type TransportSchedule,
 } from '../shared/transportHubs';
+import { getTrains } from '../src/services/dataService';
 
 const ub = (s: string) => Date.parse(`${s}:00+08:00`);
 const wave = (patch: Partial<TransportSchedule>): TransportSchedule => ({
@@ -193,5 +195,39 @@ describe('Драгон авто вокзал', () => {
     expect(hubById('dragon_bus')).toMatchObject({ lat: 47.9112, lng: 106.8217, defaultType: 'bus' });
     const pin = buildHubPins(DEFAULT_TRANSPORT_SCHEDULES, ub('2026-11-28T07:00')).find((p) => p.hub.id === 'dragon_bus');
     expect(pin?.hub).toMatchObject({ lat: 47.9112, lng: 106.8217 });
+  });
+});
+
+describe('Vokzal real train arrivals (UBTZ eticket, 2026-11-29)', () => {
+  it('replaces the guessed waves with the five daily trains', () => {
+    const vokzal = DEFAULT_TRANSPORT_SCHEDULES.filter((s) => s.hubId === 'vokzal');
+    expect(vokzal).toEqual(DEFAULT_VOKZAL_TRAINS);
+    expect(vokzal.map((s) => [s.label, s.startTime, s.isEstimated, s.daysOfWeek.length])).toEqual([
+      ['№264 Сүхбаатар → УБ', '06:15', false, 7],
+      ['№311 Эрдэнэт → УБ', '06:15', false, 7],
+      ['№285 Сайншанд → УБ', '07:05', false, 7],
+      ['№275 Замын-Үүд → УБ', '09:20', false, 7],
+      ['№272 Сүхбаатар → УБ', '15:20', false, 7],
+    ]);
+  });
+
+  it('migration 0020 deletes the vokzal rows directly and seeds the same trains', () => {
+    const sql = readFileSync(new URL('../supabase/migrations/0020_ubzamch_vokzal_real_trains.sql', import.meta.url), 'utf8');
+    expect(sql).toContain("delete from public.ubzamch_transport_schedules where hub_id = 'vokzal';");
+    const flat = sql.replace(/ {2,}/g, ' ');
+    for (const t of DEFAULT_VOKZAL_TRAINS) {
+      expect(flat).toContain(`('vokzal', 'train', '${t.label}', '${t.startTime}', null, '{1,2,3,4,5,6,7}', ${t.crowd}, '${t.demand}', false, true, '${t.notes}')`);
+    }
+  });
+
+  it('getTrains returns the next real arrival of each train in Ulaanbaatar time', async () => {
+    const trains = await getTrains(ub('2026-11-30T08:00'));
+    expect(trains.map((t) => [t.trainNo, new Date(t.eta).toISOString()])).toEqual([
+      ['№275', '2026-11-30T01:20:00.000Z'],
+      ['№272', '2026-11-30T07:20:00.000Z'],
+      ['№264', '2026-11-30T22:15:00.000Z'],
+      ['№311', '2026-11-30T22:15:00.000Z'],
+      ['№285', '2026-11-30T23:05:00.000Z'],
+    ]);
   });
 });
