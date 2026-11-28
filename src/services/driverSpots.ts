@@ -13,7 +13,7 @@ import {
   type DriverSpotRow,
   type SpotCategory,
 } from '../../shared/driverSpots';
-import { deviceHash } from './signals';
+import { getOrCreateDeviceHash } from '../lib/deviceId';
 
 const HOUR = 3_600_000;
 const KEYS = { local: 'ubz.driverSpots.v1', votes: 'ubz.spotVotes.v1' } as const;
@@ -116,7 +116,7 @@ export async function addDriverSpot(input: NewDriverSpot): Promise<DriverSpot> {
       p_lat: input.lat,
       p_lng: input.lng,
       p_is_24h: input.is24h,
-      p_device_hash: deviceHash(),
+      p_device_hash: getOrCreateDeviceHash(),
     });
     const spot = r.spot ? rowToSpot(r.spot) : null;
     if (!spot) throw new Error(OFFLINE);
@@ -138,7 +138,7 @@ export async function addDriverSpot(input: NewDriverSpot): Promise<DriverSpot> {
 /** «Нээлттэй байна» / «Хаасан байна» — нэг төхөөрөмжөөс нэг цэгт 12 цагт нэг удаа. */
 export async function verifyDriverSpot(spotId: string, status: 'open' | 'closed'): Promise<{ added: boolean }> {
   if (supabase && spotsLive) {
-    const r = await rpc('ubzamch_verify_driver_spot', { p_spot_id: spotId, p_status: status, p_device_hash: deviceHash() });
+    const r = await rpc('ubzamch_verify_driver_spot', { p_spot_id: spotId, p_status: status, p_device_hash: getOrCreateDeviceHash() });
     if (!r.already) rememberVote(spotId, status);
     return { added: !r.already };
   }

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import { deviceHash } from '../services/signals';
+import { getOrCreateDeviceHash, isAutomatedBrowser } from '../lib/deviceId';
 import { classifyUbZone } from '../../shared/ubZones';
 import { HEARTBEAT_DEBOUNCE_MS, HEARTBEAT_INTERVAL_MS, buildHeartbeat, shouldPingOnResume, shouldSendHeartbeat } from '../../shared/presence';
 
@@ -32,14 +32,15 @@ export function usePresenceHeartbeat({ tab, profile, gps }: Args): void {
 
   useEffect(() => {
     const client = supabase;
-    if (!client) return;
+    // Автомат browser (deploy-ийн зураг авагч, холбоосны preview) идэвхтэй хэрэглэгчид тоологдохгүй.
+    if (!client || isAutomatedBrowser()) return;
 
     const send = () => {
       if (!shouldSendHeartbeat(window.location.pathname, document.visibilityState)) return;
       const s = latest.current;
       try {
         const payload = buildHeartbeat({
-          deviceHash: deviceHash(),
+          deviceHash: getOrCreateDeviceHash(),
           profile: s.profile,
           appTab: s.tab,
           gps: s.gps ? { lat: s.gps[0], lng: s.gps[1] } : null,

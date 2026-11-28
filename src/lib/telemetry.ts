@@ -17,7 +17,7 @@ import {
   type BetaEventName,
 } from '../../shared/betaEvents';
 import { API_SCHEMA, supabaseRest } from './supabase';
-import { deviceHash } from '../services/signals';
+import { getOrCreateDeviceHash, isAutomatedBrowser } from './deviceId';
 
 export function getConsent(): BetaConsent | null {
   try {
@@ -58,7 +58,7 @@ function send(events: BetaEvent[], urgent: boolean): Promise<boolean> | boolean 
         apikey: supabaseRest.key,
         Authorization: `Bearer ${supabaseRest.key}`,
       },
-      body: JSON.stringify({ p_device_hash: deviceHash(), p_user_label: userLabel, p_events: events }),
+      body: JSON.stringify({ p_device_hash: getOrCreateDeviceHash(), p_user_label: userLabel, p_events: events }),
     })
       .then((res) => res.ok)
       .catch(() => false);
@@ -68,7 +68,7 @@ function send(events: BetaEvent[], urgent: boolean): Promise<boolean> | boolean 
 }
 
 const telemetry = createTelemetry({
-  enabled: () => supabaseRest !== null && telemetryEnabled(consent, window.location.pathname),
+  enabled: () => supabaseRest !== null && !isAutomatedBrowser() && telemetryEnabled(consent, window.location.pathname),
   send,
   now: () => Date.now(),
 });

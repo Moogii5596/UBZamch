@@ -4,7 +4,7 @@
  */
 import { supabase } from '../lib/supabase';
 import { overrideMap, rowToOverride, upsertOverride, type PinOverride, type PinOverrideCategory, type PinOverrideMap, type PinOverrideRow } from '../../shared/pinOverrides';
-import { deviceHash } from './signals';
+import { getOrCreateDeviceHash } from '../lib/deviceId';
 
 const OFFLINE = 'Хадгалж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.';
 
@@ -62,7 +62,7 @@ export async function savePinOverride(pin: string, input: SavePinOverrideInput):
     p_name: input.name,
     p_lat: input.lat,
     p_lng: input.lng,
-    p_device_hash: deviceHash(),
+    p_device_hash: getOrCreateDeviceHash(),
   });
   const saved = r.override ? rowToOverride(r.override) : null;
   if (!saved) throw new Error(OFFLINE);

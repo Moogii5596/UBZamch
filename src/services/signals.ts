@@ -3,6 +3,7 @@
  * Supabase холбогдоогүй бол (демо горим) энэ төхөөрөмжийн localStorage дээр ижил дүрмээр ажиллана.
  */
 import { supabase } from '../lib/supabase';
+import { getOrCreateDeviceHash } from '../lib/deviceId';
 import {
   CONFIRM_WINDOW_MIN,
   SIGNAL_META,
@@ -17,7 +18,7 @@ import {
 } from '../../shared/liveSignals';
 
 const MIN = 60_000;
-const KEYS = { device: 'ubz.deviceId.v1', local: 'ubz.liveSignals.v1', votes: 'ubz.signalVotes.v1' } as const;
+const KEYS = { local: 'ubz.liveSignals.v1', votes: 'ubz.signalVotes.v1' } as const;
 const COLUMNS = 'id, signal_type, target_id, title, note, lat, lng, confirmations, created_at, expires_at';
 const OFFLINE = 'Илгээж чадсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.';
 
@@ -42,17 +43,6 @@ function randomHex(bytes: number): string {
   const buf = new Uint8Array(bytes);
   crypto.getRandomValues(buf);
   return Array.from(buf, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-let memoryDevice: string | null = null;
-
-/** Нэргүй, төхөөрөмж (browser) тус бүрийн дугаар — давхар санал, спамаас сэргийлнэ. Хувийн мэдээлэл агуулахгүй. */
-export function deviceHash(): string {
-  const saved = read<string | null>(KEYS.device, null);
-  if (saved && /^[A-Za-z0-9_-]{16,64}$/.test(saved)) return saved;
-  memoryDevice ??= randomHex(16);
-  write(KEYS.device, memoryDevice);
-  return memoryDevice;
 }
 
 // ---------- Энэ төхөөрөмжийн саналууд («Баталсан» төлөв) ----------
@@ -134,7 +124,7 @@ export async function confirmTarget(target: { id: string; name: string; lat: num
       p_title: target.name.slice(0, 120),
       p_lat: target.lat,
       p_lng: target.lng,
-      p_device_hash: deviceHash(),
+      p_device_hash: getOrCreateDeviceHash(),
     });
     rememberVote(target.id);
     return { count: r.count ?? 1, added: !r.already };
@@ -161,7 +151,7 @@ export async function submitSignal(type: ReportSignalType, note: string, lat: nu
       p_note: cleanNote,
       p_lat: lat,
       p_lng: lng,
-      p_device_hash: deviceHash(),
+      p_device_hash: getOrCreateDeviceHash(),
     });
     const signal = r.signal ? rowToSignal(r.signal) : null;
     if (!signal) throw new Error(OFFLINE);
@@ -181,7 +171,7 @@ export async function submitSignal(type: ReportSignalType, note: string, lat: nu
 /** Өөр жолоочийн амьд дохио дээр «Үнэн байна»: +1, нас +10 мин (үүссэнээс хойш 60 мин хүртэл). */
 export async function upvoteSignal(id: string): Promise<{ added: boolean }> {
   if (supabase && signalsLive) {
-    const r = await rpc('ubzamch_upvote_signal', { p_signal_id: id, p_device_hash: deviceHash() });
+    const r = await rpc('ubzamch_upvote_signal', { p_signal_id: id, p_device_hash: getOrCreateDeviceHash() });
     rememberVote(id);
     return { added: !r.already };
   }
