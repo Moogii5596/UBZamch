@@ -24,7 +24,7 @@ export const VENUES: Venue[] = [
   { name: 'Corporate Hotel & Convention Centre', aliases: ['corporate hotel', 'corporate convention', 'корпорэйт конвеншн', 'корпорэйт'], lat: 47.9082, lng: 106.9219, crowd: 1000 },
   { name: 'Crocus Event Hall', aliases: ['crocus event hall', 'crocus', 'крокус'], lat: 47.9016, lng: 106.9035, crowd: 1200 },
   { name: 'Төв цэнгэлдэх хүрээлэн', aliases: ['төв цэнгэлдэх хүрээлэн', 'төв цэнгэлдэх', 'central stadium'], lat: 47.9013, lng: 106.9162, crowd: 10000 },
-  { name: 'Улсын цирк', aliases: ['улсын цирк', 'аса цирк', 'asa circus', 'цирк'], lat: 47.9125, lng: 106.9114, crowd: 1500 },
+  { name: 'Улсын цирк', aliases: ['улсын цирк', 'аса цирк', 'asa circus', 'asa arena', 'аса арена', 'цирк'], lat: 47.9125, lng: 106.9114, crowd: 1500 },
   { name: 'Чингис зочид буудал', aliases: ['чингис зочид буудал', 'chinggis hotel', 'chinggis khaan hotel'], lat: 47.9214, lng: 106.9428, crowd: 400 },
   { name: 'Шангри-Ла', aliases: ['шангри-ла', 'шангри ла', 'шангрила', 'shangri-la', 'shangri la', 'shangrila'], lat: 47.9116, lng: 106.9242, crowd: 800 },
   { name: 'МУБИС', aliases: ['мубис'], lat: 47.9212, lng: 106.9261, crowd: 300 },
@@ -38,6 +38,9 @@ export const VENUES: Venue[] = [
   { name: 'Цэргийн дуу бүжгийн эрдмийн чуулга', aliases: ['цэргийн дуу бүжгийн эрдмийн чуулга', 'цэргийн дуу бүжгийн чуулга', 'цдбэч'], lat: 47.9162, lng: 106.9686, crowd: 500 },
   { name: 'Үндэсний Урлагийн Их Театр', aliases: ['үндэсний урлагийн их театр', 'үуит'], lat: 47.9163, lng: 106.9178, crowd: 500 },
   { name: 'The Grand Hill', aliases: ['the grand hill', 'grand hill', 'гранд хилл', 'гранд хил'], lat: 47.9149, lng: 106.8902, crowd: 400 },
+  { name: 'Тэнгис кино театр', aliases: ['тэнгис кино театр', 'тэнгис кинотеатр', 'tengis cinema', 'tengis'], lat: 47.9244, lng: 106.906, crowd: 400 },
+  { name: 'Улаанбаатар театр', aliases: ['улаанбаатар театр', 'улаанбаатар чуулга', 'ulaanbaatar theatre', 'ulaanbaatar theater'], lat: 47.9225, lng: 106.9242, crowd: 500 },
+  { name: 'ITC таур / Ballroom ZU', aliases: ['itc таур', 'itc tower', 'ballroom zu', 'zu танхим'], lat: 47.914, lng: 106.922, crowd: 400 },
   { name: 'РЦНК (Русский дом)', aliases: ['рцнк', 'русский дом', 'оросын шинжлэх ухаан соёлын төв', 'оросын соёлын төв'], lat: 47.9242, lng: 106.9498, crowd: 450 },
 ];
 
@@ -117,6 +120,38 @@ export function provinceInVenue(...fields: (string | null | undefined)[]): strin
     if (!f) continue;
     const m = PROVINCE_RE.exec(normalizeVenueText(f));
     if (m) return m[0];
+  }
+  return null;
+}
+
+/**
+ * Гадаад улс / хотын нэрс. ЗӨВХӨН газрын нэрэнд (palace, hall) хэрэглэнэ — гарчигт хэзээ ч биш,
+ * эс бөгөөс «Япон соёлын өдөрлөг», «Солонгос хамтлагийн тоглолт» зэрэг УБ-ын эвент хасагдана.
+ */
+const OVERSEAS_WORDS = [
+  'singapore', 'сингапур', 'tokyo', 'токио', 'japan', 'япон', 'hongkong', 'hong kong', 'hong-kong', 'хонконг', 'macao', 'macau', 'макао',
+  'seoul', 'сөүл', 'korea', 'солонгос', 'beijing', 'бээжин', 'shanghai', 'шанхай', 'moscow', 'москва', 'chicago', 'washington',
+  'los angeles', 'new york', 'london', 'лондон', 'sydney', 'сидней', 'berlin', 'берлин', 'paris', 'парис', 'istanbul', 'истанбул',
+  'bangkok', 'бангкок', 'dubai', 'дубай', 'australia', 'австрали', 'europe', 'европ',
+];
+const OVERSEAS_RE = boundaryRe(OVERSEAS_WORDS);
+/** Богино товчлол: хоёр талаасаа үгийн заагтай байх ёстой (`usage` гэх мэтэд таарахгүй). */
+const OVERSEAS_EXACT_RE = new RegExp(`(?<![${LETTER}])(?:${['usa', 'сша', 'ану'].map(normalizeVenueText).join('|')})(?![${LETTER}])`);
+/**
+ * УБ-д гадаад хотын нэртэй газар элбэг: «Сөүлийн гудамж», «Tokyo ресторан», «Берлин бургер».
+ * Ийм бизнес / гудамжийн үг дагалдсан бол гадаад гэж үзэхгүй.
+ */
+const LOCAL_BUSINESS_RE = boundaryRe([
+  'гудамж', 'street', 'ресторан', 'restaurant', 'паб', 'pub', 'клуб', 'club', 'караоке', 'karaoke', 'lounge', 'лоунж', 'bar', 'баар', 'кафе', 'cafe', 'бургер', 'burger',
+]);
+
+/** Газрын нэр (palace, palace_en, hall …) гадаад улс / хотыг заасан эсэх. Таарсан үгийг буцаана. */
+export function overseasInVenue(...fields: (string | null | undefined)[]): string | null {
+  for (const f of fields) {
+    if (!f) continue;
+    const text = normalizeVenueText(f);
+    const m = OVERSEAS_RE.exec(text) ?? OVERSEAS_EXACT_RE.exec(text);
+    if (m && !LOCAL_BUSINESS_RE.test(text)) return m[0];
   }
   return null;
 }

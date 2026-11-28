@@ -84,7 +84,7 @@ describe('/api/sync-ticketmn', () => {
       skippedOutside: 0,
       unmapped: [],
       error: null,
-      summary: 'Дууслаа: 6 удахгүй болох УБ үзвэр хадгаллаа (0 орон нутаг алгассан, 3 хуучирсан мөр нуусан)',
+      summary: 'Дууслаа: 6 удахгүй болох УБ үзвэр хадгаллаа (0 орон нутаг / гадаад алгассан, 3 хуучирсан мөр нуусан)',
     });
     expect(outbound.map((o) => o.url)).toEqual(['https://ticket.mn/v1/upcoming_v3/']);
     expect(outbound[0].headers).toMatchObject({ Accept: 'application/json', Referer: 'https://ticket.mn/' });
@@ -115,10 +115,10 @@ describe('/api/sync-ticketmn', () => {
       });
     const out = await run({ method: 'GET', headers: CRON });
     expect(out.body).toMatchObject({ ok: true, upserted: 6, skippedOutside: 1, unmapped: ['Шинэ заал'] });
-    expect(out.body.summary).toContain('6 удахгүй болох УБ үзвэр хадгаллаа (1 орон нутаг алгассан');
-    expect(out.body.error).toBe('Байршил шалгах (1): Шинэ заал\nОрон нутаг гэж алгассан (1): Дархан-Уул аймгийн театр');
+    expect(out.body.summary).toContain('6 удахгүй болох УБ үзвэр хадгаллаа (1 орон нутаг / гадаад алгассан');
+    expect(out.body.error).toBe('Байршил шалгах (1): Шинэ заал\nОрон нутаг / гадаад гэж алгассан (1): Дархан-Уул аймгийн театр');
     const sync = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events_v2')!;
-    expect(sync.args.p_error).toBe('Байршил шалгах (1): Шинэ заал | Орон нутаг гэж алгассан (1): Дархан-Уул аймгийн театр');
+    expect(sync.args.p_error).toBe('Байршил шалгах (1): Шинэ заал | Орон нутаг / гадаад гэж алгассан (1): Дархан-Уул аймгийн театр');
     expect((sync.args.p_events as { venue: string }[]).some((e) => /Дархан/.test(e.venue))).toBe(false);
   });
 

@@ -11,7 +11,7 @@
  * Байршил үзвэрийн өдөр бүр дээр байдаг тул олон газар болдог эвентийн үзвэр бүр өөрийн газартай.
  * Цэвэр функц — сүлжээний дуудлагагүй.
  */
-import { UB_CENTER_FALLBACK, inUbBounds, matchVenue, provinceInTitle, provinceInVenue } from './_venues.js';
+import { UB_CENTER_FALLBACK, inUbBounds, matchVenue, overseasInVenue, provinceInTitle, provinceInVenue } from './_venues.js';
 
 export type EventCategory = 'Концерт' | 'Жүжиг' | 'Бөхийн барилдаан' | 'Спорт' | 'Цирк' | 'Бусад';
 
@@ -205,7 +205,7 @@ export interface UpcomingResult {
   stats: {
     events: number;
     eventdates: number;
-    /** Улаанбаатараас гадуур гэж алгассан үзвэр. */
+    /** Улаанбаатараас гадуур (орон нутаг эсвэл гадаад) гэж алгассан үзвэр. */
     outside: number;
     past: number;
     /** Эвент нь олдоогүй, эсвэл огноо/цаг/нэргүй тул алгассан. */
@@ -213,7 +213,7 @@ export interface UpcomingResult {
   };
   /** Лавлахад таараагүй, координатгүй УБ-ын газрын нэрс (хотын төв дээр, «Байршил шалгах»). */
   unmapped: string[];
-  /** Алгассан орон нутгийн газрын нэрс (лог-д). */
+  /** Алгассан орон нутаг / гадаадын газрын нэрс (лог-д). */
   outsideVenues: string[];
 }
 
@@ -266,7 +266,10 @@ export function mapUpcomingV3(payload: Json, nowMs: number): UpcomingResult {
 
     // Улаанбаатараас гадуурх: мэдэгдэж буй УБ-ын газар бол хэзээ ч шүүхгүй; координат байвал тэр нь шийднэ.
     if (!known) {
-      const outside = point ? !inUbBounds(point.lat, point.lng) : Boolean(provinceInVenue(palace, palaceEn, hallPalace, hallName) ?? provinceInTitle(title));
+      // Гадаад улс / хотыг зөвхөн газрын нэрээс шалгана (гарчгаас биш).
+      const outside = point
+        ? !inUbBounds(point.lat, point.lng)
+        : Boolean(provinceInVenue(palace, palaceEn, hallPalace, hallName) ?? overseasInVenue(palace, palaceEn, hallPalace, hallName) ?? provinceInTitle(title));
       if (outside) {
         stats.outside++;
         outsideVenues.add(venueName ?? title);

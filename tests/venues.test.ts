@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VENUES, inUbBounds, matchVenue, normalizeVenueText, provinceInTitle, provinceInVenue } from '../api/_venues';
+import { VENUES, inUbBounds, matchVenue, normalizeVenueText, overseasInVenue, provinceInTitle, provinceInVenue } from '../api/_venues';
 
 describe('matchVenue', () => {
   it('is case-insensitive and prefers the longest alias', () => {
@@ -72,5 +72,42 @@ describe('outside-Ulaanbaatar detection', () => {
     expect(inUbBounds(47.8617, 106.7989)).toBe(true); // Steppe Arena
     expect(inUbBounds(49.027, 104.044)).toBe(false); // Эрдэнэт
     expect(inUbBounds(49.4867, 105.9228)).toBe(false); // Дархан
+  });
+});
+
+describe('venues added from the live "Байршил шалгах" list', () => {
+  it('matches ASA Arena, Tengis, Ulaanbaatar Theatre and ITC / Ballroom ZU', () => {
+    const cases: [string, string, number, number, number][] = [
+      ['ASA Arena', 'Улсын цирк', 47.9125, 106.9114, 1500],
+      ['АСА АРЕНА', 'Улсын цирк', 47.9125, 106.9114, 1500],
+      ['Тэнгис кино театр', 'Тэнгис кино театр', 47.9244, 106.906, 400],
+      ['Tengis Cinema, 3-р танхим', 'Тэнгис кино театр', 47.9244, 106.906, 400],
+      ['Улаанбаатар театр', 'Улаанбаатар театр', 47.9225, 106.9242, 500],
+      ['"Улаанбаатар" чуулга', 'Улаанбаатар театр', 47.9225, 106.9242, 500],
+      ['ITC таур', 'ITC таур / Ballroom ZU', 47.914, 106.922, 400],
+      ['Ballroom ZU', 'ITC таур / Ballroom ZU', 47.914, 106.922, 400],
+      ['ZU танхим, ITC Tower', 'ITC таур / Ballroom ZU', 47.914, 106.922, 400],
+    ];
+    for (const [input, name, lat, lng, crowd] of cases) {
+      expect(matchVenue(input), input).toMatchObject({ name, lat, lng, crowd });
+    }
+  });
+});
+
+describe('overseas detection (venue fields only)', () => {
+  it('flags foreign countries and cities in venue names', () => {
+    for (const v of ['SINGAPORE', 'Tokyo-Japan', 'HONGKONG-MACAO', 'HONGKONG', 'Hong Kong', 'Сөүл хот', 'Seoul, Korea', 'Бээжин', 'London O2', 'Сидней, Австрали', 'USA', 'Chicago, USA', 'Европ аялал']) {
+      expect(overseasInVenue(v), v).not.toBeNull();
+    }
+  });
+
+  it('does not flag Ulaanbaatar streets and businesses named after foreign cities', () => {
+    for (const v of ['Сөүлийн гудамж, Гранд паб', 'Seoul Street', 'Tokyo ресторан', 'Берлин бургер', 'Москва ресторан', 'Paris Club', 'Улсын драмын эрдмийн театр', 'UB Palace', 'Busan', null]) {
+      expect(overseasInVenue(v), String(v)).toBeNull();
+    }
+    expect(overseasInVenue('Usage hall')).toBeNull();
+    // «Republic» доторх pub, «Ulaanbaatar» доторх bar нь бизнесийн үг биш.
+    expect(overseasInVenue('Seoul, Republic of Korea')).not.toBeNull();
+    expect(overseasInVenue('Tokyo Dome City Hall')).not.toBeNull();
   });
 });

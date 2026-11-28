@@ -120,7 +120,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     } else {
       mapped = mapUpcomingV3(source.json, Date.now());
       if (mapped.rows.length === 0) {
-        fatal = `Удахгүй болох УБ-ын үзвэр олдсонгүй (eventdates: ${mapped.stats.eventdates}, өнгөрсөн: ${mapped.stats.past}, орон нутаг: ${mapped.stats.outside}, хүчингүй: ${mapped.stats.invalid})`;
+        fatal = `Удахгүй болох УБ-ын үзвэр олдсонгүй (eventdates: ${mapped.stats.eventdates}, өнгөрсөн: ${mapped.stats.past}, орон нутаг / гадаад: ${mapped.stats.outside}, хүчингүй: ${mapped.stats.invalid})`;
       }
     }
   }
@@ -129,7 +129,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
   const notes: string[] = [];
   if (mapped && rows.length > 0) {
     if (mapped.unmapped.length) notes.push(`Байршил шалгах (${mapped.unmapped.length}): ${mapped.unmapped.slice(0, 25).join(', ')}`);
-    if (mapped.outsideVenues.length) notes.push(`Орон нутаг гэж алгассан (${mapped.stats.outside}): ${mapped.outsideVenues.slice(0, 12).join(', ')}`);
+    if (mapped.outsideVenues.length) notes.push(`Орон нутаг / гадаад гэж алгассан (${mapped.stats.outside}): ${mapped.outsideVenues.slice(0, 12).join(', ')}`);
   }
   const logText = [fatal, ...notes].filter(Boolean).join(' | ') || null;
 
@@ -155,7 +155,7 @@ export default async function handler(req: Req, res: Res): Promise<void> {
       skippedOutside: mapped?.stats.outside ?? 0,
       unmapped: mapped?.unmapped ?? [],
       summary: ok
-        ? `Дууслаа: ${rows.length} удахгүй болох УБ үзвэр хадгаллаа (${mapped?.stats.outside ?? 0} орон нутаг алгассан${saved.deactivated ? `, ${saved.deactivated} хуучирсан мөр нуусан` : ''})`
+        ? `Дууслаа: ${rows.length} удахгүй болох УБ үзвэр хадгаллаа (${mapped?.stats.outside ?? 0} орон нутаг / гадаад алгассан${saved.deactivated ? `, ${saved.deactivated} хуучирсан мөр нуусан` : ''})`
         : `Амжилтгүй: ${fatal ?? 'хадгалах үед алдаа гарлаа'}`,
       // Амжилттай үед зөвхөн анхаарах зүйлс; амжилтгүй үед шалтгаан.
       error: ok ? (notes.join('\n') || null) : (fatal ?? 'Хадгалах үед алдаа гарлаа'),

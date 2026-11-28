@@ -207,3 +207,52 @@ describe('time and duration helpers', () => {
     expect(coordsFromMapUrl(null)).toBeNull();
   });
 });
+
+describe('overseas venues and newly added UB venues', () => {
+  const payload = {
+    events: [
+      { id: 1, name: 'Япон соёлын өдөрлөг', duration: 3, duration_by: 'цаг' },
+      { id: 2, name: 'Солонгос хамтлагийн тоглолт Улаанбаатарт', duration: 2, duration_by: 'цаг' },
+      { id: 3, name: 'Asia tour', duration: 2, duration_by: 'цаг' },
+      { id: 4, name: 'Циркийн шинэ жилийн шоу', duration: 2, duration_by: 'цаг' },
+      { id: 5, name: 'Киноны нээлт', duration: 2, duration_by: 'цаг' },
+      { id: 6, name: 'Tokyo night', duration: 2, duration_by: 'цаг' },
+    ],
+    eventdates: [
+      { id: 10, event_id: 1, date: '2026-12-05 12:00', palace: 'Тусгаар тогтнолын ордон' },
+      { id: 11, event_id: 2, date: '2026-12-05 19:00', palace: 'Тодорхойгүй шинэ заал' },
+      { id: 12, event_id: 3, date: '2026-12-06 19:00', palace: 'SINGAPORE' },
+      { id: 13, event_id: 3, date: '2026-12-07 19:00', palace: 'Tokyo-Japan' },
+      { id: 14, event_id: 3, date: '2026-12-08 19:00', palace: 'HONGKONG-MACAO' },
+      { id: 15, event_id: 3, date: '2026-12-09 19:00', palace: 'HONGKONG', palace_en: 'Hong Kong' },
+      { id: 16, event_id: 4, date: '2026-12-10 18:00', palace: 'ASA Arena' },
+      { id: 17, event_id: 5, date: '2026-12-10 20:00', palace: 'Тэнгис кино театр' },
+      { id: 18, event_id: 6, date: '2026-12-11 22:00', palace: 'Сөүлийн гудамж, Tokyo паб' },
+    ],
+  };
+  const result = mapUpcomingV3(payload, NOW);
+  const venueOf = (eventId: number) => result.rows.filter((r) => r.external_id.startsWith(`ticketmn:${eventId}:`)).map((r) => r.venue);
+
+  it('skips sessions whose venue is overseas', () => {
+    expect(result.stats.outside).toBe(4);
+    expect(result.outsideVenues).toEqual(['SINGAPORE', 'Tokyo-Japan', 'HONGKONG-MACAO', 'HONGKONG']);
+    expect(venueOf(3)).toEqual([]);
+  });
+
+  it('keeps Ulaanbaatar events whose title mentions Japan or Korea', () => {
+    expect(venueOf(1)).toEqual(['Тусгаар тогтнолын ордон']);
+    expect(venueOf(2)).toEqual(['Тодорхойгүй шинэ заал']);
+    expect(result.unmapped).toContain('Тодорхойгүй шинэ заал');
+  });
+
+  it('keeps a UB venue on Seoul Street even though it names foreign cities', () => {
+    expect(venueOf(6)).toEqual(['Сөүлийн гудамж, Tokyo паб']);
+  });
+
+  it('places ASA Arena and Tengis cinema', () => {
+    const asa = result.rows.find((r) => r.external_id.startsWith('ticketmn:4:'))!;
+    expect(asa).toMatchObject({ venue: 'Улсын цирк', lat: 47.9125, lng: 106.9114, crowd_estimate: 1500, needs_review: false });
+    const tengis = result.rows.find((r) => r.external_id.startsWith('ticketmn:5:'))!;
+    expect(tengis).toMatchObject({ venue: 'Тэнгис кино театр', lat: 47.9244, lng: 106.906, crowd_estimate: 400, needs_review: false });
+  });
+});
