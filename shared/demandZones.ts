@@ -121,12 +121,12 @@ export const DEMAND_ZONES: DemandZone[] = [
   // a) Шинэ жил & Шөнийн бүс — хүлээн авалтын танхимууд (лавлахад байгаа нь координатаа тэндээс авна)
   zone('banquet-crocus', 'Crocus Event Hall', 'Crocus', 'banquet', { venue: 'Crocus Event Hall' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-shangrila', 'Shangri-La Ballroom', 'Шангри-Ла', 'banquet', { venue: 'Шангри-Ла' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
-  zone('banquet-bluesky', 'Blue Sky Tower', 'Blue Sky', 'banquet', { lat: 47.9158, lng: 106.9195 }, 500, BANQUET_WINDOWS, BANQUET_NOTE),
+  zone('banquet-bluesky', 'Blue Sky Tower', 'Blue Sky', 'banquet', { lat: 47.9165, lng: 106.9187 }, 500, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-corporate', 'Corporate Convention', 'Corporate', 'banquet', { venue: 'Corporate Hotel & Convention Centre' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-ubpalace', 'UB Palace', 'UB Palace', 'banquet', { venue: 'UB Palace' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-ugarena', 'UG Arena', 'UG Arena', 'banquet', { venue: 'UG Arena' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
   zone('banquet-zaisanhill', 'Zaisan Hill', 'Zaisan Hill', 'banquet', { venue: 'Zaisan Hill' }, null, BANQUET_WINDOWS, BANQUET_NOTE),
-  zone('banquet-riversounds', 'River Sounds', 'River Sounds', 'banquet', { lat: 47.9131, lng: 106.921 }, 400, BANQUET_WINDOWS, BANQUET_NOTE),
+  zone('banquet-riversounds', 'River Sounds', 'River Sounds', 'banquet', { lat: 47.9157, lng: 106.9202 }, 400, BANQUET_WINDOWS, BANQUET_NOTE),
   // a) Шөнийн цэнгээний бүсүүд
   zone('night-seoul', 'Сөүлийн гудамж', 'Сөүлийн гудамж', 'nightlife', { lat: 47.9145, lng: 106.9065 }, 600, NIGHTLIFE_WINDOWS, NIGHTLIFE_NOTE),
   zone('night-13', '13-р хороолол шөнийн бүс', '13-р хороолол', 'nightlife', { lat: 47.9163, lng: 106.9372 }, 400, NIGHTLIFE_WINDOWS, NIGHTLIFE_NOTE),

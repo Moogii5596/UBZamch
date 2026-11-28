@@ -133,7 +133,8 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 4. `/api/weather` (Open-Meteo, s-maxage=900) + хүйтэн / автобус зогссоны дүрэм; дээд мөрийн badge
 - [x] 5. Шүүлтүүр: Бүгд, Дуудлага их, Эвент, Буудал, Шөнө/Зах, Эмнэлэг; «Бүгд»-д бүс зөвхөн идэвхтэй үедээ
 - [ ] 6. Migration 0011 (устгах RPC)-ийг Supabase SQL editor-т гараар ажиллуулах — `/admin → Буудал`-ын «Устгах» товч түүнгүйгээр алдаа өгнө
-- [ ] 7. Координат баталгаажуулах: Blue Sky Tower, River Sounds, Драгон / Тэнгэр плаза авто вокзал (ойролцоо утга)
+- [x] 7. Координат засвар (OSM / Wikipedia): Steppe Arena, Тэнгэр плаза, River Sounds, Өргөө 7 Парк-Од, Blue Sky Tower
+- [ ] 8. Драгон авто вокзалын координат (47.9121, 106.8302) ойролцоо утга хэвээр
 
 ## Үе шат 14 — 2-р шат: жолооч нарын амьд дохио, «Ойрхон тарах гэж байна» banner
 - [x] 1. Migration 0013: `ubzamch_live_signals` + 3 RPC (confirm_target, submit_live_signal, upvote_signal), Тэнгэр плазагийн 2 мөр — prod-д ажиллуулсан
