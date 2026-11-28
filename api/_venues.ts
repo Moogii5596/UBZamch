@@ -42,15 +42,19 @@ function normalize(s: string): string {
     .trim();
 }
 
-/** Газрын нэрийг лавлахтай тулгана (том/жижиг үсэг үл харгалзана, хамгийн урт таарсан нь ялна). */
-export function matchVenue(raw: string | null | undefined): Venue | null {
+/**
+ * Газрын нэрийг лавлахтай тулгана (том/жижиг үсэг үл харгалзана, хамгийн урт таарсан нь ялна).
+ * `minAliasLength`: чөлөөт текст (тайлбар гэх мэт) дотроос хайхад богино, ерөнхий
+ * alias-ууд («цирк», «стө») санамсаргүй таарахаас сэргийлж урт alias-аар хязгаарлана.
+ */
+export function matchVenue(raw: string | null | undefined, minAliasLength = 0): Venue | null {
   if (!raw) return null;
   const text = normalize(raw);
   if (!text) return null;
   let best: { venue: Venue; len: number } | null = null;
   for (const venue of VENUES) {
     for (const alias of venue.aliases) {
-      if (text.includes(alias) && (!best || alias.length > best.len)) {
+      if (alias.length >= minAliasLength && text.includes(alias) && (!best || alias.length > best.len)) {
         best = { venue, len: alias.length };
       }
     }

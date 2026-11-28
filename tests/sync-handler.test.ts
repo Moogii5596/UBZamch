@@ -198,6 +198,18 @@ describe('/api/sync-ticketmn', () => {
       expect(apiCalls.every((c) => new URL(c.url).hostname.endsWith('ticket.mn'))).toBe(true);
     });
 
+    it('adds a venue schema snippet when a synced event has no resolvable venue', async () => {
+      listBody = {
+        results: [{ id: 3369, name: 'АМЬТНЫ ФЕРМ', hall_id: 12, org: { name: 'Тоглолт ХХК' }, eventdates: [{ start_date: '2026-11-28T19:00:00+08:00' }] }],
+      };
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      const error = String(out.body.error);
+      expect(out.body).toMatchObject({ ok: true, upserted: 1 });
+      expect(error).toContain('Байршил шалгах (1/1)');
+      expect(error).toContain('[Байршлын схем');
+      expect(error).toContain('"hall_id":12');
+    });
+
     it('returns a rich diagnostic when nothing can be mapped', async () => {
       listBody = { count: 1, results: [{ id: 5, name: 'Огноогүй эвент', starts: 'удахгүй' }] };
       const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });

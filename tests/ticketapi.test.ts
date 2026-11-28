@@ -13,6 +13,9 @@ import {
   findEventObject,
   formatApiDiagnostic,
   mapJsonEvent,
+  resolveVenue,
+  venueSchemaSnippet,
+  walkForVenue,
   resolveVar,
   toUbIso,
 } from '../api/_ticketapi';
@@ -224,5 +227,74 @@ describe('hosts, fallbacks and sitemap', () => {
     expect(extractSitemapEventIds(xml)).toEqual(['3360', '3353', '987', '12']);
     expect(extractSitemapEventIds(xml, 2)).toEqual(['3360', '3353']);
     expect(extractSitemapEventIds('<urlset></urlset>')).toEqual([]);
+  });
+});
+
+describe('venue resolution across nested shapes', () => {
+  it('finds the venue inside sessions and nested hall/location objects', () => {
+    const v = resolveVenue({
+      id: 3369,
+      name: 'АМЬТНЫ ФЕРМ',
+      eventdates: [{ id: 1, start_date: '2026-11-28T19:00:00+08:00', hall: { id: 4, title: 'Их танхим', location: { name: 'Улсын драмын эрдмийн театр' } } }],
+    });
+    expect(v.known?.name).toBe('Улсын драмын эрдмийн театр');
+    expect(v.name).toBe('Улсын драмын эрдмийн театр');
+  });
+
+  it('reads coordinates from nested objects, coordinate pairs and Google Maps URLs', () => {
+    expect(resolveVenue({ id: 1, title: 'x', venue: { name: 'Шинэ танхим', geo: { latitude: 47.905, longitude: 106.93 } } }).coords).toEqual({ lat: 47.905, lng: 106.93 });
+    expect(resolveVenue({ id: 1, title: 'x', map_point: '106.9301, 47.9050' }).coords).toEqual({ lat: 47.905, lng: 106.9301 });
+    expect(resolveVenue({ id: 1, title: 'x', coordinates: [47.9177, 106.9422] }).coords).toEqual({ lat: 47.9177, lng: 106.9422 });
+    expect(
+      resolveVenue({ id: 1, title: 'x', map: '<iframe src="https://www.google.com/maps/embed?pb=!1m18!2d106.9057!3d47.9184!2m3"></iframe>' }).coords,
+    ).toEqual({ lat: 47.9184, lng: 106.9057 });
+    expect(resolveVenue({ id: 1, title: 'x', location: { lat: 40.7, lng: -74 } }).coords).toBeNull();
+  });
+
+  it('falls back to a "Хаана:" label or a specific venue name in the description', () => {
+    expect(resolveVenue({ id: 1, title: 'x', description: '<p>Хэзээ: 2026.12.01</p><p>Хаана: UB Palace, 2 давхар</p>' + 'я'.repeat(120) }).known?.name).toBe('UB Palace');
+    const fromText = resolveVenue({ id: 2, title: 'y', body: `<div>${'Тайлбар '.repeat(20)} Тоглолт Соёлын төв өргөөнд болно.</div>` });
+    expect(fromText.known?.name).toBe('Соёлын төв өргөө');
+  });
+
+  it('does not match short generic aliases in free text', () => {
+    const v = resolveVenue({ id: 3, title: 'Циркийн шоу', description: `${'Гайхалтай цирк үзээрэй. '.repeat(8)}` });
+    expect(v.known).toBeNull();
+  });
+
+  it('keeps an unknown venue name and ignores non-venue strings', () => {
+    const v = resolveVenue({ id: 4, title: 'z', place_name: 'Нууц зоорь', placeholder: 'Хайх...', website_url: 'https://x.mn', location_id: 12 });
+    expect(v.known).toBeNull();
+    expect(v.name).toBe('Нууц зоорь');
+    expect(walkForVenue({ address: '<b>html</b>', hall: 77 }).venueStrings).toEqual([]);
+  });
+
+  it('mapJsonEvent uses the nested venue and stops flagging the row', () => {
+    const { rows } = mapJsonEvent(
+      { id: 3369, name: 'АМЬТНЫ ФЕРМ', eventdates: [{ start_date: '2026-11-28T19:00:00+08:00', hall: { name: 'УДЭТ' } }] },
+      Date.parse('2026-11-27T12:00:00+08:00'),
+    );
+    expect(rows[0]).toMatchObject({ venue: 'Улсын драмын эрдмийн театр', lat: 47.9163, lng: 106.9178, crowd_estimate: 600, needs_review: false });
+  });
+});
+
+describe('venueSchemaSnippet', () => {
+  it('shows keys and location-related values compactly, hiding HTML', () => {
+    const text = venueSchemaSnippet({
+      id: 3369,
+      name: 'АМЬТНЫ ФЕРМ',
+      description: '<p>урт HTML</p>',
+      hall_id: 12,
+      org: { id: 3, name: 'Тоглолт ХХК' },
+      address: '<div>html</div>',
+      eventdates: [{ id: 9, start_date: '2026-11-28T19:00:00+08:00', hall: 12, price: [1, 2, 3] }],
+    });
+    expect(text).toContain('id=3369');
+    expect(text).toContain('keys: id,name,description,hall_id,org,address,eventdates');
+    expect(text).toContain('"hall_id":12');
+    expect(text).toContain('"org":{"id":3,"name":"Тоглолт ХХК"}');
+    expect(text).toContain('"address":"(HTML)"');
+    expect(text).toContain('eventdates[0]: {"id":9,"start_date":"2026-11-28T19:00:00+08:00","hall":12,"price":"[3]"}');
+    expect(venueSchemaSnippet({ id: 1, name: 'x', blob: 'y'.repeat(5000), location: 'z'.repeat(3000) }).length).toBeLessThanOrEqual(800);
   });
 });

@@ -4,8 +4,16 @@
  *  - JSON хариунаас эвентийн массив олж, талбаруудыг уян хатнаар буулгах
  * Сүлжээний дуудлага энд байхгүй (sync-ticketmn.ts хийдэг) тул тест хийхэд хялбар.
  */
-import { DEFAULT_DURATION, normalizeCategory, parseDuration, type SyncEventRow } from './_ticketmn.js';
-import { UB_CENTER_FALLBACK, matchVenue } from './_venues.js';
+import {
+  DEFAULT_DURATION,
+  extractLabel,
+  extractMapCoords,
+  htmlToText,
+  normalizeCategory,
+  parseDuration,
+  type SyncEventRow,
+} from './_ticketmn.js';
+import { UB_CENTER_FALLBACK, matchVenue, type Venue } from './_venues.js';
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -293,11 +301,161 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-function coordsOf(o: Json): { lat: number; lng: number } | null {
-  const lat = num(pick(o, ['lat', 'latitude']));
-  const lng = num(pick(o, ['lng', 'lon', 'long', 'longitude']));
+type Coords = { lat: number; lng: number };
+const inUb = (lat: number, lng: number) => lat > 47.4 && lat < 48.3 && lng > 106.2 && lng < 107.7;
+
+function coordsOf(o: Json): Coords | null {
+  const lat = num(pick(o, ['lat', 'latitude', 'lat_', 'y']));
+  const lng = num(pick(o, ['lng', 'lon', 'long', 'longitude', 'lng_', 'x']));
   if (lat === null || lng === null) return null;
-  return lat > 47.4 && lat < 48.3 && lng > 106.2 && lng < 107.7 ? { lat, lng } : null;
+  return inUb(lat, lng) ? { lat, lng } : null;
+}
+
+/** "47.91, 106.92" эсвэл [106.92, 47.91] — аль дараалал нь УБ-д таарахыг сонгоно. */
+function coordsFromPair(v: unknown): Coords | null {
+  let a: number | null = null;
+  let b: number | null = null;
+  if (Array.isArray(v) && v.length >= 2) {
+    a = num(v[0]);
+    b = num(v[1]);
+  } else if (typeof v === 'string') {
+    const m = /^\s*(-?\d{1,3}\.\d+)\s*[,;\s]\s*(-?\d{1,3}\.\d+)\s*$/.exec(v);
+    if (m) {
+      a = Number(m[1]);
+      b = Number(m[2]);
+    }
+  }
+  if (a === null || b === null) return null;
+  if (inUb(a, b)) return { lat: a, lng: b };
+  if (inUb(b, a)) return { lat: b, lng: a };
+  return null;
+}
+
+/** Байршилтай холбоотой байж болох түлхүүрүүд (англи + монгол). */
+const VENUE_KEY = /venue|hall|location|place|address|where|stage|theat|arena|байршил|газар|хаана|танхим/i;
+const NOT_VENUE_KEY = /placeholder|replace|marketplace|birthplace|email|ip_address|web|url|link/i;
+const ORG_KEY = /org|organizer|company|owner|partner/i;
+const COORD_KEY = /coord|latlng|lat_lng|geo|position|point|map|pin/i;
+const NAME_KEYS = ['name', 'title', 'name_mn', 'title_mn', 'label', 'address', 'address_mn', 'full_name', 'short_name', 'display_name'];
+
+const plausibleName = (s: string) =>
+  s.length >= 2 && s.length <= 120 && !/[<>{}]/.test(s) && !/^https?:\/\//i.test(s) && !/^[\d\s.,:+-]+$/.test(s);
+
+interface Walked {
+  /** Байршлын түлхүүр дор олдсон нэр/хаягууд (эх объектод ойр нь түрүүнд). */
+  venueStrings: string[];
+  orgStrings: string[];
+  coords: Coords | null;
+  /** Тайлбар гэх мэт урт текстүүд (HTML цэвэрлэсэн) — сүүлчийн оролдлогод. */
+  longText: string[];
+}
+
+/**
+ * Эвентийн JSON-ийг (үндэс + sessions/dates доторх объектууд) 5 түвшин хүртэл гүйж,
+ * байршлын нэр, координат, Google Maps холбоосыг цуглуулна.
+ */
+export function walkForVenue(item: Json): Walked {
+  const out: Walked = { venueStrings: [], orgStrings: [], coords: null, longText: [] };
+  const queue: { node: Json; depth: number; inVenue: boolean }[] = [{ node: item, depth: 0, inVenue: false }];
+  const pushName = (list: string[], v: unknown) => {
+    if (typeof v === 'string' && plausibleName(v.trim()) && !list.includes(v.trim())) list.push(v.trim());
+  };
+
+  while (queue.length) {
+    const { node, depth, inVenue } = queue.shift()!;
+    out.coords ??= coordsOf(node);
+    for (const [key, value] of Object.entries(node)) {
+      const venueKey = VENUE_KEY.test(key) && !NOT_VENUE_KEY.test(key);
+      const orgKey = !venueKey && ORG_KEY.test(key);
+      if (typeof value === 'string') {
+        if (/google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(value)) out.coords ??= extractMapCoords(value);
+        if (COORD_KEY.test(key) || venueKey) out.coords ??= coordsFromPair(value);
+        if (venueKey || (inVenue && NAME_KEYS.includes(key))) pushName(out.venueStrings, value);
+        else if (orgKey) pushName(out.orgStrings, value);
+        if (value.length > 120 && out.longText.length < 6) out.longText.push(htmlToText(value).slice(0, 4000));
+      } else if (Array.isArray(value)) {
+        if (COORD_KEY.test(key)) out.coords ??= coordsFromPair(value);
+        if (depth < 5) {
+          for (const el of value.slice(0, 6)) {
+            if (isObj(el)) queue.push({ node: el, depth: depth + 1, inVenue: venueKey });
+            else if (venueKey) pushName(out.venueStrings, el);
+          }
+        }
+      } else if (isObj(value)) {
+        if (venueKey) for (const k of NAME_KEYS) pushName(out.venueStrings, value[k]);
+        if (orgKey) for (const k of NAME_KEYS) pushName(out.orgStrings, value[k]);
+        if (COORD_KEY.test(key) || venueKey) out.coords ??= coordsOf(value);
+        if (depth < 5) queue.push({ node: value, depth: depth + 1, inVenue: venueKey });
+      }
+    }
+  }
+  return out;
+}
+
+export interface ResolvedVenue {
+  name: string | null;
+  known: Venue | null;
+  coords: Coords | null;
+}
+
+/** Эвентийн байршлыг тогтооно: лавлах → JSON координат → тайлбар доторх «Хаана:» → урт alias. */
+export function resolveVenue(item: Json): ResolvedVenue {
+  const w = walkForVenue(item);
+  let known: Venue | null = null;
+  for (const s of w.venueStrings) {
+    known = matchVenue(s);
+    if (known) break;
+  }
+  let labelled: string | null = null;
+  if (!known) {
+    for (const text of w.longText) {
+      labelled = extractLabel(text, 'Хаана') ?? extractLabel(text, 'Байршил') ?? extractLabel(text, 'Болох газар');
+      if (labelled) break;
+    }
+    known = matchVenue(labelled);
+  }
+  // Зохион байгуулагчийн нэр, гарчиг, тайлбар доторх урт (тодорхой) alias — сүүлчийн оролдлого.
+  if (!known) {
+    const title = pick(item, TITLE_KEYS);
+    for (const s of [...w.orgStrings, typeof title === 'string' ? title : '', ...w.longText]) {
+      known = matchVenue(s, 8);
+      if (known) break;
+    }
+  }
+  const name = known?.name ?? w.venueStrings[0] ?? (labelled && plausibleName(labelled) ? labelled : null);
+  return { name, known, coords: w.coords };
+}
+
+const LOCATIONISH = /venue|hall|location|place|address|where|stage|theat|arena|map|coord|geo|lat|lng|lon|org|city|district|байршил|газар|танхим/i;
+
+/**
+ * Байршил тогтоогдоогүй эвентийн схемийн товч зураг (≤ max тэмдэгт): дээд түвшний түлхүүрүүд,
+ * байршилтай холбоотой талбаруудын утга, эхний session-ийн түлхүүрүүд. /admin дээр харуулна.
+ */
+export function venueSchemaSnippet(item: Json, max = 800): string {
+  const trim = (v: unknown): unknown => {
+    if (typeof v === 'string') return /<[a-z][\s\S]*>/i.test(v) ? '(HTML)' : v.length > 80 ? `${v.slice(0, 80)}…` : v;
+    if (Array.isArray(v)) return v.slice(0, 2).map(trim);
+    if (isObj(v)) return Object.fromEntries(Object.entries(v).slice(0, 14).map(([k, x]) => [k, isObj(x) || Array.isArray(x) ? (LOCATIONISH.test(k) ? trim(x) : Array.isArray(x) ? `[${x.length}]` : '{…}') : trim(x)]));
+    return v;
+  };
+  const parts: string[] = [`id=${String(pick(item, ID_KEYS) ?? '?')}`, `keys: ${Object.keys(item).join(',')}`];
+  const fields: Json = {};
+  for (const [k, v] of Object.entries(item)) {
+    if (v === null || v === undefined || v === '') continue;
+    if (LOCATIONISH.test(k) && !NOT_VENUE_KEY.test(k)) fields[k] = trim(v);
+    else if ((typeof v === 'number' || typeof v === 'boolean') && /_id$|Id$/.test(k)) fields[k] = v;
+  }
+  parts.push(`location fields: ${Object.keys(fields).length ? JSON.stringify(fields) : 'олдсонгүй'}`);
+  for (const k of SESSION_KEYS) {
+    const arr = item[k];
+    if (Array.isArray(arr) && isObj(arr[0])) {
+      parts.push(`${k}[0]: ${JSON.stringify(trim(arr[0]))}`);
+      break;
+    }
+  }
+  const text = parts.join('\n');
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 function durationOf(o: Json): number | null {
@@ -332,10 +490,10 @@ export function mapJsonEvent(item: Json, nowMs: number): MapResult {
   const title = nameOf(pick(item, TITLE_KEYS));
   if (!title) return { rows: [], reason: 'no-title', id };
 
-  const venueRaw = pick(item, ['venue', 'place', 'location', 'hall', 'venue_name', 'place_name', 'location_name', 'hall_name', 'address']);
-  const venueName = nameOf(venueRaw);
-  const known = matchVenue(venueName);
-  const direct = coordsOf(item) ?? (isObj(venueRaw) ? coordsOf(venueRaw) : null);
+  const resolved = resolveVenue(item);
+  const venueName = resolved.name;
+  const known = resolved.known;
+  const direct = resolved.coords;
   const coords = known ?? direct ?? UB_CENTER_FALLBACK;
 
   const category = normalizeCategory(nameOf(pick(item, ['category', 'type', 'event_type', 'eventType', 'genre', 'category_name'])), title);

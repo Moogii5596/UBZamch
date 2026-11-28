@@ -27,6 +27,7 @@ import {
   isTicketHost,
   withFallbackBases,
   mapJsonEvent,
+  venueSchemaSnippet,
   type ApiPath,
   type Probe,
 } from './_ticketapi.js';
@@ -282,6 +283,13 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   const rows = new Map<string, SyncEventRow>();
   const needDetail = new Set<string>();
   const add = (list: SyncEventRow[]) => list.forEach((r) => rows.set(r.external_id, r));
+  // Байршил нь тогтоогдоогүй эхний эвентийн түүхий JSON — схемийг нь оношилгоонд харуулна.
+  let unresolved: Record<string, unknown> | null = null;
+  const mapItem = (item: Record<string, unknown>) => {
+    const mapped = mapJsonEvent(item, now);
+    if (!unresolved && mapped.rows.some((r) => r.needs_review)) unresolved = item;
+    return mapped;
+  };
 
   // 4) Жагсаалтын endpoint-ууд.
   const candidates = buildListCandidates(bases, paths, MAX_LIST_PROBES);
@@ -303,7 +311,7 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     const reasons: Record<string, number> = {};
     let made = 0;
     for (const item of items.slice(0, 200)) {
-      const mapped = mapJsonEvent(item, now);
+      const mapped = mapItem(item);
       add(mapped.rows);
       made += mapped.rows.length;
       if (mapped.reason) reasons[mapped.reason] = (reasons[mapped.reason] ?? 0) + 1;
@@ -324,7 +332,7 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
       const url = `${tpl.replace(/\/+$/, '')}/${detailIds[0]}/`;
       const r = await fetchJson(url);
       const obj = r.json === undefined ? null : findEventObject(r.json);
-      const mapped = obj ? mapJsonEvent(obj, now) : null;
+      const mapped = obj ? mapItem(obj) : null;
       probes.push({
         url,
         status: r.status,
@@ -349,7 +357,7 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
         const obj = r.json === undefined ? null : findEventObject(r.json);
         if (!obj) return;
         out.fetched++;
-        add(mapJsonEvent(obj, now).rows);
+        add(mapItem(obj).rows);
       });
     }
   }
@@ -360,7 +368,8 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     out.notes.push(`JSON API: ${good.slice(0, 3).join(', ')}`);
     const review = out.rows.filter((r) => r.needs_review);
     if (review.length) {
-      out.notes.push(`Байршил шалгах (${review.length}): ${[...new Set(review.map((r) => r.venue))].slice(0, 8).join(', ')}`);
+      out.notes.push(`Байршил шалгах (${review.length}/${out.rows.length}): ${[...new Set(review.map((r) => r.venue))].slice(0, 8).join(', ')}`);
+      if (unresolved) out.diagnostic = `[Байршлын схем — лавлахад таараагүй эвентийн жишээ]\n${venueSchemaSnippet(unresolved)}`;
     }
   } else {
     out.fatal = 'ticket.mn SPA: JSON API-аас удахгүй болох эвент задалж чадсангүй';
