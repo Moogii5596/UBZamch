@@ -5,11 +5,16 @@ import './index.css';
 import App from './App';
 import { AdminPage } from './components/AdminPage';
 import { SocialProvider } from './lib/social-context';
+import { StagingBadge } from './components/StagingBadge';
+import { markStagingDocument } from './lib/appEnv';
+
+markStagingDocument();
 
 const isAdmin = window.location.pathname.replace(/\/+$/, '') === '/admin';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <StagingBadge />
     {isAdmin ? (
       <AdminPage />
     ) : (
