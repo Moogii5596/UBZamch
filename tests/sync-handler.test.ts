@@ -206,8 +206,10 @@ describe('/api/sync-ticketmn', () => {
       const error = String(out.body.error);
       expect(out.body).toMatchObject({ ok: true, upserted: 1 });
       expect(error).toContain('Байршил шалгах (1/1)');
-      expect(error).toContain('[Байршлын схем');
-      expect(error).toContain('"hall_id":12');
+      expect(error).toContain('[Байршлын схем — эх код] жишээ эвент id=3369');
+      expect(error).toContain('baseUrl: tapi0.ticket.mn');
+      expect(error).toContain('— index: baseUrl / fetchBaseQuery:');
+      expect(error).toContain('const Fe="https://tapi0.ticket.mn/"');
     });
 
     it('returns a rich diagnostic when nothing can be mapped', async () => {
@@ -277,25 +279,68 @@ describe('/api/sync-ticketmn', () => {
       expect(apiUrls.every((u) => /^https:\/\/(tapi0\.)?ticket\.mn\//.test(u))).toBe(true);
     });
 
-    it('prints every high-signal probe when no endpoint returns a venue', async () => {
+    it('prints the root-path probes and exact bundle source when no venue is found', async () => {
       venueBody = { id: 1, seatmap_type: 2, ready: true };
       const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
       const error = String(out.body.error);
       expect(out.body).toMatchObject({ ok: true, upserted: 2 });
       expect(error).toContain('Байршил шалгах (2/2)');
-      expect(error).toContain('[Байршлын схем — high-signal endpoint-ууд] жишээ эвент id=3369, eventdate id=13369');
-      // Жагсаалтын болон per-event / per-date оролдлого бүр нэг мөр, таслалгүй.
-      expect(error).toContain('GET ticket.mn/v1/ub_event/ → 404');
-      expect(error).toContain('GET tapi0.ticket.mn/meta/eventdates/ → 404');
-      expect(error).toContain('GET tapi0.ticket.mn/v1/event/datx/13369/ (date id) → 200 | id,seatmap_type,ready | {"id":1,"seatmap_type":2,"ready":true}');
-      expect(error).toContain('GET ticket.mn/v1/edtd/13369/ (date id) → 404');
-      expect(error).toContain('GET tapi0.ticket.mn/event/ula/3369/ (event id) → 404');
-      expect(error).toContain('url/query');
-      // Хуучин оношилгооны давталт байхгүй, /v1/v1/ хэзээ ч үүсэхгүй.
-      expect(error).not.toContain('paths(');
-      expect(error).not.toContain('lazy chunks');
+      expect(error).toContain('[Байршлын схем — эх код] жишээ эвент id=3369, eventdate id=13369 | baseUrl: tapi0.ticket.mn/v1');
+      // /v1-гүй, сайтын origin дээрх оролдлогууд — эвентийн болон үзвэрийн өдрийн ID-аар.
+      for (const line of [
+        'GET ticket.mn/api/show/ → 404',
+        'GET ticket.mn/api/halls/ → 404',
+        'GET ticket.mn/api/show/3369/ (event id) → 404',
+        'GET ticket.mn/event/date/3369/ (event id) → 404',
+        'GET ticket.mn/event/date/13369/ (date id) → 404',
+        'GET ticket.mn/event/datx/3369/ (event id) → 404',
+        'GET ticket.mn/event/datx/13369/ (date id) → 404',
+      ]) {
+        expect(error).toContain(line);
+      }
+      // Яг эх код: index-ийн baseUrl / endpoint, event chunk доторх «Хаана».
+      expect(error).toContain('— index: baseUrl / fetchBaseQuery:');
+      expect(error).toContain('q({baseUrl:`${Fe}v1`})');
+      expect(error).toContain('— index: endpoints / query:');
+      expect(error).toContain('— event/eventdate: Хаана / map / Query(:');
+      expect(error).toContain('t("Хаана")');
+      // Хуучин 404/401 таамгууд болон давталт байхгүй.
+      expect(error).not.toMatch(/ub_event|meta\/events|edtd|\/ula\/|paths\(|lazy chunks/);
+      expect(apiUrls.some((u) => /ub_event|\/meta\/|edtd|\/ula\//.test(u))).toBe(false);
       expect(apiUrls.some((u) => /\/v\d\/v\d\//.test(u))).toBe(false);
       expect(error.length).toBeLessThanOrEqual(4000);
+    });
+
+    it('wires api/show/{event_id}/ when it returns the venue', async () => {
+      venueBody = { id: 1, ready: true };
+      const original = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
+        const m = /^https:\/\/ticket\.mn\/api\/show\/(\d+)\/$/.exec(String(input));
+        if (m && Number(m[1]) < 10000) return Response.json({ id: Number(m[1]), hall: { id: 4, name: 'Монгол бөхийн өргөө' }, map: 'https://www.google.com/maps?q=47.9177,106.9422' });
+        return original(input, init);
+      });
+      const out = await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      const events = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!.args.p_events as Record<string, unknown>[];
+      expect(events).toHaveLength(2);
+      for (const e of events) expect(e).toMatchObject({ venue: 'Монгол бөхийн өргөө', needs_review: false });
+      expect(String(out.body.error)).toContain('Байршлын endpoint: ticket.mn/api/show/{event_id}/');
+      expect(String(out.body.error)).not.toContain('Байршил шалгах');
+    });
+
+    it('uses the api/halls/ list to resolve hall ids without per-hall calls', async () => {
+      venueBody = { id: 1, hall: 12, ready: true };
+      const original = globalThis.fetch;
+      let perHall = 0;
+      vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
+        const url = String(input);
+        if (url === 'https://ticket.mn/api/halls/') return Response.json([{ id: 11, name: 'UB Palace' }, { id: 12, name: 'МУБИС 9 БАЙР', lat: 47.9212, lng: 106.9261 }]);
+        if (/\/api\/halls\/\d+\/$/.test(url)) perHall++;
+        return original(input, init);
+      });
+      await run({ method: 'GET', headers: { authorization: 'Bearer cron-secret' } });
+      const events = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!.args.p_events as Record<string, unknown>[];
+      for (const e of events) expect(e).toMatchObject({ venue: 'МУБИС', lat: 47.9212, lng: 106.9261, needs_review: false });
+      expect(perHall).toBe(0);
     });
 
     it('resolves a hall id through api/halls/{id}/', async () => {
@@ -317,7 +362,7 @@ describe('/api/sync-ticketmn', () => {
       let detailCalls = 0;
       vi.stubGlobal('fetch', async (input: string, init?: { body?: string }) => {
         const url = String(input);
-        if (url === 'https://tapi0.ticket.mn/v1/ub_event/') {
+        if (url === 'https://ticket.mn/api/show/') {
           return Response.json([
             { id: 3369, name: 'АМЬТНЫ ФЕРМ', duration: 2, duration_by: 'цаг', hall_name: 'Улсын драмын эрдмийн театр', eventdates: [{ id: 501, date: '2026-11-28T19:00:00+08:00' }] },
             { id: 3353, name: 'Барилдаан', duration: 8, duration_by: 'цаг', palace: 'Монгол бөхийн өргөө', eventdates: [{ id: 502, date: '2026-11-28T13:00:00+08:00' }] },
@@ -331,7 +376,7 @@ describe('/api/sync-ticketmn', () => {
       const events = rpcCalls.find((c) => c.fn === 'ubzamch_sync_events')!.args.p_events as { venue: string; needs_review: boolean; duration_minutes: number }[];
       expect(events.map((e) => e.venue).sort()).toEqual(['Монгол бөхийн өргөө', 'Улсын драмын эрдмийн театр']);
       expect(events.every((e) => !e.needs_review)).toBe(true);
-      expect(String(out.body.error)).toContain('JSON API: tapi0.ticket.mn/v1/ub_event/');
+      expect(String(out.body.error)).toContain('JSON API: ticket.mn/api/show/');
       // Жагсаалт хангалттай тул эвент тус бүрийн дуудлага хийгээгүй.
       expect(detailCalls).toBe(0);
     });

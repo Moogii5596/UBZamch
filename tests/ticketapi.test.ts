@@ -5,7 +5,12 @@ import {
   buildRefTemplates,
   buildVenueAttempts,
   extractRtkStrings,
+  cyrillicEither,
+  extractCodeSnippets,
   findVenueRef,
+  formatVenueSourceDiagnostic,
+  indexSourceSections,
+  venueSourceSections,
   venueObjectHint,
   formatVenueProbeDiagnostic,
   joinUrl,
@@ -441,29 +446,24 @@ describe('joinUrl never duplicates a version or shared segment', () => {
 });
 
 describe('high-signal endpoints', () => {
-  it('lists the public list endpoints on both hosts', () => {
+  it('probes only the root api/show and api/halls lists (earlier guesses returned 404/401)', () => {
     const list = buildHighSignalList();
-    expect(list).toHaveLength(14);
-    expect(list.slice(0, 2)).toEqual(['https://ticket.mn/v1/ub_event/', 'https://tapi0.ticket.mn/v1/ub_event/']);
-    expect(list).toEqual(expect.arrayContaining(['https://ticket.mn/meta/eventdates/', 'https://tapi0.ticket.mn/v1/event/datx/']));
+    expect(list).toEqual(['https://ticket.mn/api/show/', 'https://ticket.mn/api/halls/']);
   });
 
-  it('builds per-event and per-date attempts with the right id for each template', () => {
-    const urls = buildVenueAttempts('3369', '501').map((a) => `${a.url} ${a.by}`);
-    expect(urls).toEqual(
-      expect.arrayContaining([
-        'https://ticket.mn/v1/event/date/3369/ event',
-        'https://tapi0.ticket.mn/v1/event/date/501/ date',
-        'https://ticket.mn/v1/event/datx/501/ date',
-        'https://tapi0.ticket.mn/v1/edtd/501/ date',
-        'https://ticket.mn/v1/edtd/3369/ event',
-        'https://ticket.mn/v1/event/ula/3369/ event',
-        'https://tapi0.ticket.mn/event/ula/3369/ event',
-      ]),
-    );
-    expect(urls.some((u) => /\/ula\/501\//.test(u))).toBe(false);
-    expect(new Set(urls).size).toBe(urls.length);
-    expect(buildVenueAttempts('3369', null).every((a) => a.by === 'event')).toBe(true);
+  it('builds per-event and per-date attempts on the site origin without /v1', () => {
+    const urls = buildVenueAttempts('3367', '14052').map((a) => `${a.url} ${a.by}`);
+    expect(urls).toEqual([
+      'https://ticket.mn/api/show/3367/ event',
+      'https://ticket.mn/api/show/14052/ date',
+      'https://ticket.mn/event/date/3367/ event',
+      'https://ticket.mn/event/date/14052/ date',
+      'https://ticket.mn/event/datx/3367/ event',
+      'https://ticket.mn/event/datx/14052/ date',
+    ]);
+    const all = buildVenueAttempts('3367', '14052', ['https://ticket.mn/v1/other/']).map((a) => a.url);
+    expect(all.join(' ')).not.toMatch(/ub_event|meta\/|edtd|\/ula\//);
+    expect(buildVenueAttempts('3367', null).every((a) => a.by === 'event')).toBe(true);
   });
 
   it('skips staff/report/client/giftcard/ticketpdf paths', () => {
@@ -481,6 +481,7 @@ describe('high-signal endpoints', () => {
     expect(venueObjectHint({ data: { id: 3, title: 'Их танхим' } })?.name).toBe('Их танхим');
     expect(venueObjectHint({ detail: 'Not found.' })).toBeNull();
     expect(buildRefTemplates([{ path: 'api/halls/', dynamic: true }])).toEqual(['https://ticket.mn/api/halls/', 'https://tapi0.ticket.mn/api/halls/']);
+    expect(buildRefTemplates([])[0]).toBe('https://ticket.mn/api/halls/');
   });
 
   it('extracts RTK url:/query: strings about events and venues only', () => {
@@ -499,5 +500,73 @@ describe('high-signal endpoints', () => {
     expect(small).toContain('GET ticket.mn/v1/edtd/5/ (date id) → 404');
     expect(small).toContain(`→ 200 | id,date | ${'s'.repeat(200)}`);
     expect(small).not.toContain('s'.repeat(201));
+  });
+});
+
+describe('baseUrl resolution with relative literals', () => {
+  it('resolves variables assigned to relative paths against the site origin', () => {
+    const js = 'const Vn="/",A="/api/",Fe="/v1/",Ye="https://tapi0.ticket.mn/";x({baseUrl:`${Vn}`}),y({baseUrl:`${A}`}),z({baseUrl:`${Fe}`}),w({baseUrl:`${Ye}`}),u({baseUrl:""})';
+    expect(resolveVar(js, 'A')).toBe('/api/');
+    expect(extractBaseUrls(js)).toEqual(['https://ticket.mn', 'https://ticket.mn/api', 'https://ticket.mn/v1', 'https://tapi0.ticket.mn']);
+  });
+
+  it('skips baseUrl values whose variable cannot be resolved', () => {
+    expect(extractBaseUrls('x({baseUrl:`${Zz}v1`})')).toEqual([]);
+  });
+});
+
+describe('source snippets', () => {
+  it('extracts raw code around each match without overlapping windows', () => {
+    const js = `${'a'.repeat(300)}fetchBaseQuery({baseUrl:\`\${Fe}v1\`})${'b'.repeat(300)}baseUrl:"/api/"${'c'.repeat(300)}`;
+    const snippets = extractCodeSnippets(js, /baseUrl|fetchBaseQuery/, { radius: 40, max: 5 });
+    expect(snippets).toHaveLength(2);
+    expect(snippets[0]).toContain('fetchBaseQuery({baseUrl:`${Fe}v1`})');
+    expect(snippets[1]).toContain('baseUrl:"/api/"');
+    expect(snippets[0].length).toBeLessThanOrEqual(40 * 2 + 'fetchBaseQuery'.length);
+  });
+
+  it('keeps only endpoint definitions that mention events, shows or venues', () => {
+    const js = `endpoints:e=>({getShow:e.query({query:t=>\`api/show/\${t}/\`})})${'x'.repeat(400)}endpoints:e=>({login:e.mutation({query:t=>({url:"/auth/"})})})`;
+    const sections = indexSourceSections(js);
+    expect(sections.map((s) => s.title)).toEqual(['index: baseUrl / fetchBaseQuery', 'index: endpoints / query']);
+    expect(sections[1].snippets.join(' ')).toContain('api/show/${t}/');
+    expect(sections[1].snippets.join(' ')).not.toContain('/auth/');
+  });
+
+  it('finds the venue rendering code, including \\u-escaped Cyrillic', () => {
+    expect(new RegExp(cyrillicEither('Хаана')).test('label:"\\u0425\\u0430\\u0430\\u043d\\u0430"')).toBe(true);
+    const escaped = `${'p'.repeat(200)}children:["\\u0425\\u0430\\u0430\\u043d\\u0430",": ",d.hall_name]${'q'.repeat(200)}`;
+    const plain = `${'p'.repeat(200)}const{data:d}=useGetShowQuery(id);return a("span",{children:"Хаана: "+d.place})${'q'.repeat(200)}iframe src="https://www.google.com/maps/d/embed?mid=1"`;
+    expect(venueSourceSections('event', escaped)[0].snippets[0]).toContain('d.hall_name');
+    const found = venueSourceSections('event', plain)[0].snippets.join(' ');
+    expect(found).toContain('useGetShowQuery(id)');
+    expect(found).toContain('d.place');
+    expect(found).toContain('google.com/maps');
+    expect(venueSourceSections('home', 'nothing here')[0].snippets).toEqual([]);
+  });
+
+  it('formats probes first, then interleaves snippets within the limit', () => {
+    const text = formatVenueSourceDiagnostic({
+      header: '[Байршлын схем — эх код]',
+      probes: [
+        { url: 'https://ticket.mn/api/show/3367/ (event id)', status: 200, keys: ['id', 'hall'], sample: '{"id":3367,"hall":12}' },
+        { url: 'https://ticket.mn/event/date/3367/ (event id)', status: '200 (JSON биш: <!doctype html>)' },
+      ],
+      sections: [
+        { title: 'index: baseUrl / fetchBaseQuery', snippets: ['const Fe="/v1/"', 'baseUrl:`${Fe}`'] },
+        { title: 'home: Хаана / map / Query(', snippets: [] },
+        { title: 'event: Хаана / map / Query(', snippets: ['children:"Хаана"'] },
+      ],
+    });
+    const lines = text.split('\n');
+    expect(lines[1]).toBe('GET ticket.mn/api/show/3367/ (event id) → 200 | id,hall | {"id":3367,"hall":12}');
+    expect(lines[2]).toContain('→ 200 (JSON биш');
+    expect(text).toContain('— home: Хаана / map / Query(: олдсонгүй');
+    expect(text).toContain('— index: baseUrl / fetchBaseQuery:\n«const Fe="/v1/"»');
+    expect(text).toContain('«children:"Хаана"»');
+    expect(text.indexOf('«children:"Хаана"»')).toBeLessThan(text.indexOf('«baseUrl:`${Fe}`»'));
+    const big = formatVenueSourceDiagnostic({ header: 'h', probes: [], sections: [{ title: 't', snippets: Array.from({ length: 40 }, () => 'z'.repeat(250)) }] });
+    expect(big.length).toBeLessThanOrEqual(3800);
+    expect(big.length).toBeGreaterThan(3300);
   });
 });

@@ -27,30 +27,35 @@ const pad = (n: number | string) => String(n).padStart(2, '0');
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const unescapeJs = (s: string) => s.replace(/\\u002F/gi, '/').replace(/\\\//g, '/');
 
-/** Minify хийсэн хувьсагчийн (жишээ нь `Fe`) утга болох URL literal-ийг олно. */
+const SITE = 'https://ticket.mn';
+
+/** Minify хийсэн хувьсагчийн (жишээ нь `Fe`) утга болох string literal-ийг олно (бүтэн URL эсвэл `/v1/` мэт харьцангуй зам). */
 export function resolveVar(js: string, name: string): string | null {
-  const re = new RegExp(`(?:^|[^\\w$.])${escapeRe(name)}\\s*=\\s*["'\`](https?:\\/\\/[^"'\`\\s]+)["'\`]`);
+  const re = new RegExp(`(?:^|[^\\w$.])${escapeRe(name)}\\s*=\\s*["'\`]((?:https?:\\/\\/|\\/)[^"'\`\\s]{0,120})["'\`]`);
   const m = re.exec(js);
   return m ? unescapeJs(m[1]) : null;
 }
 
 /**
- * `baseUrl: \`${Fe}v1\`` маягийн тохиргоонуудыг бодит URL болгож буцаана.
- * Мөн bundle доторх `*.ticket.mn` хостуудыг (tapi0, tapi1 …) нэмнэ.
+ * `baseUrl: \`${Fe}v1\`` маягийн тохиргоонуудыг бодит URL болгож буцаана. Харьцангуй утга
+ * (`/`, `/v1/`) нь сайтын өөрийн origin (https://ticket.mn)-д харгалзана.
+ * Мөн bundle доторх `*.ticket.mn` API хостуудыг (tapi0, tapi1 …) нэмнэ.
  */
 export function extractBaseUrls(js: string): string[] {
   const out: string[] = [];
-  const cfg = /\bbase(?:Url|URL)["']?\s*[:=]\s*["'`]([^"'`]{1,160})["'`]/g;
+  const cfg = /\bbase(?:Url|URL)["']?\s*[:=]\s*["'`]([^"'`]{0,160})["'`]/g;
   let m: RegExpExecArray | null;
   while ((m = cfg.exec(js))) {
     let value = unescapeJs(m[1]);
     let ok = true;
     value = value.replace(/\$\{([A-Za-z_$][\w$]*)\}/g, (_, v: string) => {
       const r = resolveVar(js, v);
-      if (!r) ok = false;
+      if (r === null) ok = false;
       return r ?? '';
     });
-    if (ok && /^https?:\/\//.test(value)) out.push(value);
+    if (!ok) continue;
+    if (value === '' || value.startsWith('/')) value = `${SITE}${value.replace(/\/{2,}/g, '/')}`;
+    if (/^https?:\/\//.test(value)) out.push(value);
   }
   for (const host of js.match(/https?:\/\/t?api\d*\.ticket\.mn\/?(?:api\/|v\d\/)?/gi) ?? []) out.push(unescapeJs(host));
   return uniq(out.filter(isTicketHost).map((u) => u.replace(/\/+$/, '')));
@@ -71,9 +76,8 @@ export const FALLBACK_BASES = ['https://tapi0.ticket.mn', 'https://tapi0.ticket.
 
 /** Bundle-аас зам олдоогүй үед оролдох, оношилгоогоор мэдэгдсэн нийтийн endpoint-ууд. */
 export const FALLBACK_PATHS: ApiPath[] = [
-  { path: '/v1/ub_event/', dynamic: false },
+  // Ажилладаг нь батлагдсан: {base}/v1/event/{id}/. Бусад таамгууд (ub_event, event/date …) 404 буцаасан тул хассан.
   { path: '/event/', dynamic: false },
-  { path: '/event/date/', dynamic: false },
   { path: '/event/', dynamic: true },
 ];
 
@@ -725,32 +729,138 @@ export function templateUrl(template: string, id: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// Bundle-ийн эх кодын хэсгүүд (таамаглахгүйгээр яг кодыг харуулах)
+// ---------------------------------------------------------------------------
+
+/** Кирилл үгийг minifier-ийн `\u0425…` escape хэлбэрээр нь мөн хайх regex-ийн эх. */
+export function cyrillicEither(word: string): string {
+  const escaped = [...word].map((c) => `\\\\u0*${c.charCodeAt(0).toString(16)}`).join('');
+  return `(?:${word}|${escaped})`;
+}
+
+/**
+ * `pattern` таарсан газар бүрийн эргэн тойрны түүхий кодыг (`radius` тэмдэгт хоёр тал руу) авна.
+ * Давхцсан цонхыг алгасна; `near` өгвөл цонх дотор тэр нь заавал байх ёстой.
+ */
+export function extractCodeSnippets(js: string, pattern: RegExp, opts: { radius?: number; max?: number; near?: RegExp } = {}): string[] {
+  const radius = opts.radius ?? 125;
+  const max = opts.max ?? 5;
+  const out: string[] = [];
+  const re = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  let lastEnd = -1;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(js)) && out.length < max) {
+    if (m[0] === '') {
+      re.lastIndex++;
+      continue;
+    }
+    const start = Math.max(0, m.index - radius);
+    const end = Math.min(js.length, m.index + m[0].length + radius);
+    if (start < lastEnd) continue;
+    const snippet = js.slice(start, end).replace(/\s+/g, ' ');
+    if (opts.near && !opts.near.test(snippet)) continue;
+    out.push(snippet);
+    lastEnd = end;
+  }
+  return out;
+}
+
+export interface SourceSection {
+  title: string;
+  snippets: string[];
+}
+
+/** index-*.js: `baseUrl` / `fetchBaseQuery` болон эвент/байршилтай холбоотой RTK endpoint-ийн тодорхойлолтууд. */
+export function indexSourceSections(js: string): SourceSection[] {
+  return [
+    { title: 'index: baseUrl / fetchBaseQuery', snippets: extractCodeSnippets(js, /baseUrl|fetchBaseQuery/, { radius: 125, max: 6 }) },
+    {
+      title: 'index: endpoints / query',
+      snippets: extractCodeSnippets(js, /endpoints\s*:|build(?:er)?\.query|\bquery\s*:/, {
+        radius: 125,
+        max: 6,
+        near: /event|show|hall|venue|place|map|home/i,
+      }),
+    },
+  ];
+}
+
+/** event-*, home-* chunk: байршлын нэр, газрын зургийг яг аль hook / талбар зурдгийг харуулах хэсгүүд. */
+export function venueSourceSections(label: string, js: string): SourceSection[] {
+  const words = `${cyrillicEither('Хаана')}|${cyrillicEither('Байршил')}|what3words|w3w|google\\.com\\/maps|maps\\.google|[A-Za-z]+Query\\(`;
+  return [{ title: `${label}: Хаана / map / Query(`, snippets: extractCodeSnippets(js, new RegExp(words, 'i'), { radius: 110, max: 5 }) }];
+}
+
+/**
+ * `[Байршлын схем]`: шинэ оролдлогуудын үр дүн + bundle-ийн яг эх кодын хэсгүүд.
+ * Probe мөрүүд түрүүнд (snippet нь хязгаарт тааруулж богиносно), дараа нь хэсэг бүрээс ээлжлэн
+ * нэг нэг snippet нэмж хязгаарт хүртэл дүүргэнэ.
+ */
+export function formatVenueSourceDiagnostic(d: { header: string; probes: Probe[]; sections: SourceSection[] }, limit = 3800): string {
+  const short = (u: string) => u.replace(/^https?:\/\//, '');
+  const build = (snip: number) =>
+    d.probes.map((p) => {
+      let line = `GET ${short(p.url)} → ${p.status}`;
+      if (p.keys) line += ` | ${p.keys.slice(0, 16).join(',')}`;
+      if (p.items !== undefined) line += ` | items:${p.items}`;
+      if (p.sample && snip > 0) line += ` | ${p.sample.slice(0, snip)}`;
+      return line;
+    });
+  const probeBudget = Math.min(1300, Math.floor(limit * 0.35));
+  let lines = build(200);
+  for (const snip of [200, 140, 90, 50, 0]) {
+    lines = build(snip);
+    if (lines.join('\n').length <= probeBudget) break;
+  }
+  const parts: string[] = [d.header, ...lines];
+  let used = parts.join('\n').length;
+  const queues = d.sections.map((s) => ({ title: s.title, items: [...s.snippets], started: false }));
+  for (const q of queues) {
+    if (q.items.length === 0) {
+      const line = `— ${q.title}: олдсонгүй`;
+      parts.push(line);
+      used += line.length + 1;
+    }
+  }
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    for (const q of queues) {
+      const next = q.items.shift();
+      if (next === undefined) continue;
+      const line = `${q.started ? '' : `— ${q.title}:\n`}«${next}»`;
+      if (used + line.length + 1 > limit) continue;
+      parts.push(line);
+      used += line.length + 1;
+      q.started = true;
+      progressed = true;
+    }
+  }
+  return parts.join('\n').slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
 // Оношилгоогоор илэрсэн, байршил агуулах магадлал өндөртэй нийтийн endpoint-ууд
 // ---------------------------------------------------------------------------
 
 export const HIGH_SIGNAL_HOSTS = ['https://ticket.mn', 'https://tapi0.ticket.mn'];
 
-const HIGH_SIGNAL_LIST_PATHS = [
-  '/v1/ub_event/',
-  '/v1/event/datx/',
-  '/v1/event/date/',
-  '/meta/events/',
-  '/v1/meta/events/',
-  '/meta/eventdates/',
-  '/v1/meta/eventdates/',
-];
+/**
+ * Bundle-ийн `paths`-д байсан ч урьд нь `/v1`-гүйгээр, сайтын origin дээр туршигдаагүй замууд.
+ * (Өмнө туршсан `/v1/ub_event`, `/v1/event/date|datx`, `/meta/*` бүгд 404, `/v1/edtd`, `/v1/event/ula`
+ *  401 буцаасан тул дахин асуухгүй.)
+ */
+const HIGH_SIGNAL_LIST_URLS = ['https://ticket.mn/api/show/', 'https://ticket.mn/api/halls/'];
 
-/** Загвар бүрийг аль ID-аар (үзвэрийн өдөр / эвент) туршихыг дарааллаар нь. */
-const HIGH_SIGNAL_DETAIL: { path: string; by: ('date' | 'event')[] }[] = [
-  { path: '/v1/event/date/', by: ['event', 'date'] },
-  { path: '/v1/event/datx/', by: ['event', 'date'] },
-  { path: '/v1/edtd/', by: ['date', 'event'] },
-  { path: '/v1/event/ula/', by: ['event'] },
-  { path: '/event/ula/', by: ['event'] },
+/** Загвар бүрийг аль ID-аар (эвент / үзвэрийн өдөр) туршихыг дарааллаар нь. */
+const HIGH_SIGNAL_DETAIL: { tpl: string; by: ('date' | 'event')[] }[] = [
+  { tpl: 'https://ticket.mn/api/show/', by: ['event', 'date'] },
+  { tpl: 'https://ticket.mn/event/date/', by: ['event', 'date'] },
+  { tpl: 'https://ticket.mn/event/datx/', by: ['event', 'date'] },
 ];
 
 export function buildHighSignalList(): string[] {
-  return uniq(HIGH_SIGNAL_LIST_PATHS.flatMap((p) => HIGH_SIGNAL_HOSTS.map((h) => joinUrl(h, p))));
+  return [...HIGH_SIGNAL_LIST_URLS];
 }
 
 export interface VenueAttempt {
@@ -772,7 +882,7 @@ export function buildVenueAttempts(eventId: string, dateId: string | null, extra
     const url = templateUrl(tpl, id);
     if (!out.some((a) => a.url === url)) out.push({ url, tpl, by });
   };
-  for (const d of HIGH_SIGNAL_DETAIL) for (const by of d.by) for (const h of HIGH_SIGNAL_HOSTS) push(joinUrl(h, d.path), by);
+  for (const d of HIGH_SIGNAL_DETAIL) for (const by of d.by) push(d.tpl, by);
   for (const tpl of extraTemplates) {
     push(tpl, 'event');
     push(tpl, 'date');
@@ -816,7 +926,7 @@ function looksLikeWrapper(o: Json): Json | null {
 /** `api/halls/{id}/` маягийн, байршлын ID-аар хайх загварууд. */
 export function buildRefTemplates(paths: ApiPath[], hosts = HIGH_SIGNAL_HOSTS): string[] {
   const found = paths.filter((p) => /halls?|venues?|locations?|places?/i.test(p.path)).map((p) => p.path.replace(/\?.*$/, ''));
-  return uniq([...found, 'api/halls/'].flatMap((p) => hosts.map((h) => joinUrl(h, p)))).slice(0, 6);
+  return uniq(['api/halls/', ...found].flatMap((p) => hosts.map((h) => joinUrl(h, p)))).slice(0, 6);
 }
 
 /**

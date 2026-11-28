@@ -27,14 +27,16 @@ import {
   extractApiPaths,
   extractBaseUrls,
   extractChunkRefs,
-  extractRtkStrings,
   extractSitemapEventIds,
   findEventArray,
   findEventObject,
+  findObjectArray,
   findVenueRef,
   firstVenueHint,
   formatApiDiagnostic,
-  formatVenueProbeDiagnostic,
+  formatVenueSourceDiagnostic,
+  indexSourceSections,
+  venueSourceSections,
   hasVenue,
   isAssetHost,
   isTicketHost,
@@ -316,6 +318,9 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     if (id) raw.set(id, { ...raw.get(id), ...item });
   };
 
+  /** Танхим / газрын ID → байршил (`api/halls/` жагсаалт эсвэл `api/halls/{id}/`-аас). */
+  const refCache = new Map<string, VenueHint | null>();
+
   // 4) Жагсаалтын endpoint-ууд: эвент + (байвал) байршлыг нэг дор авна.
   //    Оношилгоогоор илэрсэн high-signal endpoint-ууд түрүүнд, дараа нь bundle-аас олдсон бусад нь.
   const highList = buildHighSignalList();
@@ -329,6 +334,18 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     out.fetched++;
     probe.keys = Array.isArray(r.json) ? ['(array)'] : typeof r.json === 'object' && r.json ? Object.keys(r.json) : [typeof r.json];
     probe.venues = collectVenueHints(r.json, venueHints);
+    if (/\/halls\/?$/i.test(url)) {
+      // Танхимын жагсаалт: ID-аар нь урьдчилан санаж, дараа нь `hall: 12` маягийн лавлагааг шууд тайлна.
+      const halls = findObjectArray(r.json) ?? [];
+      for (const h of halls) {
+        const id = typeof h.id === 'number' || typeof h.id === 'string' ? String(h.id) : null;
+        const hint = id ? venueObjectHint(h) : null;
+        if (id && hint) refCache.set(id, hint);
+      }
+      probe.items = halls.length;
+      probe.sample = compactSample(halls[0] ?? r.json, 300);
+      return;
+    }
     const items = findEventArray(r.json);
     if (!items) {
       probe.sample = compactSample(Array.isArray(r.json) ? r.json[0] : r.json, 300);
@@ -407,7 +424,6 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
   //     Хариу нь зөвхөн байршлын ID (`hall: 12`) агуулвал `api/halls/{id}/`-аар нэрийг нь авна.
   const venueProbes: Probe[] = [];
   const refTemplates = buildRefTemplates(paths);
-  const refCache = new Map<string, VenueHint | null>();
   const ref = { working: null as string | null };
   const lookupRef = async (refId: string): Promise<VenueHint | null> => {
     if (refCache.has(refId)) return refCache.get(refId)!;
@@ -506,17 +522,19 @@ async function syncFromApi(homeHtml: string, deadline: number): Promise<Outcome>
     const review = out.rows.filter((r) => r.needs_review);
     if (review.length) {
       out.notes.push(`Байршил шалгах (${review.length}/${out.rows.length}): ${[...new Set(review.map((r) => r.venue))].slice(0, 8).join(', ')}`);
-      // Аль ч endpoint байршил буцаагаагүй (эсвэл зарим нь л буцаасан): high-signal оролдлого бүрийг
-      // таслалгүй, мөн event-*/home-shared-* chunk доторх RTK `url:` / `query:` мөрүүдийг харуулна.
+      // Байршил олдоогүй: таамаглахын оронд шинэ оролдлогуудын үр дүн + ticket.mn-ийн өөрийн
+      // bundle-ийн яг эх кодыг (baseUrl, RTK endpoint-ууд, «Хаана»-г зурдаг хэсэг) харуулна.
       const highSet = new Set(highList);
-      const rtkSource = [...bundles, ...lazy].filter((b) => /\/(?:event|eventdate|home-shared)[-.]/i.test(b.url)).map((b) => b.text).join('\n');
+      const all = [...bundles, ...lazy];
+      const textOf = (re: RegExp) => all.filter((b) => re.test(b.url)).map((b) => b.text).join('\n');
       const sampleNote = unresolvedSample ? `жишээ эвент id=${String(unresolvedSample.id ?? '?')}, eventdate id=${sessionIds(unresolvedSample)[0] ?? '?'}` : '';
-      out.diagnostic = formatVenueProbeDiagnostic({
-        header: `[Байршлын схем — high-signal endpoint-ууд] ${sampleNote}`,
-        rtk: extractRtkStrings(rtkSource),
-        probes: [
-          ...probes.filter((p) => highSet.has(p.url)).map((p) => ({ ...p, items: p.items, sample: p.sample })),
-          ...venueProbes,
+      out.diagnostic = formatVenueSourceDiagnostic({
+        header: `[Байршлын схем — эх код] ${sampleNote} | baseUrl: ${foundBases.map((b) => b.replace(/^https?:\/\//, '')).join(', ') || 'тайлагдсангүй'}`,
+        probes: [...probes.filter((p) => highSet.has(p.url)), ...venueProbes.filter((p) => !/\/v\d+\//.test(p.url) || p.status === 200)],
+        sections: [
+          ...indexSourceSections(textOf(/\/index[-.]/i)),
+          ...venueSourceSections('event/eventdate', textOf(/\/(?:event|eventdate)[-.]/i)),
+          ...venueSourceSections('home', textOf(/\/home[-.]/i)),
         ],
       });
     }
