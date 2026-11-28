@@ -429,9 +429,13 @@ export async function adminToggleEvent(pin: string, eventId: string, isActive: b
 export interface SyncResult {
   ok: boolean;
   status?: string;
-  fetched?: number;
-  parsed?: number;
   upserted?: number;
+  deactivated?: number;
+  skippedOutside?: number;
+  unmapped?: string[];
+  /** Серверийн бэлдсэн нэг мөр тайлан. */
+  summary?: string;
+  /** Амжилттай үед анхаарах зүйлс (байршил шалгах …), амжилтгүй үед шалтгаан. */
   error?: string | null;
 }
 

@@ -224,14 +224,12 @@ export function AdminEvents({ pin }: { pin: string }) {
         <h2 className="text-base font-bold text-white">Ticket.mn синк</h2>
         <button type="button" className={`${btnPrimary} w-full`} disabled={syncing} onClick={sync}>
           <RefreshCw size={18} className={syncing ? 'animate-spin' : ''} aria-hidden />
-          {syncing ? 'Татаж байна… (1 минут хүртэл)' : '🔄 Ticket.mn-ээс одоо татах'}
+          {syncing ? 'Татаж байна…' : '🔄 Ticket.mn-ээс одоо татах'}
         </button>
         {syncResult && (
           <div>
             <p role="status" className={`text-sm font-semibold ${syncResult.ok ? 'text-hot' : 'text-alert'}`}>
-              {syncResult.ok
-                ? `Дууслаа: ${syncResult.fetched ?? 0} хуудас уншиж, ${syncResult.upserted ?? 0} үзвэр хадгаллаа.`
-                : 'Амжилтгүй — дэлгэрэнгүйг доороос харна уу.'}
+              {syncResult.summary ?? (syncResult.ok ? `Дууслаа: ${syncResult.upserted ?? 0} үзвэр хадгаллаа.` : 'Амжилтгүй — дэлгэрэнгүйг доороос харна уу.')}
             </p>
             {syncResult.error && <DiagBlock text={syncResult.error} />}
           </div>
@@ -243,7 +241,7 @@ export function AdminEvents({ pin }: { pin: string }) {
               <span className={`font-bold ${STATUS_LABEL[last.status].cls}`}>{STATUS_LABEL[last.status].text}</span>
             </p>
             <p className="text-slate-400">
-              Уншсан хуудас: {last.fetched_count} · Хадгалсан үзвэр: {last.upserted_count}
+              Хадгалсан үзвэр: {last.upserted_count}
             </p>
             {last.error_message && last.error_message !== syncResult?.error && <DiagBlock text={last.error_message} />}
           </div>

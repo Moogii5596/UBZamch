@@ -54,7 +54,7 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 7. `/admin` → «Эвент» таб: синк товч, лог, гараар нэмэх/засах, нуух/харуулах
 - [x] 8. `CRON_SECRET` Vercel env, build, push
 - [x] 9. Production deploy шалгах (READY)
-- [ ] 10. Бодит ticket.mn JSON API-тай тулгаж талбарын буулгалтыг баталгаажуулах (SPA илэрсэн; JSON API зам нэмэгдсэн)
+- [x] 10. Бодит ticket.mn JSON API-тай тулгасан: `GET /v1/upcoming_v3/` нэг хүсэлтээр бүх эвент, үзвэрийн өдөр, байршил
 
 ## Үе шат 5 — Data API-ийн засвар (`ubzamch_api` schema)
 - [x] 1. Оношилгоо: `/rest/v1/*` бүгд 503 PGRST002 — Data API-д нээлттэй schema байхгүй
@@ -63,3 +63,11 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 4. Апп болон `/api/sync-ticketmn`-г `ubzamch_api` руу шилжүүлэх, build, push
 - [ ] 5. **Хэрэглэгч:** Supabase dashboard → Project Settings → Data API → Exposed schemas-д `ubzamch_api` нэмэх
 - [ ] 6. Production дээр /admin, Радар («🟢 Шууд»), Хүргэлт, Чат-ыг бодитоор шалгах
+
+## Үе шат 6 — Ticket.mn синкийг нэг хүсэлттэй болгох
+- [x] 1. `api/_upcoming.ts`: `upcoming_v3` (events + eventdates + hall + categories) → мөрүүд; үзвэрийн өдөр бүрийн `palace` / `map_url`
+- [x] 2. `api/_venues.ts`: Латин→Кирилл ижил төстэй үсгийн хэвшүүлэлт, 7 шинэ газар, УБ-аас гадуурхыг шүүх
+- [x] 3. Migration `0007`: `ubzamch_sync_events_v2` — эх сурвалжаас алга болсон автомат мөрийг нуух (`sync_hidden`)
+- [x] 4. Bundle / chunk / sitemap / probe / оношилгооны кодыг устгах (`_discover`, `_ticketapi`, `_ticketmn`)
+- [x] 5. Тест (upcoming, venues, handler), build, push
+- [ ] 6. Production deploy шалгах, бодит синкээр Дархан ба «Тодорхойгүй газар» мөрүүд алга болсныг батлах
