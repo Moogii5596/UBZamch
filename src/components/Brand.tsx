@@ -55,10 +55,10 @@ export function Brand({
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span className={`font-extrabold tracking-tight ${compact ? 'text-xl' : 'text-2xl'}`}>
-        <span className="text-taxi">UB</span>
-        <span className="text-white">Zamch</span>
+        <span className="text-taxi">Taxi</span>
+        <span className="text-white">Urtuu</span>
       </span>
-      {!right && <span className="text-xs font-medium text-slate-400">Дуудлага руу хөтөлнө</span>}
+      {!right && <span className="text-xs font-medium text-slate-400">Хий явахаар Өртөө рүү ор</span>}
       {(live || demo || right) && (
         <span className="ml-auto flex items-center gap-2 whitespace-nowrap">
           {right}

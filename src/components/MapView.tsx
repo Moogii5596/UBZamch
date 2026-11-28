@@ -173,7 +173,7 @@ function utilityIcon(u: UtilityMarker, selected: boolean): L.DivIcon {
 const VENUE_Z: Record<VenuePin['state'], number> = { peak: 1400, surge: 1300, idle: -400 };
 const VENUE_RING: Record<VenuePin['state'], { color: string; radius: number } | null> = {
   peak: { color: '#10B981', radius: 380 },
-  surge: { color: '#F59E0B', radius: 280 },
+  surge: { color: '#FFC21A', radius: 280 },
   idle: null,
 };
 
@@ -323,7 +323,7 @@ export function MapView({
       })}
       {signals.map((s) => {
         const id = `sig:${s.id}`;
-        const color = s.type === 'surge' ? '#EF4444' : '#F59E0B';
+        const color = s.type === 'surge' ? '#EF4444' : '#FFC21A';
         return (
           <Fragment key={id}>
             <Circle

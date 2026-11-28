@@ -1,5 +1,5 @@
-// UBZamch service worker — network-first, офлайн үед кэшээс.
-const CACHE = 'ubzamch-v1';
+// TaxiUrtuu service worker — network-first, офлайн үед кэшээс.
+const CACHE = 'taxiurtuu-v1';
 
 self.addEventListener('install', () => self.skipWaiting());
 

@@ -8,7 +8,7 @@ export const VOKZAL: [number, number] = [47.9073, 106.8838];
 
 export const CATEGORY_META: Record<PinCategory, { label: string; emoji: string; color: string }> = {
   hot: { label: 'Дуудлага их', emoji: '🔥', color: '#10B981' },
-  event: { label: 'Эвент', emoji: '🎤', color: '#F59E0B' },
+  event: { label: 'Эвент', emoji: '🎤', color: '#FFC21A' },
   traffic: { label: 'Түгжрэл', emoji: '🚦', color: '#EF4444' },
   late: { label: '24ц / 00', emoji: '☕', color: '#38BDF8' },
   drivers: { label: 'Жолооч дүүрэн', emoji: '🚗', color: '#94A3B8' },
