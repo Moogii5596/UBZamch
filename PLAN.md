@@ -161,3 +161,9 @@ Vite + React + TypeScript · Tailwind CSS · leaflet / react-leaflet (OpenStreet
 - [x] 2. Migration 0017: `last_zone_id/label`, `ubzamch_zone_presence_seen` (төхөөрөмж × бүс × УБ-ын цаг), heartbeat-ийн 10 аргументтай хувилбар, `ubzamch_admin_zone_history` — prod-д ажиллуулсан
 - [x] 3. Heartbeat зөвхөн бүсийн id, нэр илгээнэ; `/admin`: бүсийн badge, «📍 Бүсийн түүх ба тархалт»
 - [ ] 4. Бодит PIN-ээр самбарыг нээж, GPS-тэй утаснаас бүс ирж буйг шалгах
+
+## Үе шат 18 — Дулааны давхаргууд (migration-гүй)
+- [x] 1. `CanvasHeatLayer`: overlayPane дээрх Canvas, pointer-events none, гадны plugin-гүй
+- [x] 2. `shared/ubHeatmap.ts`: цаг / гарагаар жигнэсэн нягтаршлын тойм (61 цэг, 6 төрөл); Радарын «🌡️ Нягтаршил» товч, тайлбар
+- [x] 3. `/admin → Хэрэглэгчид`: бүсийн зураг («Түүхэн тархалт» / «Одоо онлайн»), тоотой тэмдэг, popup
+- [ ] 4. Ойролцоо координаттай 9 эх үүсвэрийг шалгах (Мишээл Экспо, Хүннү Молл, Central Tower, МУИС, УИД, 1-р хороолол, Сансар)

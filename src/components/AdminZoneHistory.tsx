@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { OnlineZone } from '../../shared/zoneHistory';
 import { HISTORY_DAYS, HISTORY_PERIODS, fmtHour, hourStrip, peakSummary, zoneBars, type HistoryDays, type HistoryPeriod, type ZoneHistory } from '../../shared/zoneHistory';
 import { adminZoneHistory } from '../services/social';
+import { AdminZoneMap } from './AdminZoneMap';
 import { Notice, cardCls } from './ui';
 
 const pill = (active: boolean) =>
@@ -116,6 +117,8 @@ export function AdminZoneHistory({ pin, onlineByZone }: { pin: string; onlineByZ
             </div>
             <p className="mt-2 text-xs text-slate-300">{summary ?? 'Энэ хугацаанд бүртгэл алга.'}</p>
           </div>
+
+          <AdminZoneMap zones={data.zones} onlineByZone={onlineByZone} />
 
           <div className="space-y-1.5">
             <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Бүсийн эрэмбэ</h4>

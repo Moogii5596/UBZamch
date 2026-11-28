@@ -8,6 +8,7 @@ import type { VenuePin } from '../../shared/venueRadar';
 import type { SurgeState } from '../../shared/ubTime';
 import { SIGNAL_META, type LiveSignal, type ReportSignalType } from '../../shared/liveSignals';
 import { CATEGORY_META, UB_CENTER } from '../lib/util';
+import { CanvasHeatLayer, type HeatLayerPoint } from './CanvasHeatLayer';
 
 const iconCache = new Map<string, L.DivIcon>();
 
@@ -205,6 +206,8 @@ interface Props {
   onSelectSpot: (id: string) => void;
   /** Жолооч нарын амьд дохио; сонгоход `sig:<id>`-аар onSelectSpot дуудагдана. */
   signals: LiveSignal[];
+  /** Цагаар жигнэсэн нягтаршлын тойм (хоосон бол давхарга харагдахгүй). */
+  heatPoints: HeatLayerPoint[];
   utilities: UtilityMarker[];
   selectedUtilityId: string | null;
   onSelectUtility: (id: string) => void;
@@ -227,6 +230,7 @@ export function MapView({
   selectedSpotId,
   onSelectSpot,
   signals,
+  heatPoints,
   utilities,
   selectedUtilityId,
   onSelectUtility,
@@ -252,6 +256,7 @@ export function MapView({
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       />
       <MapBridge onReady={onReady} />
+      {heatPoints.length > 0 && <CanvasHeatLayer points={heatPoints} opacity={0.48} />}
       {pins.map((pin) => {
         const color = CATEGORY_META[pin.category].color;
         return (

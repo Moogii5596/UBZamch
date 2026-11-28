@@ -474,3 +474,30 @@ button:disabled {
   display: block;
   pointer-events: none;
 }
+
+/* ---------- /admin: бүсийн зураг ---------- */
+.ubz-zone-badge {
+  display: grid;
+  place-items: center;
+  border-radius: 9999px;
+  background: rgba(11, 17, 32, 0.9);
+  border: 2px solid #f59e0b;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+.leaflet-popup-content {
+  margin: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.leaflet-container a.leaflet-popup-close-button {
+  color: #94a3b8;
+}

@@ -61,3 +61,52 @@ export function classifyUbZone(lat: number, lng: number): ZoneRef | null {
   if (lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng) return { ...UB_OTHER_ZONE };
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// /admin → Хэрэглэгчид: бүсийн дулааны зураг
+// ---------------------------------------------------------------------------
+
+export interface ZoneCount {
+  zone_id: string;
+  count: number;
+}
+
+export interface ZoneHeatPoint {
+  zoneId: string;
+  label: string;
+  lat: number;
+  lng: number;
+  count: number;
+  /** 0..1 — хамгийн олон жолоочтой бүс = 1; идэвхтэй бүс дор хаяж 0.25. */
+  weight: number;
+  radiusM: number;
+}
+
+/**
+ * Бүсийн тоонуудыг (түүхэн давхардаагүй жолооч, эсвэл одоо онлайн) газрын зургийн цэг болгоно.
+ * Цэг нь бүсийн ТӨВ дээр — хэн нэгний бодит байршил биш. 15 бүсэд хамаарахгүй id («ub_other» гэх мэт),
+ * 0 тоотой бүс алгасагдана. Олон жолоочтой нь түрүүнд.
+ */
+export function zoneHeatPoints(rows: ZoneCount[]): ZoneHeatPoint[] {
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    if (r.count > 0) counts.set(r.zone_id, (counts.get(r.zone_id) ?? 0) + r.count);
+  }
+  const max = Math.max(0, ...UB_ZONES.map((z) => counts.get(z.id) ?? 0));
+  if (max === 0) return [];
+  return UB_ZONES.filter((z) => (counts.get(z.id) ?? 0) > 0)
+    .map((z) => {
+      const count = counts.get(z.id)!;
+      return {
+        zoneId: z.id,
+        label: z.label,
+        lat: z.centerLat,
+        lng: z.centerLng,
+        count,
+        weight: Math.max(0.25, Math.round((count / max) * 100) / 100),
+        // Толбо бүсийн бүтэн радиусыг хамарна (хотын хэмжээний zoom-д ч тод харагдахын тулд).
+        radiusM: Math.round(z.maxRadiusKm * 1000),
+      };
+    })
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}

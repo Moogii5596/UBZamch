@@ -39,8 +39,22 @@ import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './servi
 import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
 import { usePresenceHeartbeat } from './hooks/usePresenceHeartbeat';
+import { heatLegend, ubHeatmap } from '../shared/ubHeatmap';
+
+const HEAT_KEY = 'ubz.heatmap.v1';
+/** Нягтаршлын тойм харагдах шүүлтүүрүүд (24ц болон ангиллын шүүлтүүрт нуугдана). */
+const HEAT_FILTERS: FilterKey[] = ['all', 'hot', 'event'];
+
+function loadHeatPref(): boolean {
+  try {
+    return localStorage.getItem(HEAT_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
 
 const airport = hubById('airport');
+const NO_HEAT: never[] = [];
 
 const INSIGHT_TONE = {
   hot: 'border-hot/50 text-hot',
@@ -70,6 +84,8 @@ export default function App() {
   const [utilSub, setUtilSub] = useState<SpotSubFilter>('all');
   const [selectedUtilityId, setSelectedUtilityId] = useState<string | null>(null);
   const [addSpotOpen, setAddSpotOpen] = useState(false);
+  // Цагаар жигнэсэн нягтаршлын тойм — анхдагчаар асаалттай, сонголт төхөөрөмж дээр хадгалагдана.
+  const [heatOn, setHeatOn] = useState(loadHeatPref);
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
@@ -257,6 +273,23 @@ export default function App() {
     }
     return pickTopBanner(candidates, userPos ? { lat: userPos[0], lng: userPos[1] } : null);
   }, [venuePins, hubPins, zonePins, liveSignals, userPos]);
+
+  const heatAllowed = HEAT_FILTERS.includes(filter);
+  // Загвар минутын нарийвчлалтай тул 10 секунд тутам дахин тооцохгүй.
+  const heatMinute = Math.floor(now / 60_000);
+  const heat = useMemo(() => ubHeatmap(heatMinute * 60_000, weather), [heatMinute, weather]);
+  const heatPoints = heatOn && heatAllowed ? heat.points : NO_HEAT;
+
+  function toggleHeat() {
+    setHeatOn((on) => {
+      try {
+        localStorage.setItem(HEAT_KEY, on ? 'off' : 'on');
+      } catch {
+        /* хадгалах боломжгүй бол зөвхөн энэ удаад */
+      }
+      return !on;
+    });
+  }
 
   const utilityMarkers = useMemo<UtilityMarker[]>(
     () =>
@@ -477,6 +510,7 @@ export default function App() {
             selectedSpotId={selectedSpotId}
             onSelectSpot={selectSpot}
             signals={shownSignals}
+            heatPoints={heatPoints}
             utilities={utilityMarkers}
             selectedUtilityId={selectedUtilityId}
             onSelectUtility={selectUtility}
@@ -706,11 +740,35 @@ export default function App() {
               </div>
             ) : (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-3 p-4 pb-6">
+                {heatAllowed && (
+                  <div className="absolute inset-x-4 bottom-[92px] flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={toggleHeat}
+                      aria-pressed={heatOn}
+                      aria-label="Нягтаршлын тойм"
+                      className={`pointer-events-auto flex h-10 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-bold shadow-lg ${
+                        heatOn ? 'border-orange-400/70 bg-[#3a2410] text-orange-200' : 'border-line bg-card text-slate-300'
+                      }`}
+                    >
+                      🌡️ Нягтаршил
+                    </button>
+                    {heatOn && (
+                      <span
+                        role="note"
+                        title="Цаг, гарагаар тооцсон ерөнхий чиг — амьд эрэлт биш"
+                        className="min-w-0 truncate rounded-full border border-line bg-ink/90 px-2.5 py-1 text-[11px] font-semibold text-slate-300"
+                      >
+                        {heatLegend(heat)}
+                      </span>
+                    )}
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={locateMe}
                   aria-label="Миний байршил"
-                  className="pointer-events-auto grid h-14 w-14 place-items-center rounded-full border border-line bg-card text-white shadow-lg active:bg-ink"
+                  className="pointer-events-auto grid h-14 w-14 shrink-0 place-items-center rounded-full border border-line bg-card text-white shadow-lg active:bg-ink"
                 >
                   <LocateFixed size={24} className={locating ? 'animate-pulse text-taxi' : ''} />
                 </button>
