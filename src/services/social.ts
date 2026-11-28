@@ -7,6 +7,7 @@
  */
 import type { TransportRow } from '../../shared/transportHubs';
 import type { DriverSpotRow } from '../../shared/driverSpots';
+import type { UserStats } from '../../shared/presence';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase, supabaseConfigError } from '../lib/supabase';
 
@@ -563,4 +564,12 @@ export async function adminSetDriverSpot(pin: string, id: string, flags: { isVer
     p_is_active: flags.isActive ?? null,
   });
   if (!r.ok) throw new Error(r.error ?? OFFLINE);
+}
+
+// ---------- Админ: идэвхтэй хэрэглэгчийн самбар (/admin → Хэрэглэгчид) ----------
+
+export async function adminUserStats(pin: string): Promise<UserStats> {
+  const r = await rpc<{ ok: boolean; error?: string } & Partial<UserStats>>('ubzamch_admin_user_stats', { p_pin: pin });
+  if (!r.ok) throw new Error(r.error ?? OFFLINE);
+  return r as UserStats;
 }

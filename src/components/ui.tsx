@@ -13,14 +13,21 @@ export function Segmented<T extends string>({
   options,
   onChange,
   label,
+  scrollable = false,
 }: {
+  /** Олон сонголттой үед: нэг мөрөнд хажуу тийш гүйлгэнэ (нягтарч шахагдахгүй). */
+  scrollable?: boolean;
   value: T;
   options: { key: T; label: string }[];
   onChange: (v: T) => void;
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl bg-card p-1">
+    <div
+      role="tablist"
+      aria-label={label}
+      className={`gap-1 rounded-2xl bg-card p-1 ${scrollable ? 'no-scrollbar flex overflow-x-auto' : 'grid auto-cols-fr grid-flow-col'}`}
+    >
       {options.map((o) => {
         const active = o.key === value;
         return (
@@ -30,7 +37,7 @@ export function Segmented<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(o.key)}
-            className={`min-h-12 rounded-xl px-2 text-sm font-bold leading-tight ${
+            className={`min-h-12 rounded-xl text-sm font-bold leading-tight ${scrollable ? 'shrink-0 whitespace-nowrap px-3' : 'px-2'} ${
               active ? 'bg-taxi text-ink' : 'text-slate-300 active:bg-ink/60'
             }`}
           >

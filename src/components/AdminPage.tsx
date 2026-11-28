@@ -4,6 +4,7 @@ import { adminListDrivers, adminSetDriverStatus, type AdminDriver, type DriverSt
 import { AdminEvents } from './AdminEvents';
 import { AdminTransport } from './AdminTransport';
 import { AdminSpots } from './AdminSpots';
+import { AdminUsers } from './AdminUsers';
 import { Brand } from './Brand';
 import { Field, Notice, Segmented, btnDanger, btnGhost, btnPrimary, cardCls } from './ui';
 
@@ -43,7 +44,7 @@ export function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(() => storedPin() !== null);
-  const [view, setView] = useState<'drivers' | 'events' | 'transport' | 'spots'>('drivers');
+  const [view, setView] = useState<'drivers' | 'events' | 'transport' | 'spots' | 'users'>('drivers');
 
   const load = useCallback(async (p: string) => {
     setBusy(true);
@@ -115,8 +116,9 @@ export function AdminPage() {
         </form>
       ) : (
         <div className="space-y-5">
-          <Segmented<'drivers' | 'events' | 'transport' | 'spots'>
+          <Segmented<'drivers' | 'events' | 'transport' | 'spots' | 'users'>
             label="Админ хэсэг"
+            scrollable
             value={view}
             onChange={setView}
             options={[
@@ -124,6 +126,7 @@ export function AdminPage() {
               { key: 'events', label: '🎤 Эвент' },
               { key: 'transport', label: '🚉 Буудал' },
               { key: 'spots', label: '🛠️ 24ц' },
+              { key: 'users', label: '👥 Хэрэглэгчид' },
             ]}
           />
           <div className="grid grid-cols-2 gap-2">
@@ -146,6 +149,7 @@ export function AdminPage() {
           {view === 'events' && <AdminEvents pin={pin} />}
           {view === 'transport' && <AdminTransport pin={pin} />}
           {view === 'spots' && <AdminSpots pin={pin} />}
+          {view === 'users' && <AdminUsers pin={pin} />}
           {view === 'drivers' && error && <Notice tone="warn">{error}</Notice>}
           {view === 'drivers' && GROUPS.map((g) => {
             const list = drivers.filter((d) => d.driver_status === g.key);

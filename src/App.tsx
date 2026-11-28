@@ -38,6 +38,7 @@ import { SPOT_CATEGORIES, SPOT_CATEGORY_META, driverSpotsForFilter, spotLogo, sp
 import { addDriverSpot, getDriverSpots, myVote, verifyDriverSpot } from './services/driverSpots';
 import { UtilitySheet } from './components/UtilitySheet';
 import { AddSpotModal } from './components/AddSpotModal';
+import { usePresenceHeartbeat } from './hooks/usePresenceHeartbeat';
 
 const airport = hubById('airport');
 
@@ -56,7 +57,7 @@ export default function App() {
   const [reportOpen, setReportOpen] = useState(false);
   const [userPos, setUserPos] = useState<[number, number] | null>(null);
   const [locating, setLocating] = useState(false);
-  const { toast, notify: setToast, pickups } = useSocial();
+  const { toast, notify: setToast, pickups, profile } = useSocial();
   const [selectedPickupId, setSelectedPickupId] = useState<string | null>(null);
   const [events, setEvents] = useState<UBEvent[]>([]);
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
@@ -72,6 +73,9 @@ export default function App() {
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
+
+  // Идэвхтэй хэрэглэгчийн heartbeat (/admin → Хэрэглэгчид). Координат илгээгдэхгүй — зөвхөн GPS байгаа эсэх.
+  usePresenceHeartbeat({ tab, profile, hasGps: userPos !== null });
 
   const reload = useCallback(async () => {
     const [nextPins, nextEvents, nextSignals] = await Promise.all([getPins(), getEvents(), getSignals()]);
