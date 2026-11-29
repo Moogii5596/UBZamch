@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import L from 'leaflet';
-import { Circle, MapContainer, Marker, TileLayer, useMap, useMapEvents } from 'react-leaflet';
+import { Circle, MapContainer, Marker, Polyline, TileLayer, useMap, useMapEvents } from 'react-leaflet';
 import type { Pin } from '../types';
 import { TIER_LABEL, type Pickup } from '../services/social';
 import type { VenuePin } from '../../shared/venueRadar';
@@ -247,6 +247,25 @@ const meIcon = L.divIcon({
   iconAnchor: [8, 8],
 });
 
+/** Апп доторх чиглэлийн очих цэг. */
+const destIcon = L.divIcon({
+  className: '',
+  html: '<div class="ubz-dest"></div>',
+  iconSize: [26, 26],
+  iconAnchor: [13, 28],
+});
+const ROUTE_CASING = { color: '#0b0c0e', weight: 9, opacity: 0.55 };
+const ROUTE_LINE = { color: '#3b82f6', weight: 5, opacity: 0.95 };
+
+/** Зурах чиглэл: зам (байвал) ба очих цэг. */
+export interface MapRoute {
+  dest: [number, number];
+  name: string;
+  path: [number, number][] | null;
+  /** Шулуун шугамын ойролцоолол — тасархай зурна. */
+  approx: boolean;
+}
+
 function MapBridge({ onReady }: { onReady: (map: L.Map | null) => void }) {
   const map = useMap();
   useEffect(() => {
@@ -289,6 +308,8 @@ interface Props {
   selectedPickupId: string | null;
   onSelectPickup: (id: string) => void;
   userPos: [number, number] | null;
+  /** «Очих» дарсны дараах апп доторх чиглэл. */
+  route: MapRoute | null;
   onSelect: (id: string) => void;
   onReady: (map: L.Map | null) => void;
 }
@@ -311,6 +332,7 @@ export function MapView({
   selectedId,
   selectedPickupId,
   userPos,
+  route,
   onSelect,
   onSelectPickup,
   onReady,
@@ -446,6 +468,13 @@ export function MapView({
           eventHandlers={{ click: () => onSelectPickup(p.id) }}
         />
       ))}
+      {route?.path && (
+        <>
+          <Polyline positions={route.path} interactive={false} pathOptions={ROUTE_CASING} />
+          <Polyline positions={route.path} interactive={false} pathOptions={{ ...ROUTE_LINE, dashArray: route.approx ? '2 10' : undefined }} />
+        </>
+      )}
+      {route && <Marker position={route.dest} icon={destIcon} interactive={false} zIndexOffset={1900} title={route.name} />}
       <ClusterMarkers clusters={clustered.clusters} peakLabeled={peakPick.labeled} />
       {userPos && <Marker position={userPos} icon={meIcon} interactive={false} zIndexOffset={2000} />}
     </MapContainer>

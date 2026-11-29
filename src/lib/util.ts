@@ -42,10 +42,20 @@ export function distanceText(gps: [number, number] | null, lat: number, lng: num
   return gps ? fmtKm(haversineKm({ lat: gps[0], lng: gps[1] }, { lat, lng })) : '—';
 }
 
-/** Google Maps-аар чиглүүлнэ. `meta` — зан төлөвийн бүртгэлд («Очих» дарсан цэгийн нэр, ангилал; координат биш). */
+export const NAVIGATE_EVENT = 'ubz:navigate';
+export interface NavigateDetail {
+  lat: number;
+  lng: number;
+  name: string | null;
+}
+
+/**
+ * Апп доторх газрын зураг дээр чиглүүлнэ (App сонсож, зам зурна) — Google Maps руу үсрэхгүй.
+ * `meta` — зан төлөвийн бүртгэлд («Очих» дарсан цэгийн нэр, ангилал; координат биш).
+ */
 export function openDirections(lat: number, lng: number, meta?: { name?: string | null; category?: string | null }): void {
   track('navigate_click', meta?.name ?? null, meta?.category ?? null);
-  window.open(directionsUrl(lat, lng), '_blank', 'noopener');
+  window.dispatchEvent(new CustomEvent<NavigateDetail>(NAVIGATE_EVENT, { detail: { lat, lng, name: meta?.name ?? null } }));
 }
 
 /** Тодорхой давтамжтай шинэчлэгдэх «одоо» цаг. */

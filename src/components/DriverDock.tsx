@@ -11,7 +11,7 @@ interface Props {
   heatCaption: string | null;
   /** Картын биеийг дарахад: цэг рүү очиж, дэлгэрэнгүйг нээнэ. */
   onOpen: () => void;
-  /** «Очих»: Google Maps-аар шууд чиглүүлнэ. */
+  /** «Очих»: газрын зураг дээр зам зурж чиглүүлнэ. */
   onGo: () => void;
   /** Тайван мөрийг дарахад: тухайн цагийн зөвлөмж. */
   onCalm: () => void;
@@ -64,7 +64,7 @@ export function DriverDock({ pick, calmTitle, heatCaption, onOpen, onGo, onCalm 
         <button
           type="button"
           onClick={onGo}
-          aria-label={`${parts.title} руу Google Maps-аар очих`}
+          aria-label={`${parts.title} руу очих замыг харуулах`}
           className="flex h-12 shrink-0 items-center gap-1.5 rounded-xl bg-paper pl-3.5 pr-4 text-[15px] font-bold text-ink active:brightness-90"
         >
           <Navigation size={17} strokeWidth={2} aria-hidden />
