@@ -12,13 +12,16 @@ import {
   isLive,
   subscribePins,
 } from './services/dataService';
-import { FILTERS, UB_CENTER, demandInsight, getPosition, openDirections, useNow } from './lib/util';
+import { FILTERS, NAVIGATE_EVENT, UB_CENTER, demandInsight, directionsUrl, getPosition, openDirections, useNow, type NavigateDetail } from './lib/util';
+import { ARRIVE_KM, REROUTE_KM, fetchRoute, type RouteInfo } from '../shared/route';
+import { haversineKm } from '../shared/topBanner';
+import { RouteBar } from './components/RouteBar';
 import { BrandMark, Wordmark } from './components/Brand';
 import { DriverDock } from './components/DriverDock';
 import { SheetClose, SheetGrabber, sheetCls } from './components/ui';
 import { HUB_ICON, UTILITY_ICON, ZONE_ICON } from './lib/markerSvg';
 import { BottomNav } from './components/BottomNav';
-import { MapView, type MapSpot, type UtilityMarker } from './components/MapView';
+import { MapView, type MapRoute, type MapSpot, type UtilityMarker } from './components/MapView';
 import { PinSheet } from './components/PinSheet';
 import { ReportModal } from './components/ReportModal';
 import { ShiftTab } from './components/ShiftTab';
@@ -201,6 +204,92 @@ export default function App() {
     mapRef.current = map;
   }, []);
 
+  // ── Апп доторх чиглэл: «Очих» дарахад Google Maps руу үсрэхгүй, энэ газрын зураг дээр зам зурна. ──
+  const [nav, setNav] = useState<{ lat: number; lng: number; name: string } | null>(null);
+  const [route, setRoute] = useState<RouteInfo | null>(null);
+  const [navNoGps, setNavNoGps] = useState(false);
+  /** Сүүлд зам тооцсон эхлэл цэг — GPS бага зэрэг хөдлөх бүрт дахин асуухгүй. */
+  const routeOriginRef = useRef<[number, number] | null>(null);
+  const routeFitRef = useRef(false);
+  /** Явж буй замын хүсэлт — шинэ хүсэлт эхлэх, чиглэл зогсох үед л цуцална (GPS шинэчлэгдэх бүрт биш). */
+  const routeAbortRef = useRef<AbortController | null>(null);
+
+  /** Зам (эсвэл очих цэг)-ыг дээд мөр, доод самбарт дарагдахгүйгээр бүтнээр харуулна. */
+  const fitRoute = useCallback((points: [number, number][]) => {
+    const map = mapRef.current;
+    if (!map || points.length === 0) return;
+    if (points.length === 1) map.flyTo(points[0], 15);
+    else map.fitBounds(points, { paddingTopLeft: [36, 130], paddingBottomRight: [64, 170], maxZoom: 16 });
+  }, []);
+
+  const stopNav = useCallback(() => {
+    setNav(null);
+    setRoute(null);
+    setNavNoGps(false);
+    routeOriginRef.current = null;
+    routeAbortRef.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    const onNavigate = (e: Event) => {
+      const d = (e as CustomEvent<NavigateDetail>).detail;
+      setTab('map');
+      setSelectedId(null);
+      setSelectedPickupId(null);
+      setSelectedVenueId(null);
+      setSelectedSpotId(null);
+      setSelectedUtilityId(null);
+      setRoute(null);
+      setNavNoGps(false);
+      routeOriginRef.current = null;
+      routeFitRef.current = false;
+      routeAbortRef.current?.abort();
+      setNav({ lat: d.lat, lng: d.lng, name: d.name ?? 'Очих цэг' });
+      startWatch();
+      // GPS хараахан байхгүй бол нэг удаа асууна; олдохгүй бол зөвхөн очих цэгийг харуулна.
+      void getPosition().then((pos) => {
+        if (pos) setUserPos(pos);
+        else {
+          setNavNoGps(true);
+          mapRef.current?.flyTo([d.lat, d.lng], 15);
+        }
+      });
+    };
+    window.addEventListener(NAVIGATE_EVENT, onNavigate);
+    return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate);
+  }, [startWatch]);
+
+  // GPS хөдлөх бүрт: хүрсэн эсэхийг шалгаж, хангалттай холдсон бол замыг дахин тооцно.
+  useEffect(() => {
+    if (!nav || !userPos) return;
+    const me = { lat: userPos[0], lng: userPos[1] };
+    if (routeOriginRef.current && haversineKm(me, nav) < ARRIVE_KM) {
+      setToast(`${nav.name} — хүрлээ`);
+      stopNav();
+      return;
+    }
+    const last = routeOriginRef.current;
+    if (last && haversineKm(me, { lat: last[0], lng: last[1] }) < REROUTE_KM) return;
+    routeOriginRef.current = userPos;
+    setNavNoGps(false);
+    routeAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    routeAbortRef.current = ctrl;
+    void fetchRoute(me, nav, ctrl.signal).then((next) => {
+      if (!next) return;
+      setRoute(next);
+      if (!routeFitRef.current) {
+        routeFitRef.current = true;
+        fitRoute(next.path);
+      }
+    });
+  }, [nav, userPos, stopNav, fitRoute, setToast]);
+
+  const mapRoute = useMemo<MapRoute | null>(
+    () => (nav ? { dest: [nav.lat, nav.lng], name: nav.name, path: route?.path ?? null, approx: route?.approx ?? false } : null),
+    [nav, route],
+  );
+
   const visiblePins = useMemo(
     () => (filter === 'all' ? pins : filter === 'hot' || filter === 'event' || filter === 'traffic' ? pins.filter((p) => p.category === filter) : []),
     [pins, filter],
@@ -367,7 +456,7 @@ export default function App() {
     const m = pinMeta(id);
     track(event, m?.name ?? null, m?.category ?? null);
   }
-  /** «Очих» / «Чиглэх»: Google Maps нээж, аль цэг рүү очсоныг бүртгэнэ. */
+  /** «Очих» / «Чиглэх»: энэ газрын зураг дээр зам зурж, аль цэг рүү очсоныг бүртгэнэ. */
   function navigateTo(id: string, lat: number, lng: number) {
     openDirections(lat, lng, pinMeta(id) ?? undefined);
   }
@@ -614,6 +703,7 @@ export default function App() {
             selectedPickupId={selectedPickupId}
             onSelectPickup={selectPickup}
             userPos={userPos}
+            route={mapRoute}
             onSelect={selectPin}
             onReady={onMapReady}
           />
@@ -840,6 +930,16 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+                {nav ? (
+                  <RouteBar
+                    name={nav.name}
+                    route={route}
+                    noGps={navNoGps}
+                    onShow={() => fitRoute(route?.path ?? [[nav.lat, nav.lng]])}
+                    onStop={stopNav}
+                    externalUrl={directionsUrl(nav.lat, nav.lng)}
+                  />
+                ) : (
                 <DriverDock
                   pick={filter === 'utility' ? null : banner}
                   calmTitle={filter === 'utility' ? '24ц үйлчилгээний цэгүүд' : insight.title}
@@ -848,6 +948,7 @@ export default function App() {
                   onGo={() => banner && navigateTo(banner.candidate.id, banner.candidate.lat, banner.candidate.lng)}
                   onCalm={() => setToast(filter === 'utility' ? 'Дугуй засвар, хоол / кофе — 24 цаг ажилладаг цэгүүд. Шинэ цэгийг + товчоор нэмнэ.' : `${insight.title}\n${insight.text}`)}
                 />
+                )}
               </div>
             )}
           </>

@@ -304,6 +304,26 @@ button:disabled {
   box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.22);
 }
 
+/* Апп доторх чиглэлийн очих цэг — дусал хэлбэр, үзүүр нь яг координат дээр. */
+.ubz-dest {
+  width: 26px;
+  height: 26px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg) scale(0.82);
+  position: relative;
+  transform-origin: 50% 50%;
+  background: #3b82f6;
+  border: 2.5px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+}
+.ubz-dest::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 9999px;
+  background: #fff;
+}
+
 @keyframes ubz-sheet-up {
   from {
     transform: translateY(100%);
