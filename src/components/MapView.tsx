@@ -240,12 +240,29 @@ function ClusterMarkers({ clusters, peakLabeled }: { clusters: MapCluster[]; pea
   );
 }
 
-const meIcon = L.divIcon({
-  className: '',
-  html: '<div class="ubz-me"></div>',
-  iconSize: [16, 16],
-  iconAnchor: [8, 8],
-});
+/** Миний байршил — дээрээс харсан машин; `heading` (0 = хойд) чиглэлд эргэнэ. */
+const CAR_SVG =
+  '<svg viewBox="0 0 28 44" width="28" height="44" aria-hidden="true">' +
+  '<rect x="3" y="2" width="22" height="40" rx="9" fill="#f59e0b" stroke="#fff" stroke-width="2.5"/>' +
+  '<path d="M7.5 15.5c0-2.6 2.9-4.2 6.5-4.2s6.5 1.6 6.5 4.2l-1.2 4.3h-10.6z" fill="#0b0c0e"/>' +
+  '<path d="M9 30.5h10l1 3.6c0 1.6-2.7 2.6-6 2.6s-6-1-6-2.6z" fill="#0b0c0e" opacity=".8"/>' +
+  '<rect x="9" y="21.5" width="10" height="7.5" rx="1.5" fill="#fff" opacity=".35"/>' +
+  '</svg>';
+const carIconCache = new Map<number, L.DivIcon>();
+function carIcon(heading: number | null): L.DivIcon {
+  const deg = heading === null ? 0 : (Math.round(heading / 5) * 5) % 360;
+  let icon = carIconCache.get(deg);
+  if (!icon) {
+    icon = L.divIcon({
+      className: '',
+      html: `<div class="ubz-car" style="transform:rotate(${deg}deg)">${CAR_SVG}</div>`,
+      iconSize: [28, 44],
+      iconAnchor: [14, 22],
+    });
+    carIconCache.set(deg, icon);
+  }
+  return icon;
+}
 
 /** Апп доторх чиглэлийн очих цэг. */
 const destIcon = L.divIcon({
@@ -308,6 +325,8 @@ interface Props {
   selectedPickupId: string | null;
   onSelectPickup: (id: string) => void;
   userPos: [number, number] | null;
+  /** Явж буй чиг, градус (0 = хойд); мэдэгдэхгүй бол null. */
+  userHeading: number | null;
   /** «Очих» дарсны дараах апп доторх чиглэл. */
   route: MapRoute | null;
   onSelect: (id: string) => void;
@@ -332,6 +351,7 @@ export function MapView({
   selectedId,
   selectedPickupId,
   userPos,
+  userHeading,
   route,
   onSelect,
   onSelectPickup,
@@ -476,7 +496,7 @@ export function MapView({
       )}
       {route && <Marker position={route.dest} icon={destIcon} interactive={false} zIndexOffset={1900} title={route.name} />}
       <ClusterMarkers clusters={clustered.clusters} peakLabeled={peakPick.labeled} />
-      {userPos && <Marker position={userPos} icon={meIcon} interactive={false} zIndexOffset={2000} />}
+      {userPos && <Marker position={userPos} icon={carIcon(userHeading)} interactive={false} zIndexOffset={2000} />}
     </MapContainer>
   );
 }

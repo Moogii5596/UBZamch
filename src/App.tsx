@@ -12,7 +12,8 @@ import {
   subscribePins,
 } from './services/dataService';
 import { FILTERS, NAVIGATE_EVENT, UB_CENTER, demandInsight, directionsUrl, getPosition, openDirections, useNow, type NavigateDetail } from './lib/util';
-import { ARRIVE_KM, REROUTE_KM, fetchRoute, type RouteInfo } from '../shared/route';
+import { ARRIVE_KM, OFF_ROUTE_KM, REROUTE_KM, REROUTE_MIN_MOVE_KM, bearingDeg, fetchRoute, routeProgress, type RouteInfo } from '../shared/route';
+import { NavBanner } from './components/NavBanner';
 import { haversineKm } from '../shared/topBanner';
 import { RouteBar } from './components/RouteBar';
 import { BrandMark, Wordmark } from './components/Brand';
@@ -264,7 +265,26 @@ export default function App() {
 
   const onMapReady = useCallback((map: L.Map | null) => {
     mapRef.current = map;
+    // Хэрэглэгч газрын зургийг гараар чирвэл машиныг дагахаа зогсооно («Төвлөрөх» дарж үргэлжлүүлнэ).
+    map?.on('dragstart', () => setFollowing(false));
   }, []);
+
+  // Явж буй чиг: дараалсан хоёр GPS цэгээс (8 м-ээс их хөдөлсөн үед) — машины тэмдгийг эргүүлнэ.
+  const [heading, setHeading] = useState<number | null>(null);
+  const headingFromRef = useRef<[number, number] | null>(null);
+  useEffect(() => {
+    if (!userPos) return;
+    const prev = headingFromRef.current;
+    if (!prev) {
+      headingFromRef.current = userPos;
+      return;
+    }
+    const a = { lat: prev[0], lng: prev[1] };
+    const b = { lat: userPos[0], lng: userPos[1] };
+    if (haversineKm(a, b) < 0.008) return;
+    headingFromRef.current = userPos;
+    setHeading(bearingDeg(a, b));
+  }, [userPos]);
 
   // ── Апп доторх чиглэл: «Очих» дарахад Google Maps руу үсрэхгүй, энэ газрын зураг дээр зам зурна. ──
   const [nav, setNav] = useState<{ lat: number; lng: number; name: string } | null>(null);
@@ -272,7 +292,10 @@ export default function App() {
   const [navNoGps, setNavNoGps] = useState(false);
   /** Сүүлд зам тооцсон эхлэл цэг — GPS бага зэрэг хөдлөх бүрт дахин асуухгүй. */
   const routeOriginRef = useRef<[number, number] | null>(null);
-  const routeFitRef = useRef(false);
+  const routeAtRef = useRef(0);
+  /** Газрын зураг машиныг дагаж байгаа эсэх (чиглүүлгийн үед). */
+  const [following, setFollowing] = useState(false);
+  const followZoomedRef = useRef(false);
   /** Явж буй замын хүсэлт — шинэ хүсэлт эхлэх, чиглэл зогсох үед л цуцална (GPS шинэчлэгдэх бүрт биш). */
   const routeAbortRef = useRef<AbortController | null>(null);
 
@@ -304,7 +327,8 @@ export default function App() {
       setRoute(null);
       setNavNoGps(false);
       routeOriginRef.current = null;
-      routeFitRef.current = false;
+      followZoomedRef.current = false;
+      setFollowing(true);
       routeAbortRef.current?.abort();
       setNav({ lat: d.lat, lng: d.lng, name: d.name ?? 'Очих цэг' });
       startWatch();
@@ -331,8 +355,14 @@ export default function App() {
       return;
     }
     const last = routeOriginRef.current;
-    if (last && haversineKm(me, { lat: last[0], lng: last[1] }) < REROUTE_KM) return;
+    if (last) {
+      // Зам байгаа бол: замаас хазайсан (эргэлт алдсан) үед л дахин тооцно. Шулуун ойролцооллын үед: хэсэг явсны дараа дахин оролдоно.
+      const moved = haversineKm(me, { lat: last[0], lng: last[1] });
+      const stale = route && !route.approx ? moved >= REROUTE_MIN_MOVE_KM && routeProgress(me, route).offKm > OFF_ROUTE_KM : moved >= REROUTE_KM;
+      if (!stale || Date.now() - routeAtRef.current < 5000) return;
+    }
     routeOriginRef.current = userPos;
+    routeAtRef.current = Date.now();
     setNavNoGps(false);
     routeAbortRef.current?.abort();
     const ctrl = new AbortController();
@@ -340,16 +370,55 @@ export default function App() {
     void fetchRoute(me, nav, ctrl.signal).then((next) => {
       if (!next) return;
       setRoute(next);
-      if (!routeFitRef.current) {
-        routeFitRef.current = true;
-        fitRoute(next.path);
-      }
     });
-  }, [nav, userPos, stopNav, fitRoute, setToast]);
+  }, [nav, userPos, route, stopNav, setToast]);
+
+  const progress = useMemo(
+    () => (nav && route && userPos ? routeProgress({ lat: userPos[0], lng: userPos[1] }, route) : null),
+    [nav, route, userPos],
+  );
+
+  // Дагах горим: GPS шинэчлэгдэх бүрт газрын зураг машин дээр төвлөрнө (эхний удаа гудамжны түвшинд ойртуулна).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!nav || !following || !userPos || !map) return;
+    if (!followZoomedRef.current) {
+      followZoomedRef.current = true;
+      map.setView(userPos, 17, { animate: true });
+    } else map.panTo(userPos, { animate: true });
+  }, [nav, following, userPos]);
+
+  // Чиглүүлгийн үед дэлгэц унтрахгүй (дэмждэг хөтөч дээр).
+  const navActive = nav !== null;
+  useEffect(() => {
+    if (!navActive || !('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let alive = true;
+    const acquire = () => {
+      if (document.visibilityState !== 'visible') return;
+      navigator.wakeLock.request('screen').then(
+        (l) => {
+          if (alive) lock = l;
+          else void l.release();
+        },
+        () => {},
+      );
+    };
+    acquire();
+    document.addEventListener('visibilitychange', acquire);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', acquire);
+      void lock?.release().catch(() => {});
+    };
+  }, [navActive]);
+
+  // Зам дээр яваа үед машин замын чигийг харна (GPS-ийн чичиргээнээс тогтвортой).
+  const carHeading = progress && !route?.approx && progress.offKm < 0.03 ? progress.bearing : heading;
 
   const mapRoute = useMemo<MapRoute | null>(
-    () => (nav ? { dest: [nav.lat, nav.lng], name: nav.name, path: route?.path ?? null, approx: route?.approx ?? false } : null),
-    [nav, route],
+    () => (nav ? { dest: [nav.lat, nav.lng], name: nav.name, path: progress?.ahead ?? route?.path ?? null, approx: route?.approx ?? false } : null),
+    [nav, route, progress],
   );
 
   const visiblePins = useMemo(
@@ -839,6 +908,7 @@ export default function App() {
             selectedPickupId={selectedPickupId}
             onSelectPickup={selectPickup}
             userPos={userPos}
+            userHeading={carHeading}
             route={mapRoute}
             onSelect={selectPin}
             onReady={onMapReady}
@@ -848,6 +918,10 @@ export default function App() {
         {tab === 'map' && (
           <>
             <div className="pt-safe pointer-events-none absolute inset-x-0 top-0 z-10">
+              {nav ? (
+                <NavBanner progress={progress} approx={route?.approx ?? false} destName={nav.name} />
+              ) : (
+                <>
               {/* 1-р мөр (44px): нэр · температур · шууд / демо төлөв. Газрын зургийг хаах цул хана байхгүй. */}
               <header className="glass pointer-events-auto mx-3 mt-2 flex h-11 items-center gap-2 rounded-2xl pl-3.5 pr-3">
                 <BrandMark size={24} />
@@ -962,6 +1036,8 @@ export default function App() {
                   </button>
                 </div>
               )}
+                </>
+              )}
             </div>
 
             {selectedUtility ? (
@@ -1071,8 +1147,17 @@ export default function App() {
                   <RouteBar
                     name={nav.name}
                     route={route}
+                    progress={progress}
                     noGps={navNoGps}
-                    onShow={() => fitRoute(route?.path ?? [[nav.lat, nav.lng]])}
+                    following={following}
+                    onShow={() => {
+                      setFollowing(false);
+                      fitRoute(progress?.ahead ?? route?.path ?? [[nav.lat, nav.lng]]);
+                    }}
+                    onRecenter={() => {
+                      followZoomedRef.current = false;
+                      setFollowing(true);
+                    }}
                     onStop={stopNav}
                     externalUrl={directionsUrl(nav.lat, nav.lng)}
                   />
