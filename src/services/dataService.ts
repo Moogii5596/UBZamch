@@ -8,7 +8,6 @@
 import { applyEventOverrides } from '../../shared/pinOverrides';
 import { currentPinOverrides } from './pinOverrides';
 import type {
-  Flight,
   NewReport,
   Pin,
   ReportType,
@@ -18,8 +17,9 @@ import type {
   UBEvent,
 } from '../types';
 import { supabase, supabaseConfigError } from '../lib/supabase';
-import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
+import { DEFAULT_TRANSPORT_SCHEDULES, rowToSchedule, vokzalTrains, withSeasonalAirport, type TransportRow, type TransportSchedule } from '../../shared/transportHubs';
 import type { UbWeather } from '../../shared/weather';
+import { PEAK_WINDOW_MIN } from '../../shared/venueRadar';
 
 const MIN = 60_000;
 const KEYS = {
@@ -35,8 +35,8 @@ const REPORT_COOLDOWN = 60_000;
 
 /** Хэрэглэгчийн мэдээлэл 3 цагийн дараа хуучирна. */
 const REPORT_TTL = 180 * MIN;
-/** Эвент дууссанаас хойш 30 минут «тарж байна» гэж харагдана. */
-export const EVENT_EXIT_WINDOW = 30 * MIN;
+/** Эвент дууссанаас хойш 10 минут л «Яг одоо тарж байна» гэж харагдаад идэвхтэй жагсаалтаас хасагдана. */
+export const EVENT_EXIT_WINDOW = PEAK_WINDOW_MIN * MIN;
 
 /** Апп нээгдсэн мөч — seed цагууд үүнээс харьцангуй тооцогдоно. */
 const ANCHOR = Date.now();
@@ -506,30 +506,10 @@ export async function addReport(report: NewReport): Promise<Pin> {
   return applyConfirmations(stored, 1);
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** Локал баталгаажуулалтын төлөв (газрын цэг зэрэг сервер дээр тоолуургүй зүйлсэд). */
 export function getConfirmState(id: string, base = 0): { count: number; mine: boolean } {
   const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
   return { count: base + (counts[id] ?? 0), mine: read<string[]>(KEYS.confirmedIds, []).includes(id) };
-}
-
-/** «Үнэн байна» — нэг төхөөрөмжөөс нэг цэгт нэг удаа. */
-export async function confirmPin(id: string): Promise<{ added: boolean }> {
-  const mine = read<string[]>(KEYS.confirmedIds, []);
-  if (mine.includes(id)) return { added: false };
-
-  if (supabase && live && UUID_RE.test(id)) {
-    // Шууд горим: тоолуурыг сервер дээр RPC-ээр нэмнэ (нээлттэй UPDATE эрхгүй).
-    const { error } = await supabase.rpc('ubzamch_confirm_report', { report_id: id });
-    if (error) throw new Error(error.message);
-  } else {
-    const counts = read<Record<string, number>>(KEYS.confirmCounts, {});
-    counts[id] = (counts[id] ?? 0) + 1;
-    write(KEYS.confirmCounts, counts);
-  }
-  write(KEYS.confirmedIds, [...mine, id]);
-  return { added: true };
 }
 
 interface EventRow {
@@ -626,18 +606,25 @@ export async function getEvents(): Promise<UBEvent[]> {
  * Тээврийн зангилааны идэвхтэй хуваарь (вокзал, автобусны буудал, нисэх буудал).
  * Supabase холбогдоогүй / хүрэхгүй бол анхдагч тооцоолсон хуваарийг буцаана.
  */
+const TRANSPORT_COLS = 'id, hub_id, transport_type, label, start_time, end_time, days_of_week, crowd_estimate, demand_level, is_estimated, is_active, notes';
+const FLIGHT_COLS = 'valid_from, valid_to, flight_no, origin, airline, is_domestic';
+
 export async function getTransportSchedules(): Promise<TransportSchedule[]> {
+  return (await loadTransportSchedules()).schedules;
+}
+
+async function loadTransportSchedules(): Promise<{ schedules: TransportSchedule[]; live: boolean }> {
   if (supabase) {
-    const { data, error } = await supabase
-      .from('ubzamch_transport_schedules')
-      .select('id, hub_id, transport_type, label, start_time, end_time, days_of_week, crowd_estimate, demand_level, is_estimated, is_active, notes')
-      .eq('is_active', true)
-      .limit(300);
-    if (!error && data) {
-      return (data as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null);
+    // Migration 0020 (нислэгийн багана) хэрэгжээгүй сан дээр хуучин багануудаар дахин оролдоно.
+    for (const cols of [`${TRANSPORT_COLS}, ${FLIGHT_COLS}`, TRANSPORT_COLS]) {
+      const { data, error } = await supabase.from('ubzamch_transport_schedules').select(cols).eq('is_active', true).limit(500);
+      if (!error && data) {
+        const schedules = (data as unknown as TransportRow[]).map(rowToSchedule).filter((s): s is TransportSchedule => s !== null);
+        return { schedules: withSeasonalAirport(schedules), live: true };
+      }
     }
   }
-  return DEFAULT_TRANSPORT_SCHEDULES;
+  return { schedules: DEFAULT_TRANSPORT_SCHEDULES, live: false };
 }
 
 /** /api/weather-ээс УБ-ын одоогийн цаг агаар. Хүрэхгүй бол null (апп цаг агааргүйгээр ажиллана). */
@@ -657,102 +644,14 @@ export async function getWeather(): Promise<UbWeather | null> {
   }
 }
 
-/** Чингис хаан ОУНБ-д буух нислэгүүд (жишээ хуваарь). */
-export async function getFlights(): Promise<Flight[]> {
-  const at = (m: number) => ANCHOR + m * MIN;
-  const flights: Flight[] = [
-    {
-      id: 'f-om302',
-      flightNo: 'OM302',
-      airline: 'МИАТ',
-      from: 'Сөүл (ICN)',
-      eta: at(12),
-      status: 'landing',
-      tip: 'Ачаа тээш ихтэй зорчигч олон. Том тээштэй машин давуу талтай.',
-    },
-    {
-      id: 'f-ke197',
-      flightNo: 'KE197',
-      airline: 'Korean Air',
-      from: 'Сөүл (ICN)',
-      eta: at(55),
-      status: 'ontime',
-      tip: 'Буусны дараа 30–45 минутад зорчигчид гарч ирнэ.',
-    },
-    {
-      id: 'f-om502',
-      flightNo: 'OM502',
-      airline: 'МИАТ',
-      from: 'Токио (NRT)',
-      eta: at(95),
-      status: 'ontime',
-      tip: 'Жуулчид, оюутнууд — хотын төв, зочид буудал руу.',
-    },
-    {
-      id: 'f-ca901',
-      flightNo: 'CA901',
-      airline: 'Air China',
-      from: 'Бээжин (PEK)',
-      eta: at(130),
-      status: 'delayed',
-      delayMin: 40,
-      tip: 'Хоцорсон нислэг — шөнө буувал автобусгүй тул такси л сонголт.',
-    },
-    {
-      id: 'f-tk342',
-      flightNo: 'TK342',
-      airline: 'Turkish Airlines',
-      from: 'Истанбул (IST)',
-      eta: at(200),
-      status: 'ontime',
-      tip: 'Гадаад жуулчин олон. Зочид буудлын хаягийг Google Maps-аар лавлаарай.',
-    },
-    {
-      id: 'f-om298',
-      flightNo: 'OM298',
-      airline: 'МИАТ',
-      from: 'Хонконг (HKG)',
-      eta: at(260),
-      status: 'ontime',
-      tip: 'Бизнес аялагчид — Central Tower, Шангри-Ла орчим руу.',
-    },
-  ];
-  return flights.sort((a, b) => a.eta - b.eta);
-}
 
-/** Улаанбаатар өртөөнд ирэх галт тэрэгнүүд (жишээ хуваарь). */
-export async function getTrains(): Promise<Train[]> {
-  const at = (m: number) => ANCHOR + m * MIN;
-  return [
-    {
-      id: 't-274',
-      trainNo: '№274',
-      from: 'Эрдэнэт',
-      eta: at(25),
-      tip: 'Шөнийн галт тэрэг — ачаатай, гэр бүлээрээ яваа зорчигчид.',
-    },
-    {
-      id: 't-272',
-      trainNo: '№272',
-      from: 'Дархан',
-      eta: at(70),
-      tip: 'Оюутан залуус олон. Их сургуулиудын хороолол руу.',
-    },
-    {
-      id: 't-275',
-      trainNo: '№275',
-      from: 'Замын-Үүд',
-      eta: at(150),
-      tip: 'Хилийн наймаачид — маш их ачаатай. Нарантуул, Барс зах руу.',
-    },
-    {
-      id: 't-285',
-      trainNo: '№285',
-      from: 'Сайншанд',
-      eta: at(240),
-      tip: 'Зорчигч цөөвтөр ч холын дуудлага гарах магадлалтай.',
-    },
-  ];
+/**
+ * Улаанбаатар өртөөнд ирэх галт тэрэгнүүд — Supabase-ийн вокзалын хуваарь (/admin → Буудал-аас засагдана),
+ * холбогдоогүй бол УБТЗ-ээс татсан анхдагч хуваарь (DEFAULT_VOKZAL_TRAINS). `live` = Supabase-ээс уншсан.
+ */
+export async function getTrains(now: number = Date.now()): Promise<{ trains: Train[]; live: boolean }> {
+  const { schedules, live } = await loadTransportSchedules();
+  return { trains: vokzalTrains(schedules, now), live };
 }
 
 // ---------- Ээлж ----------

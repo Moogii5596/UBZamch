@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { PRESENCE_TABS, PRESENCE_TAB_LABEL, isOnline, percent, seenAgo, type UserStats } from '../../shared/presence';
 import { adminUserStats } from '../services/social';
+import { AdminDailyActive } from './AdminDailyActive';
 import { AdminZoneHistory } from './AdminZoneHistory';
 import { Notice, cardCls } from './ui';
 
@@ -113,6 +114,8 @@ export function AdminUsers({ pin }: { pin: string }) {
           ))}
         </div>
       </section>
+
+      <AdminDailyActive pin={pin} />
 
       <AdminZoneHistory pin={pin} onlineByZone={stats.online_by_zone ?? []} />
 

@@ -1,0 +1,1338 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>Departure</title>
+  <style>
+    #myInput {
+      background-image: url('https://www.w3schools.com/css/searchicon.png');
+      background-position: 10px 10px;
+      background-repeat: no-repeat;
+      width: 20%;
+      font-size: 16px;
+      padding: 10px 10px 10px 40px;
+      border: 1px solid rgb(54, 73, 252);
+      margin-bottom: 12px;
+      border-radius: 5px;
+    }
+
+    table.blueTable {
+      font-family: Arial, Helvetica, sans-serif;
+      background-color: #ffffff;
+      text-align: left;
+      border-collapse: collapse;
+      left: 0px;
+      width: 100%;
+      height: 100%;
+      /* position: fixed; */
+      /* overflow: auto; */
+    }
+
+    table.blueTable tbody td {
+      font-size: 14px;
+      color: #050505;
+    }
+
+    table.blueTable tr:nth-child(even) {
+      background: rgb(231, 233, 233);
+    }
+
+    table.blueTable thead {
+      background: rgb(68, 152, 248);
+      color: #ffffff;
+    }
+
+    table.blueTable thead th {
+      font-size: 16px;
+      color: rgb(255, 255, 255);
+      padding-top: 5px;
+    }
+
+    .header {
+      top: 0px;
+      left: 0px;
+      bottom: 0px;
+      position: fixed;
+      overflow: auto;
+      color: #ffffff;
+      margin-top: 0px;
+    }
+
+    .my-custom-scrollbar {
+      position: relative;
+      overflow: auto;
+    }
+
+    .table-wrapper-scroll-y {
+      display: block;
+    }
+  </style>
+</head>
+
+<body>
+  <input type="text" id="myInput" class="light-table-filter" data-table="order-table" placeholder="... Нислэг хайх ...">
+  <table id="search" class="blueTable table-bordered table-hover table-striped order-table"
+    style=" border: 1px solid rgb(143, 143, 143);">
+    <thead>
+      <tr style="line-height: 30px; text-align: center;">
+        <th rowspan="2"> Аялалын <br /> дугаар </th>
+        
+        
+        <th rowspan="2" width="200">
+           Хаанаас 
+        </th>
+        
+        <th rowspan="2"> Авиа компани 
+        </th>
+        <th style=" border-left: 1px solid rgb(252, 249, 249);">
+          <center> Даваа </center>
+        </th>
+        <th style=" border-left: 1px solid rgb(252, 249, 249);">
+          <center> Мягмар </center>
+        </th>
+        <th style=" border-left: 1px solid rgb(252, 249, 249);">
+          <center> Лхагва </center>
+        </th>
+        <th style=" border-left: 1px solid rgb(252, 249, 249);">
+          <center> Пүрэв </center>
+        </th>
+        <th style=" border-left: 1px solid rgb(252, 249, 249);">
+          <center> Баасан </center>
+        </th>
+        <th style=" border-left: 1px solid rgb(252, 249, 249);">
+          <center> Бямба </center>
+        </th>
+        <th style=" border-left: 1px solid rgb(252, 249, 249);">
+          <center> Ням </center>
+        </th>
+        <th rowspan="2" style="width: 180px; border-left: 1px solid rgb(252, 249, 249);"> Хүчинтэй
+          <br /> хугацаа 
+        </th>
+      </tr>
+      <tr style="line-height: 18px; background-color: #187ddb; text-align: center;">
+        
+        <th style="font-size: 14px; border-left: 1px solid rgb(143, 143, 143);">
+          Буух цаг </th>
+
+        
+        <th style="font-size: 14px; border-left: 1px solid rgb(143, 143, 143);">
+          Буух цаг </th>
+
+        
+        <th style="font-size: 14px; border-left: 1px solid rgb(143, 143, 143);">
+          Буух цаг </th>
+        </th>
+
+        
+        <th style="font-size: 14px; border-left: 1px solid rgb(143, 143, 143);">
+          Буух цаг </th>
+        </th>
+
+        
+        <th style="font-size: 14px; border-left: 1px solid rgb(143, 143, 143);">
+          Буух цаг </th>
+        </th>
+
+        
+        <th style="font-size: 14px; border-left: 1px solid rgb(143, 143, 143);">
+          Буух цаг </th>
+        </th>
+
+        
+        <th style="font-size: 14px; border-left: 1px solid rgb(143, 143, 143);">
+          Буух цаг </th>
+        </th>
+
+      </tr>
+    </thead>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MGL032
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ховд
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/om_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        16:30
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-21
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MGL082
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Мөрөн
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/om_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">10:35
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        10:35
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-25
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MGL092
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Даланзадгад
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/om_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        20:35
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        20:35
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-26
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML212
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+        11:00 </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML212
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">10:50
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML212
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">22:40
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML212
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        11:00
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML212
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        22:40
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML212
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">10:00
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML214
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        21:10
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML214
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+        22:40 </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MML216
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ханбумбат
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/mr_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        23:10
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-25 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MGL062
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Улаангом
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/om_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+        17:20 </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">17:20
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-26 - 2027-03-25
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        FOM7114
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Чойбалсан
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/fom_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">12:30
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        12:30
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-26 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        FOM7116
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Даланзадгад
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/fom_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">16:30
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-26 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        FOM7116
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Даланзадгад
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/fom_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        16:00
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-26 - 2027-03-21
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        FOM7118
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Мөрөн
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/fom_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+        12:30 </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-26 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MGL032
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Ховд
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/om_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">12:35
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        12:35
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-27 - 2027-03-26
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MGL068
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Өлгий
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/om_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">12:50
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        12:50
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-10-28 - 2027-03-27
+      </td>
+    </tr>
+    
+    <tr style="height: 40px;">
+      <td style="padding-left: 10px; ">
+        MGL042
+      </td>
+      
+      <td style="padding-left: 10px;">
+        
+        Алтай
+        
+      </td>
+      
+      
+      <td style="text-align: center;" suudal_too="">
+        <img src="/static/img/logo/om_fids.jpg" width="30%">
+      </td>
+      
+      <td style="text-align: center;  border-left: 1px solid rgb(143, 143, 143);">
+         </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">17:20
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+      </td>
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        17:20
+      </td>
+      
+
+      
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        
+      </td>
+      
+      <td style="text-align: center; border-left: 1px solid rgb(143, 143, 143);">
+        2026-11-07 - 2027-03-27
+      </td>
+    </tr>
+    
+  </table>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a61a7a12dea79675',t:'MTc5NTg4MDQ4Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a61a7a12dea79675',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+
+</html>
+
+<script>
+  function myFunction() {
+    var input, filter, table, tr, td, i, txtValue;
+    input = document.getElementById("myInput");
+    filter = input.value.toUpperCase();
+    table = document.getElementById("myTable");
+    tr = table.getElementsByTagName("tr");
+    for (i = 0; i < tr.length; i++) {
+      td = tr[i].getElementsByTagName("td")[0];
+      if (td) {
+        txtValue = td.textContent || td.innerText;
+        if (txtValue.toUpperCase().indexOf(filter) > -1) {
+          tr[i].style.display = "";
+        } else {
+          tr[i].style.display = "none";
+        }
+      }
+    }
+  }
+</script>
+
+
+
+<script language="JavaScript">
+  (function (document) {
+    'use strict';
+
+    var LightTableFilter = (function (Arr) {
+
+      var _input;
+
+      function _onInputEvent(e) {
+        _input = e.target;
+        var tables = document.getElementsByClassName(_input.getAttribute('data-table'));
+        Arr.forEach.call(tables, function (table) {
+          Arr.forEach.call(table.tBodies, function (tbody) {
+            Arr.forEach.call(tbody.rows, _filter);
+          });
+        });
+      }
+
+      function _filter(row) {
+        var text = row.textContent.toLowerCase(), val = _input.value.toLowerCase();
+        row.style.display = text.indexOf(val) === -1 ? 'none' : 'table-row';
+      }
+
+      return {
+        init: function () {
+          var inputs = document.getElementsByClassName('light-table-filter');
+          Arr.forEach.call(inputs, function (input) {
+            input.oninput = _onInputEvent;
+          });
+        }
+      };
+    })(Array.prototype);
+
+    document.addEventListener('readystatechange', function () {
+      if (document.readyState === 'complete') {
+        LightTableFilter.init();
+      }
+    });
+
+  })(document);
+</script>

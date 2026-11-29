@@ -45,25 +45,11 @@ export interface UBEvent {
   source?: string;
 }
 
-export type FlightStatus = 'landing' | 'ontime' | 'delayed';
-
-export interface Flight {
-  id: string;
-  flightNo: string;
-  airline: string;
-  from: string;
-  eta: number;
-  status: FlightStatus;
-  delayMin?: number;
-  tip: string;
-}
-
 export interface Train {
   id: string;
   trainNo: string;
   from: string;
   eta: number;
-  tip: string;
 }
 
 export interface ShiftEntry {

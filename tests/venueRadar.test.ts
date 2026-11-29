@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LANDMARKS, VENUES, distanceMeters, landmarkOfVenue } from '../shared/venues';
-import { buildVenuePins, minutesUntil, radarState, radarStatusText, ubClock, ubDay, ubDayLabel, type RadarEvent } from '../shared/venueRadar';
+import { PEAK_WINDOW_MIN, buildVenuePins, minutesUntil, radarState, radarStatusText, ubClock, ubDay, ubDayLabel, type RadarEvent } from '../shared/venueRadar';
 
 const NOW = Date.parse('2026-11-28T20:00:00+08:00');
 const at = (hhmm: string, day = '2026-11-28') => Date.parse(`${day}T${hhmm}:00+08:00`);
@@ -47,7 +47,8 @@ describe('landmarks', () => {
 describe('radarState thresholds', () => {
   it.each([
     [-26, 'idle'],
-    [-25, 'peak'],
+    [-11, 'idle'],
+    [-10, 'peak'],
     [-1, 'peak'],
     [0, 'peak'],
     [1, 'surge'],
@@ -88,19 +89,31 @@ describe('buildVenuePins', () => {
       ev('Шинэ клуб', 47.9001, 106.9501, at('23:30'), { crowd: 450 }),
       // 40 минутын өмнө тарсан — радарт хамаагүй.
       ev('UG Arena', 47.9096, 106.8835, at('19:20')),
+      // 11 минутын өмнө тарсан — «тарж байна» цонх (10 мин) өнгөрсөн тул хасагдана.
+      ev('Төв цэнгэлдэх хүрээлэн', 47.9013, 106.9162, at('19:49')),
     ],
     NOW,
   );
   const pin = (name: string) => pins.find((p) => p.name === name)!;
+
+  it('drops an event 10+ minutes after it ended', () => {
+    expect(PEAK_WINDOW_MIN).toBe(10);
+    const late = buildVenuePins([ev('Шинэ клуб', 47.9, 106.95, NOW - 10 * 60_000 - 30_000)], NOW);
+    expect(late.filter((p) => !p.official)).toEqual([]);
+    const fresh = buildVenuePins([ev('Шинэ клуб', 47.9, 106.95, NOW - 9 * 60_000)], NOW);
+    expect(fresh.find((p) => p.name === 'Шинэ клуб')).toMatchObject({ state: 'peak', minutesToEnd: -9 });
+  });
 
   it('returns every official landmark plus custom venues with events', () => {
     expect(pins.filter((p) => p.official)).toHaveLength(LANDMARKS.length);
     expect(pins.filter((p) => !p.official).map((p) => p.name)).toEqual(['Шинэ клуб']);
   });
 
-  it('peak: an event that ended within the last 25 minutes', () => {
+  it('peak: an event that ended within the last 10 minutes', () => {
     expect(pin('Монгол бөхийн өргөө')).toMatchObject({ state: 'peak', minutesToEnd: -10, registeredCount: 2, todayCount: 1, nextEndAt: at('19:50'), crowd: 2500, official: true });
     expect(radarStatusText(pin('Монгол бөхийн өргөө'), NOW)).toBe('Яг одоо тарж байна');
+    // 11 минутын өмнө тарсан эвент идэвхтэй жагсаалтад үлдэхгүй.
+    expect(pin('Төв цэнгэлдэх хүрээлэн')).toMatchObject({ state: 'idle', registeredCount: 0, nextEndAt: null });
   });
 
   it('surge: an event ending within the next 60 minutes', () => {
