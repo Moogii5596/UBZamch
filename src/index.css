@@ -320,6 +320,15 @@ button:disabled {
   box-shadow: 0 0 0 5px rgba(59, 130, 246, 0.22);
 }
 
+/* Миний байршил — машин. Эргэлт нь inline transform-оор. */
+.ubz-car {
+  width: 28px;
+  height: 44px;
+  transform-origin: 50% 50%;
+  transition: transform 0.35s ease-out;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
 /* Апп доторх чиглэлийн очих цэг — дусал хэлбэр, үзүүр нь яг координат дээр. */
 .ubz-dest {
   width: 26px;
