@@ -10,6 +10,7 @@ import { labelPriority, microLabel, pickVisibleLabels, type LabelCandidate, type
 import { UB_CENTER } from '../lib/util';
 import { PIN_ICON, SIGNAL_COLOR, SIGNAL_ICON, VENUE_ICON, markerSvg, type MarkerIcon } from '../lib/markerSvg';
 import { CanvasHeatLayer, type HeatLayerPoint } from './CanvasHeatLayer';
+import { GoogleTrafficLayer } from './GoogleTrafficLayer';
 
 const INITIAL_ZOOM = 14;
 const iconCache = new Map<string, L.DivIcon>();
@@ -229,6 +230,10 @@ interface Props {
   signals: LiveSignal[];
   /** Цагаар жигнэсэн нягтаршлын тойм (хоосон бол давхарга харагдахгүй). */
   heatPoints: HeatLayerPoint[];
+  /** Google-ийн бодит цагийн түгжрэлийн давхарга асаалттай эсэх. */
+  trafficOn: boolean;
+  /** Түгжрэлийн давхарга ачаалагдаагүй үед (сүлжээ, түлхүүр) — дуудагч унтраана. */
+  onTrafficError: (message: string) => void;
   utilities: UtilityMarker[];
   selectedUtilityId: string | null;
   onSelectUtility: (id: string) => void;
@@ -252,6 +257,8 @@ export function MapView({
   onSelectSpot,
   signals,
   heatPoints,
+  trafficOn,
+  onTrafficError,
   utilities,
   selectedUtilityId,
   onSelectUtility,
@@ -264,6 +271,8 @@ export function MapView({
   onReady,
 }: Props) {
   const [zoom, setZoom] = useState(INITIAL_ZOOM);
+  // Google суурь зураг бэлэн болтол OSM хэвээр; бэлэн болмогц OSM tile дэмий татахгүй.
+  const [trafficReady, setTrafficReady] = useState(false);
 
   // Бичил шошго: хотын хэмжээнд зөвхөн хамгийн чухал, хоорондоо зайтай цөөн цэгт; гудамжны хэмжээнд давхцахгүй бүгдэд.
   const labeled = useMemo(() => {
@@ -290,11 +299,14 @@ export function MapView({
       attributionControl={false}
       className="h-full w-full"
     >
-      <TileLayer
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-        maxZoom={19}
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-      />
+      {!(trafficOn && trafficReady) && (
+        <TileLayer
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={19}
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        />
+      )}
+      {trafficOn && <GoogleTrafficLayer onStatus={setTrafficReady} onError={onTrafficError} />}
       <MapBridge onReady={onReady} />
       <ZoomWatcher onZoom={setZoom} />
       {heatPoints.length > 0 && <CanvasHeatLayer points={heatPoints} opacity={0.48} />}

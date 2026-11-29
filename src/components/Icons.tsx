@@ -54,6 +54,7 @@ export const Wrench = make('wrench');
 export const Utensils = make('utensils');
 export const Layers = make('layers');
 export const Crosshair = make('crosshair');
+export const TrafficLight = make('trafficLight');
 export const Plus = make('plus');
 export const Navigation = make('navigation');
 export const Check = make('check');

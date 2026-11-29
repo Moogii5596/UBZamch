@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import { CloudSnow, Crosshair, Layers, Plane, Plus, Snowflake } from './components/Icons';
+import { CloudSnow, Crosshair, Layers, Plane, Plus, Snowflake, TrafficLight } from './components/Icons';
 import type { FilterKey, Pin, TabKey, UBEvent } from './types';
 import {
   confirmPin,
@@ -48,10 +48,23 @@ import { betaUserLabel, shouldAskConsent } from '../shared/betaEvents';
 import { applyHubOverrides, applyPinOverrides, applyZoneOverrides, overrideMap, type PinOverride } from '../shared/pinOverrides';
 import { usePresenceHeartbeat } from './hooks/usePresenceHeartbeat';
 import { ubHeatmap } from '../shared/ubHeatmap';
+import { TRAFFIC_AVAILABLE } from './lib/googleMaps';
 
 const HEAT_KEY = 'ubz.heatmap.v1';
 /** Нягтаршлын тойм харагдах шүүлтүүрүүд (24ц болон ангиллын шүүлтүүрт нуугдана). */
 const HEAT_FILTERS: FilterKey[] = ['all', 'hot', 'event'];
+
+const TRAFFIC_KEY = 'ubz.traffic.v1';
+
+/** Google-ийн түгжрэлийн давхарга — газрын зураг ачаалах бүр Google-ийн квотоос хасагддаг тул анхдагчаар унтраалттай. */
+function loadTrafficPref(): boolean {
+  if (!TRAFFIC_AVAILABLE) return false;
+  try {
+    return localStorage.getItem(TRAFFIC_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
 
 function loadHeatPref(): boolean {
   try {
@@ -104,6 +117,7 @@ export default function App() {
   const driverSpots = useMemo(() => applyPinOverrides(rawDriverSpots, overrides), [rawDriverSpots, overrides]);
   // Цагаар жигнэсэн нягтаршлын тойм — анхдагчаар асаалттай, сонголт төхөөрөмж дээр хадгалагдана.
   const [heatOn, setHeatOn] = useState(loadHeatPref);
+  const [trafficOn, setTrafficOn] = useState(loadTrafficPref);
   const mapRef = useRef<L.Map | null>(null);
 
   const [live, setLive] = useState(false);
@@ -336,6 +350,25 @@ export default function App() {
   const heatMinute = Math.floor(now / 60_000);
   const heat = useMemo(() => ubHeatmap(heatMinute * 60_000, weather), [heatMinute, weather]);
   const heatPoints = heatOn && heatAllowed ? heat.points : NO_HEAT;
+
+  function setTraffic(next: boolean) {
+    try {
+      localStorage.setItem(TRAFFIC_KEY, next ? 'on' : 'off');
+    } catch {
+      /* хадгалах боломжгүй бол зөвхөн энэ удаад */
+    }
+    setTrafficOn(next);
+  }
+
+  function toggleTraffic() {
+    setTraffic(!trafficOn);
+  }
+
+  function trafficFailed(message: string) {
+    console.warn('Түгжрэлийн давхарга:', message);
+    setTraffic(false);
+    setToast('Түгжрэлийн давхарга ачаалагдсангүй. Сүлжээгээ шалгаад дахин оролдоно уу.');
+  }
 
   function toggleHeat() {
     const next = !heatOn;
@@ -603,6 +636,8 @@ export default function App() {
             onSelectSpot={selectSpot}
             signals={shownSignals}
             heatPoints={heatPoints}
+            trafficOn={trafficOn}
+            onTrafficError={trafficFailed}
             utilities={utilityMarkers}
             selectedUtilityId={selectedUtilityId}
             onSelectUtility={selectUtility}
@@ -801,16 +836,33 @@ export default function App() {
             ) : (
               <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex flex-col gap-2.5">
                 <div className="flex items-end justify-between">
-                  <a
-                    href="https://www.openstreetmap.org/copyright"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="pointer-events-auto rounded bg-ink/70 px-1.5 py-0.5 text-[9px] leading-none text-slate-400"
-                  >
-                    © OpenStreetMap
-                  </a>
+                  {/* Google суурь зураг дээр Google өөрийн лого, нөхцөлөө харуулна. */}
+                  {trafficOn ? (
+                    <span />
+                  ) : (
+                    <a
+                      href="https://www.openstreetmap.org/copyright"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="pointer-events-auto rounded bg-ink/70 px-1.5 py-0.5 text-[9px] leading-none text-slate-400"
+                    >
+                      © OpenStreetMap
+                    </a>
+                  )}
                   {/* Баруун ирмэгийн удирдлага — эрхий хуруунд ойр, доод самбарын яг дээр. */}
                   <div className="flex flex-col items-center gap-2.5">
+                    {TRAFFIC_AVAILABLE && (
+                      <button
+                        type="button"
+                        onClick={toggleTraffic}
+                        aria-pressed={trafficOn}
+                        aria-label="Замын түгжрэл"
+                        title="Google-ийн бодит цагийн түгжрэл"
+                        className={`${mapBtnCls} ${trafficOn ? '!border-taxi/60 !text-taxi' : ''}`}
+                      >
+                        <TrafficLight size={20} strokeWidth={1.75} aria-hidden />
+                      </button>
+                    )}
                     {heatAllowed && (
                       <button
                         type="button"
